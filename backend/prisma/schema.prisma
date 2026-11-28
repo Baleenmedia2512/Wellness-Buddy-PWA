@@ -2,7 +2,8 @@
 // Table queries go through Prisma. Regenerate with: npm run prisma:pull
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-1.1.x"]
 }
 
 datasource db {
