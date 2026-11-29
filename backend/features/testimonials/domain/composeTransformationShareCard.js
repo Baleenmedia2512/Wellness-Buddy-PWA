@@ -337,14 +337,20 @@ async function containJpeg(input, width, height) {
     .toBuffer();
 }
 
+export function isManualSinglePath(path) {
+  return /(?:^|\/)manual_/i.test(String(path || '').trim());
+}
+
 /**
- * Mine collage: same image stored as Before + After (two paths, identical bytes).
+ * Mine collage: ChatGPT poster stored as Before + After (not manual single photo).
  * @param {{ beforeBuffer?: Buffer|null, afterBuffer?: Buffer|null, beforePath?: string|null, afterPath?: string|null, shareAsCollage?: boolean }} opts
  */
 export function isShareAsCollagePair(opts = {}) {
+  if (opts.shareAsCollage === false) return false;
   if (opts.shareAsCollage === true) return true;
   const beforePath = String(opts.beforePath || '').trim();
   const afterPath = String(opts.afterPath || '').trim();
+  if (isManualSinglePath(beforePath) || isManualSinglePath(afterPath)) return false;
   if (beforePath && afterPath && beforePath === afterPath) return true;
   if (
     beforePath
@@ -492,8 +498,12 @@ export async function composeTransformationShareCardJpeg(opts) {
   const shareAsCollage = isShareAsCollagePair({
     beforeBuffer,
     afterBuffer,
+    beforePath: opts?.beforePath,
+    afterPath: opts?.afterPath,
     shareAsCollage: opts?.shareAsCollage,
   });
+  const singleManualPhoto = !shareAsCollage
+    && (isManualSinglePath(opts?.beforePath) || isManualSinglePath(opts?.afterPath) || beforeBuffer.equals(afterBuffer));
 
   loadCardFonts();
   const name = String(opts.memberName || 'Customer').trim() || 'Customer';
@@ -511,6 +521,7 @@ export async function composeTransformationShareCardJpeg(opts) {
   const pillH = 30;
   const issues = normalizeIssueList(opts.recoveredHealthIssues);
   const collagePhotoW = CARD_W;
+  const manualPhotoW = CARD_W - PHOTO_SIDE_PAD * 2;
   const photoTop = shareAsCollage ? HEADER_H : PHOTO_TOP;
   let photoH = PHOTO_H;
   if (shareAsCollage) {
@@ -522,12 +533,23 @@ export async function composeTransformationShareCardJpeg(opts) {
     } catch {
       photoH = PHOTO_H;
     }
+  } else if (singleManualPhoto) {
+    try {
+      const meta = await sharp(beforeBuffer).rotate().metadata();
+      if (meta?.width > 0 && meta?.height > 0) {
+        photoH = Math.min(PHOTO_H, Math.max(160, Math.round(manualPhotoW * (meta.height / meta.width))));
+      }
+    } catch {
+      photoH = PHOTO_H;
+    }
   }
 
   const beforeSlot = shareAsCollage
     ? await containJpeg(beforeBuffer, collagePhotoW, photoH)
-    : await coverTopJpeg(beforeBuffer, PHOTO_W, photoH);
-  const afterSlot = shareAsCollage
+    : singleManualPhoto
+      ? await containJpeg(beforeBuffer, manualPhotoW, photoH)
+      : await coverTopJpeg(beforeBuffer, PHOTO_W, photoH);
+  const afterSlot = (shareAsCollage || singleManualPhoto)
     ? null
     : await coverTopJpeg(afterBuffer, PHOTO_W, photoH);
 
@@ -566,8 +588,10 @@ export async function composeTransformationShareCardJpeg(opts) {
   const photoMetaMarkup = shareAsCollage
     ? ''
     : `
+      ${singleManualPhoto ? '' : `
       ${buildBrushBadgeSvg({ label: 'Before', containerX: beforeX + 18, containerY: photoTop + photoH - 16 - 92, side: 'left' })}
       ${buildBrushBadgeSvg({ label: 'After', containerX: afterX + 18, containerY: photoTop + photoH - 16 - 92, side: 'right' })}
+      `}
       ${svgTextPath({ text: 'BEFORE', x: beforeX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
       ${svgTextPath({ text: `${beforeKg} kg`, x: beforeX + PHOTO_W / 2, y: metaY + 36, size: 17, fill: '#111827', bold: true, anchor: 'middle' })}
       ${svgTextPath({ text: 'AFTER', x: afterX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
@@ -617,11 +641,16 @@ export async function composeTransformationShareCardJpeg(opts) {
       { input: beforeSlot, top: photoTop, left: 0 },
       { input: overlayPng, top: 0, left: 0 },
     ]
-    : [
-      { input: beforeSlot, top: photoTop, left: beforeX },
-      { input: afterSlot, top: photoTop, left: afterX },
-      { input: overlayPng, top: 0, left: 0 },
-    ];
+    : singleManualPhoto
+      ? [
+        { input: beforeSlot, top: photoTop, left: PHOTO_SIDE_PAD },
+        { input: overlayPng, top: 0, left: 0 },
+      ]
+      : [
+        { input: beforeSlot, top: photoTop, left: beforeX },
+        { input: afterSlot, top: photoTop, left: afterX },
+        { input: overlayPng, top: 0, left: 0 },
+      ];
 
   return sharp({
     create: {

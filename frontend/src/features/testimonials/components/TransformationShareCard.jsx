@@ -814,10 +814,18 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
   const aw = Number(testimonial?.afterWeightKg ?? 0);
   const beforeSrc = testimonial?.beforeImageUrl || null;
   const afterSrc = testimonial?.afterImageUrl || null;
-  const shareAsCollage = testimonial?.shareAsCollage === true
-    || (beforeSrc && afterSrc && beforeSrc === afterSrc);
+  const beforePathStr = String(testimonial?.beforeImagePath || '');
+  const afterPathStr = String(testimonial?.afterImagePath || '');
+  const isManualSinglePath = /(?:^|\/)manual_/i.test(beforePathStr) || /(?:^|\/)manual_/i.test(afterPathStr);
+  const shareAsCollage = typeof testimonial?.shareAsCollage === 'boolean'
+    ? testimonial.shareAsCollage
+    : (!isManualSinglePath && Boolean(beforeSrc && afterSrc && beforeSrc === afterSrc));
   const collageSrc = beforeSrc || afterSrc;
   const isCollageCard = Boolean(shareAsCollage && collageSrc);
+  const isSinglePhoto = Boolean(
+    collageSrc
+    && (isCollageCard || isManualSinglePath || testimonial?.singlePhoto === true || !afterSrc || beforeSrc === afterSrc),
+  );
   const showPhotoRow = Boolean(beforeSrc || afterSrc || bw > 0 || aw > 0);
   const isLoss = isTransformationWeightLoss(bw, aw);
   const diff = isLoss == null ? null : Math.abs(aw - bw).toFixed(1);
@@ -844,7 +852,7 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
       style={{
         position: 'relative',
         width: CARD_W,
-        height: isCollageCard ? 'auto' : CARD_H,
+        height: isCollageCard || isSinglePhoto ? 'auto' : CARD_H,
         background: '#ffffff',
         overflow: 'hidden',
         fontFamily: CARD_FONT,
@@ -925,14 +933,15 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
 
       {showPhotoRow && (
         <div style={{ padding: isCollageCard ? 0 : '0 12px' }}>
-          {shareAsCollage && collageSrc ? (
+          {isSinglePhoto && collageSrc ? (
             <div style={{ width: '100%' }}>
               <div
                 style={{
                   position: 'relative',
                   width: '100%',
                   overflow: 'hidden',
-                  borderRadius: 0,
+                  borderRadius: isCollageCard ? 0 : 14,
+                  background: isCollageCard ? 'transparent' : FRAME_BG,
                 }}
               >
                 <img
@@ -943,7 +952,7 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                   style={{
                     width: '100%',
                     height: 'auto',
-                    maxHeight: 880,
+                    maxHeight: isCollageCard ? 880 : photoH,
                     objectFit: 'contain',
                     objectPosition: 'center',
                     display: 'block',
@@ -968,6 +977,38 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                   </span>
                 ) : null}
               </div>
+              {!isCollageCard && (bw > 0 || aw > 0) && (
+                <table
+                  style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}
+                  cellPadding={0}
+                  cellSpacing={0}
+                >
+                  <tbody>
+                    <tr>
+                      {bw > 0 && (
+                        <td style={{ textAlign: 'center', width: aw > 0 ? '50%' : '100%' }}>
+                          <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#9ca3af', letterSpacing: '1.2px', textTransform: 'uppercase', lineHeight: '14px', fontFamily: CARD_FONT }}>
+                            BEFORE
+                          </p>
+                          <p style={{ margin: '2px 0 4px', fontSize: 17, fontWeight: 800, color: '#111827', lineHeight: '22px', fontFamily: CARD_FONT }}>
+                            {bw} kg
+                          </p>
+                        </td>
+                      )}
+                      {aw > 0 && (
+                        <td style={{ textAlign: 'center', width: bw > 0 ? '50%' : '100%' }}>
+                          <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#9ca3af', letterSpacing: '1.2px', textTransform: 'uppercase', lineHeight: '14px', fontFamily: CARD_FONT }}>
+                            AFTER
+                          </p>
+                          <p style={{ margin: '2px 0 4px', fontSize: 17, fontWeight: 800, color: '#111827', lineHeight: '22px', fontFamily: CARD_FONT }}>
+                            {aw} kg
+                          </p>
+                        </td>
+                      )}
+                    </tr>
+                  </tbody>
+                </table>
+              )}
             </div>
           ) : (
             <table
@@ -1071,10 +1112,11 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
       {!isCollageCard && (
         <div
           style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
+            position: isSinglePhoto ? 'static' : 'absolute',
+            left: isSinglePhoto ? undefined : 0,
+            right: isSinglePhoto ? undefined : 0,
+            bottom: isSinglePhoto ? undefined : 0,
+            marginTop: isSinglePhoto ? 12 : 0,
             width: '100%',
             boxSizing: 'border-box',
             marginLeft: 0,

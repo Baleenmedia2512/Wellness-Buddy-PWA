@@ -526,6 +526,7 @@ const result = {
   userId: userIdN,
   dirtySlots: [...slots],
   submitForApproval: body.submitForApproval === true,
+  uploadSource: body.uploadSource === 'manual' ? 'manual' : body.uploadSource === 'chatgpt' ? 'chatgpt' : null,
   displayedBeforeUrl: optionalDisplayedPhotoUrl(body.displayedBeforeUrl),
   displayedAfterUrl: optionalDisplayedPhotoUrl(body.displayedAfterUrl),
 };

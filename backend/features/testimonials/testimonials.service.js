@@ -64,6 +64,7 @@ import { isInlineImageReference } from './domain/profileTransformationPhotos.see
 import {
   bufferFromOptionalBase64,
   composeTransformationShareCardJpeg,
+  isManualSinglePath,
   isShareAsCollagePair,
 } from './domain/composeTransformationShareCard.js';
 import { scheduleDeferredCoachDelivery } from './deferredCoachDelivery.js';
@@ -553,6 +554,7 @@ async function resolveDisplayImageUrl(path) {
 async function resolveRowShareAsCollage(beforePath, afterPath) {
   if (!beforePath || !afterPath) return false;
   if (repo.isVideoOnlyPlaceholder(beforePath) || repo.isVideoOnlyPlaceholder(afterPath)) return false;
+  if (/(?:^|\/)manual_/i.test(beforePath) || /(?:^|\/)manual_/i.test(afterPath)) return false;
   if (isShareAsCollagePair({ beforePath, afterPath })) return true;
   if (isInlineImageReference(beforePath) || isInlineImageReference(afterPath)) {
     return beforePath === afterPath;
@@ -1253,6 +1255,13 @@ export async function listForCoach(rawQuery) {
       // Shape matches existing MemberCard contract; thumbs stand in for list display.
       const hasListMedia = !!(lean.beforeImagePath || lean.afterImagePath
         || lean.healthVideoPath || lean.businessVideoPath);
+      const singlePhoto = Boolean(
+        shareAsCollage
+        || isManualSinglePath(lean.beforeImagePath)
+        || isManualSinglePath(lean.afterImagePath)
+        || !lean.afterImagePath
+        || (lean.beforeImagePath && lean.beforeImagePath === lean.afterImagePath),
+      );
       const testimonial = lean.testimonialId == null && !hasListMedia
         ? null
         : {
@@ -1265,11 +1274,14 @@ export async function listForCoach(rawQuery) {
           verifiedAt: lean.verifiedAt,
           createdAt: lean.createdAt,
           updatedAt: lean.lastUpdated,
+          beforeImagePath: lean.beforeImagePath,
+          afterImagePath: lean.afterImagePath,
           beforeImageUrl: beforeThumb,
           afterImageUrl: afterThumb,
           beforeImageThumbUrl: beforeThumb,
           afterImageThumbUrl: afterThumb,
           shareAsCollage,
+          singlePhoto,
           healthVideoPath: lean.healthVideoPath,
           businessVideoPath: lean.businessVideoPath,
           healthVideoUrl: null,
@@ -2337,15 +2349,18 @@ export async function submitAllEdits(rawBody) {
     && payload.afterImageBase64
     && payload.beforeImageBase64 === payload.afterImageBase64,
   );
+  const isManualUpload = payload.uploadSource === 'manual';
+  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
+  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
   const photoUpdates = {};
 
   if (slots.has('before') && payload.beforeImageBase64) {
-    const beforePath = storagePath(payload.userId, isCollageUpload ? 'collage_before' : 'before', ts);
+    const beforePath = storagePath(payload.userId, beforePrefix, ts);
     await repo.uploadImage(payload.beforeImageBase64, beforePath);
     photoUpdates.beforeImagePath = beforePath;
   }
   if (slots.has('after') && payload.afterImageBase64) {
-    const afterPath = storagePath(payload.userId, isCollageUpload ? 'collage_after' : 'after', ts);
+    const afterPath = storagePath(payload.userId, afterPrefix, ts);
     await repo.uploadImage(payload.afterImageBase64, afterPath);
     photoUpdates.afterImagePath = afterPath;
   }
@@ -2581,10 +2596,12 @@ export async function submitAllEdits(rawBody) {
         && payload.afterImageBase64
         && payload.beforeImageBase64 === payload.afterImageBase64,
       );
-      const shareAsCollageHint = collageFromPayload || isShareAsCollagePair({
-        beforePath: finalBeforePath,
-        afterPath: finalAfterPath,
-      });
+      const shareAsCollageHint = payload.uploadSource === 'manual'
+        ? false
+        : (collageFromPayload || isShareAsCollagePair({
+          beforePath: finalBeforePath,
+          afterPath: finalAfterPath,
+        }));
       const shareCardExtras = {
         beforeImagePath: finalBeforePath,
         afterImagePath: finalAfterPath,

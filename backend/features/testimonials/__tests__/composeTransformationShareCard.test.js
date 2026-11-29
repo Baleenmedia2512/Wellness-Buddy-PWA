@@ -193,6 +193,12 @@ describe('composeTransformationShareCardJpeg', () => {
       beforePath: 'u/collage_before_123.jpg',
       afterPath: 'u/collage_after_123.jpg',
     }), true);
+    assert.equal(isShareAsCollagePair({
+      beforePath: 'u/manual_before_123.jpg',
+      afterPath: 'u/manual_after_123.jpg',
+      beforeBuffer: buf,
+      afterBuffer: buf,
+    }), false);
   });
 
   it('builds a single-panel collage share card without app name, weight, or disclaimer footer', async () => {
@@ -225,4 +231,45 @@ describe('composeTransformationShareCardJpeg', () => {
     assert.ok(bluish > 20, 'collage photo should sit directly below header edge-to-edge');
     assert.equal(await shareCardJpegHasReadableText(jpeg), true);
   });
-});
+
+    it('builds manual single-photo card as one intact image without Before/After sprays, with weights and disclaimer', async () => {
+      const manualPhoto = await solidJpeg(400, 600, { r: 40, g: 120, b: 200 });
+      const jpeg = await composeTransformationShareCardJpeg({
+        beforeBuffer: manualPhoto,
+        afterBuffer: manualPhoto,
+        beforePath: '10/manual_before_123.jpg',
+        afterPath: '10/manual_after_123.jpg',
+        memberName: 'Adithya',
+        beforeWeightKg: 75,
+        afterWeightKg: 72,
+        durationText: '2 months',
+        shareAsCollage: false,
+      });
+      const meta = await sharp(jpeg).metadata();
+      assert.equal(meta.format, 'jpeg');
+      assert.equal(meta.width, 540);
+      // In-app card includes Header + Name + Photo + Weights + Pill + Disclaimer footer (> 700px).
+      assert.ok(meta.height > 700, `Expected full in-app card height with weights & disclaimer, got ${meta.height}`);
+      // Photo spans continuously across the middle gap (x=265..275) — not split into two separate boxes.
+      const centerGap = await sharp(jpeg)
+        .extract({ left: 265, top: 200, width: 10, height: 40 })
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      let bluishCenter = 0;
+      for (let i = 0; i < centerGap.data.length; i += centerGap.info.channels) {
+        if (centerGap.data[i + 2] > 150 && centerGap.data[i] < 100) bluishCenter += 1;
+      }
+      assert.ok(bluishCenter > 50, 'Single manual photo should span across center without two-column gap');
+      // No pink Before spray in the bottom-left of the photo area.
+      const sprayZone = await sharp(jpeg)
+        .extract({ left: 30, top: 470, width: 140, height: 80 })
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      let pinkishSpray = 0;
+      for (let i = 0; i < sprayZone.data.length; i += sprayZone.info.channels) {
+        if (sprayZone.data[i] > 200 && sprayZone.data[i + 1] < 90 && sprayZone.data[i + 2] > 90) pinkishSpray += 1;
+      }
+      assert.equal(pinkishSpray, 0, 'Manual single-photo card must not draw pink Before spray');
+      assert.equal(await shareCardJpegHasReadableText(jpeg), true);
+    });
+  });

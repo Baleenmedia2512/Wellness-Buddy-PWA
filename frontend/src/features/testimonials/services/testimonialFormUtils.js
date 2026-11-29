@@ -218,6 +218,12 @@ export function resolveTestimonialShareAsCollage({
   beforeImageSrc = null,
   afterImageSrc = null,
 } = {}) {
+  if (draftBefore?.uploadSource === 'manual' || draftAfter?.uploadSource === 'manual') {
+    return false;
+  }
+  if (draftBefore?.uploadSource === 'chatgpt' || draftAfter?.uploadSource === 'chatgpt') {
+    return true;
+  }
   if (draftBefore?.imageBase64 || draftAfter?.imageBase64) {
     return Boolean(
       draftBefore?.imageBase64
@@ -225,14 +231,17 @@ export function resolveTestimonialShareAsCollage({
       && draftBefore.imageBase64 === draftAfter.imageBase64,
     );
   }
+  const beforePath = testimonial?.beforeImagePath ?? testimonial?.before_image_path ?? '';
+  const afterPath = testimonial?.afterImagePath ?? testimonial?.after_image_path ?? '';
+  if (/(?:^|\/)manual_/i.test(beforePath) || /(?:^|\/)manual_/i.test(afterPath)) {
+    return false;
+  }
   if (isProfileSeededTransformation(testimonial) && !hasStoredTransformationBefore(testimonial)) {
     return false;
   }
   if (typeof testimonial?.shareAsCollage === 'boolean') {
     return testimonial.shareAsCollage;
   }
-  const beforePath = testimonial?.beforeImagePath ?? testimonial?.before_image_path ?? '';
-  const afterPath = testimonial?.afterImagePath ?? testimonial?.after_image_path ?? '';
   if (beforePath && afterPath) {
     if (beforePath === afterPath) return true;
     if (/(?:^|\/)collage_/i.test(beforePath) && /(?:^|\/)collage_/i.test(afterPath)) return true;
