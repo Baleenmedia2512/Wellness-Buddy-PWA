@@ -13,9 +13,9 @@ import {
   transformationWeightVerb,
 } from './domain/transformationWeightDirection.js';
 import {
-  buildWhatsAppShareUrl,
-  buildWhatsAppShareButtonHtml,
-} from '../../shared/lib/whatsapp-share.rules.js';
+  buildApprovalButtonsHtml,
+  buildApprovalButtonsText,
+} from '../approvals/domain/approvalEmail.rules.js';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -44,8 +44,27 @@ function formatWeight(value) {
   return n % 1 === 0 ? String(n) : n.toFixed(1);
 }
 
-function formatOtpDisplay(otp) {
-  return escapeHtml(String(otp ?? '')).split('').join(' ');
+function buildCoachDecisionButtonsHtml({ approveUrl, rejectUrl }) {
+  const safeApprove = String(approveUrl || '').trim();
+  const safeReject = String(rejectUrl || '').trim();
+  if (!safeApprove && !safeReject) return '';
+
+  return `
+              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:12px 0;">
+                <tr>
+                  <td align="center" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:14px 12px;">
+                    <p style="margin:0 0 10px;color:#374151;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Coach Decision</p>
+                    ${buildApprovalButtonsHtml({ approveUrl: safeApprove, rejectUrl: safeReject })}
+                    <p style="margin:10px 0 0;color:#6b7280;font-size:11px;font-family:Arial,Helvetica,sans-serif;">Links valid for 24 hours</p>
+                  </td>
+                </tr>
+              </table>`;
+}
+
+function buildCoachDecisionTextLines({ approveUrl, rejectUrl }) {
+  const lines = buildApprovalButtonsText({ approveUrl, rejectUrl });
+  if (lines.length) lines.push('Links valid for 24 hours');
+  return lines;
 }
 
 function weightChangeKg(beforeWeight, afterWeight) {
@@ -498,24 +517,20 @@ export function buildTransformationCardEmailBlock({
  */
 export function buildTestimonialCoachEmailHtml({
   memberName,
-  memberPhone = null,
   goalType,
   beforeWeight,
   afterWeight,
   durationText,
-  otp,
+  approveUrl = '',
+  rejectUrl = '',
   beforeUrl,
   afterUrl,
   recoveredHealthIssues,
   shareCardSrc = null,
 }) {
   const safeMember = escapeHtml(memberName);
-  const safeOtp = formatOtpDisplay(otp);
-  const rawOtp = String(otp ?? '').trim();
-  const waText = `Hi ${memberName || 'Member'}, your Wellness Valley transformation verification code is ${rawOtp}.`;
-  const whatsappUrl = buildWhatsAppShareUrl({ phone: memberPhone, text: waText });
-  const whatsappButtonHtml = buildWhatsAppShareButtonHtml({ shareUrl: whatsappUrl, label: `Share code ${rawOtp} on WhatsApp` });
   const goalLabel = goalType === 'loss' ? 'Weight Loss' : 'Weight Gain';
+  const decisionButtonsHtml = buildCoachDecisionButtonsHtml({ approveUrl, rejectUrl });
   // Prefer HTML card from real Before/After URLs (left/right) — never a stale client bitmap.
   const transformationCard = buildTransformationCardEmailBlock({
     memberName,
@@ -584,31 +599,21 @@ export function buildTestimonialCoachEmailHtml({
             <td class="body-pad" style="padding:16px 20px;">
               <p style="margin:0 0 8px;color:#111827;font-size:16px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:1.3;">Your member has submitted a testimonial</p>
               <p style="margin:0 0 12px;color:#4b5563;font-size:13px;line-height:1.4;font-family:Arial,Helvetica,sans-serif;">
-                Review the details below and share the OTP with <strong style="color:#111827;">${safeMember}</strong> to verify.
+                Review the details below from <strong style="color:#111827;">${safeMember}</strong> and click Approve or Reject.
               </p>
 
               ${detailsBlock}
 
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:0 0 10px 0;">
-                <tr>
-                  <td align="center" style="background-color:#f0fdf4;border:2px dashed #6ee7b7;border-radius:8px;padding:14px 12px;">
-                    <p style="margin:0;color:#6b7280;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;font-family:Arial,Helvetica,sans-serif;">Verification OTP</p>
-                    <p style="margin:8px 0 0;color:#047857;font-size:32px;font-weight:700;letter-spacing:6px;font-family:'Courier New',Courier,monospace;line-height:1.1;">${safeOtp}</p>
-                    <p style="margin:6px 0 0;color:#9ca3af;font-size:12px;font-family:Arial,Helvetica,sans-serif;">Valid for 24 hours</p>
-                    ${whatsappButtonHtml}
-                  </td>
-                </tr>
-              </table>
+              ${decisionButtonsHtml}
 
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td style="background-color:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;">
-                    <p style="margin:0 0 4px;color:#92400e;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:1.3;">Verification instructions</p>
+                    <p style="margin:0 0 4px;color:#92400e;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:1.3;">Review instructions</p>
                     <p style="margin:0;color:#92400e;font-size:12px;line-height:1.45;font-family:Arial,Helvetica,sans-serif;">
                       ${reviewStep}
-                      2. Share the OTP with <strong>${safeMember}</strong> if approved.<br />
-                      3. Member enters OTP in the Wellness Valley app.<br />
-                      4. Do not share the OTP if not approved.
+                      2. Click <strong>Approve</strong> to verify this testimonial.<br />
+                      3. Click <strong>Reject</strong> if it should not be accepted.
                     </p>
                   </td>
                 </tr>
@@ -639,22 +644,18 @@ export function buildTestimonialCoachEmailHtml({
  */
 export function buildTestimonialCoachEmailText({
   memberName,
-  memberPhone = null,
   goalType,
   beforeWeight,
   afterWeight,
   durationText,
-  otp,
+  approveUrl = '',
+  rejectUrl = '',
   recoveredHealthIssues,
 }) {
   const goalLabel = goalType === 'loss' ? 'Weight Loss' : 'Weight Gain';
   const progress = buildProgressSentencePlain(memberName, goalType, beforeWeight, afterWeight, durationText);
   const issuesPlain = formatHealthIssuesPlain(recoveredHealthIssues);
-  const rawOtp = String(otp ?? '').trim();
-  const waUrl = buildWhatsAppShareUrl({
-    phone: memberPhone,
-    text: `Hi ${memberName || 'Member'}, your Wellness Valley transformation verification code is ${rawOtp}.`,
-  });
+  const decisionLines = buildCoachDecisionTextLines({ approveUrl, rejectUrl });
 
   return [
     'Wellness Valley - Member Testimonial Verification',
@@ -665,14 +666,12 @@ export function buildTestimonialCoachEmailText({
     `Before: ${formatWeight(beforeWeight)} kg | After: ${formatWeight(afterWeight)} kg | Goal: ${goalLabel}`,
     ...(issuesPlain ? ['', `Recovered Health Issues: ${issuesPlain}`] : []),
     '',
-    `Verification OTP: ${String(otp ?? '').split('').join(' ')}`,
-    'Valid for 24 hours',
-    ...(waUrl ? ['', `Share on WhatsApp: ${waUrl}`] : []),
+    ...decisionLines,
     '',
-    'Verification instructions:',
+    'Review instructions:',
     '1. Review the before and after photos and recovered health issues.',
-    '2. Share the OTP with your member if approved.',
-    '3. Member enters OTP in the Wellness Valley app.',
+    '2. Open the Approve link to verify this testimonial.',
+    '3. Open the Reject link if it should not be accepted.',
     '',
     'Wellness Valley Team',
     'Support: easy2work.india@gmail.com',
@@ -730,13 +729,16 @@ function buildVideoButton(label, url, accent) {
  * @param {string|null} params.businessVideoUrl  - 7-day signed URL or null
  * @returns {string}
  */
-export function buildVideoCoachEmailHtml({ memberName, memberPhone = null, otp, healthVideoUrl, businessVideoUrl, recoveredHealthIssues }) {
+export function buildVideoCoachEmailHtml({
+  memberName,
+  approveUrl = '',
+  rejectUrl = '',
+  healthVideoUrl,
+  businessVideoUrl,
+  recoveredHealthIssues,
+}) {
   const safeMember = escapeHtml(memberName);
-  const safeOtp    = formatOtpDisplay(otp);
-  const rawOtp = String(otp ?? '').trim();
-  const waText = `Hi ${memberName || 'Member'}, your Wellness Valley video verification code is ${rawOtp}.`;
-  const whatsappUrl = buildWhatsAppShareUrl({ phone: memberPhone, text: waText });
-  const whatsappButtonHtml = buildWhatsAppShareButtonHtml({ shareUrl: whatsappUrl, label: `Share code ${rawOtp} on WhatsApp` });
+  const decisionButtonsHtml = buildCoachDecisionButtonsHtml({ approveUrl, rejectUrl });
 
   const videoButtons = [
     healthVideoUrl   ? buildVideoButton('Health Results Video (up to 1 min)',   healthVideoUrl,   '#059669') : '',
@@ -771,32 +773,22 @@ export function buildVideoCoachEmailHtml({ memberName, memberPhone = null, otp, 
             <td style="padding:16px 20px;">
               <p style="margin:0 0 8px;color:#111827;font-size:16px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:1.3;">New result video(s) from ${safeMember}</p>
               <p style="margin:0 0 14px;color:#4b5563;font-size:13px;line-height:1.5;font-family:Arial,Helvetica,sans-serif;">
-                Watch the video(s) below. If approved, share the OTP with <strong style="color:#111827;">${safeMember}</strong> to verify the upload.
+                Watch the video(s) below and click Approve or Reject.
               </p>
 
               ${videoButtons}
               ${buildHealthIssuesRow(recoveredHealthIssues)}
 
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:12px 0 10px;">
-                <tr>
-                  <td align="center" style="background-color:#f0fdf4;border:2px dashed #6ee7b7;border-radius:8px;padding:14px 12px;">
-                    <p style="margin:0;color:#6b7280;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;font-family:Arial,Helvetica,sans-serif;">Video Verification OTP</p>
-                    <p style="margin:8px 0 0;color:#047857;font-size:32px;font-weight:700;letter-spacing:6px;font-family:'Courier New',Courier,monospace;line-height:1.1;">${safeOtp}</p>
-                    <p style="margin:6px 0 0;color:#9ca3af;font-size:12px;font-family:Arial,Helvetica,sans-serif;">Valid for 24 hours</p>
-                    ${whatsappButtonHtml}
-                  </td>
-                </tr>
-              </table>
+              ${decisionButtonsHtml}
 
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td style="background-color:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;">
-                    <p style="margin:0 0 4px;color:#92400e;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;">Verification instructions</p>
+                    <p style="margin:0 0 4px;color:#92400e;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;">Review instructions</p>
                     <p style="margin:0;color:#92400e;font-size:12px;line-height:1.45;font-family:Arial,Helvetica,sans-serif;">
                       1. Click the button(s) above to watch the video(s) and review recovered health issues.<br />
-                      2. Share the OTP with <strong>${safeMember}</strong> if approved.<br />
-                      3. Member enters OTP in the Wellness Valley app.<br />
-                      4. Do not share the OTP if not approved.
+                      2. Click <strong>Approve</strong> to verify the video(s).<br />
+                      3. Click <strong>Reject</strong> if the video(s) should not be accepted.
                     </p>
                   </td>
                 </tr>
@@ -825,7 +817,14 @@ export function buildVideoCoachEmailHtml({ memberName, memberPhone = null, otp, 
 /**
  * Plain-text fallback for the video coach email.
  */
-export function buildVideoCoachEmailText({ memberName, memberPhone = null, otp, healthVideoUrl, businessVideoUrl, recoveredHealthIssues }) {
+export function buildVideoCoachEmailText({
+  memberName,
+  approveUrl = '',
+  rejectUrl = '',
+  healthVideoUrl,
+  businessVideoUrl,
+  recoveredHealthIssues,
+}) {
   const issuesPlain = formatHealthIssuesPlain(recoveredHealthIssues);
   const lines = [
     'Wellness Valley - Video Testimonial Verification',
@@ -836,20 +835,13 @@ export function buildVideoCoachEmailText({ memberName, memberPhone = null, otp, 
   if (healthVideoUrl)   lines.push(`Watch Health Results Video:`, healthVideoUrl, '');
   if (businessVideoUrl) lines.push(`Watch Business Results Video:`, businessVideoUrl, '');
   if (issuesPlain)      lines.push(`Recovered Health Issues: ${issuesPlain}`, '');
-  const rawOtp = String(otp ?? '').trim();
-  const waUrl = buildWhatsAppShareUrl({
-    phone: memberPhone,
-    text: `Hi ${memberName || 'Member'}, your Wellness Valley video verification code is ${rawOtp}.`,
-  });
   lines.push(
-    `Video Verification OTP: ${String(otp ?? '').split('').join(' ')}`,
-    'Valid for 24 hours',
-    ...(waUrl ? ['', `Share on WhatsApp: ${waUrl}`] : []),
+    ...buildCoachDecisionTextLines({ approveUrl, rejectUrl }),
     '',
-    'Verification instructions:',
+    'Review instructions:',
     '1. Watch the video(s) using the link(s) above.',
-    `2. Share the OTP with ${memberName} if approved.`,
-    '3. Member enters OTP in the Wellness Valley app.',
+    '2. Open the Approve link to verify the video(s).',
+    '3. Open the Reject link if the video(s) should not be accepted.',
     '',
     'Wellness Valley Team',
     'Support: easy2work.india@gmail.com',
@@ -1054,8 +1046,8 @@ function buildVideoUpdatedRow(label, url, accent) {
  */
 export function buildUnifiedSubmitEmailHtml({
   memberName,
-  memberPhone = null,
-  otp,
+  approveUrl = '',
+  rejectUrl = '',
   changedSlots,
   goalType,
   beforeWeight,
@@ -1083,11 +1075,7 @@ export function buildUnifiedSubmitEmailHtml({
   previousShareAsCollage = false,
 }) {
   const safeMember = escapeHtml(memberName);
-  const safeOtp    = formatOtpDisplay(otp);
-  const rawOtp = String(otp ?? '').trim();
-  const waText = `Hi ${memberName || 'Member'}, your Wellness Valley transformation verification code is ${rawOtp}.`;
-  const whatsappUrl = buildWhatsAppShareUrl({ phone: memberPhone, text: waText });
-  const whatsappButtonHtml = buildWhatsAppShareButtonHtml({ shareUrl: whatsappUrl, label: `Share code ${rawOtp} on WhatsApp` });
+  const decisionButtonsHtml = buildCoachDecisionButtonsHtml({ approveUrl, rejectUrl });
   const displaySlots = normalizeChangedSlotsForEmail(changedSlots, shareAsCollage);
   const slots      = new Set(displaySlots);
 
@@ -1238,7 +1226,7 @@ export function buildUnifiedSubmitEmailHtml({
             <td class="body-pad" style="padding:16px 20px;">
               <p style="margin:0 0 8px;color:#111827;font-size:16px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:1.3;">${safeMember} has submitted updates for approval</p>
               <p style="margin:0 0 14px;color:#4b5563;font-size:13px;line-height:1.5;font-family:Arial,Helvetica,sans-serif;">
-                Review the changes below and share the OTP with <strong style="color:#111827;">${safeMember}</strong> if approved.
+                Review the changes below from <strong style="color:#111827;">${safeMember}</strong> and click Approve or Reject.
               </p>
 
               ${changedBlock}
@@ -1257,26 +1245,16 @@ export function buildUnifiedSubmitEmailHtml({
               ${issuesBlock}
               ${progressHtml}
 
-              <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="margin:10px 0;">
-                <tr>
-                  <td align="center" style="background-color:#f0fdf4;border:2px dashed #6ee7b7;border-radius:8px;padding:14px 12px;">
-                    <p style="margin:0;color:#6b7280;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;font-family:Arial,Helvetica,sans-serif;">Verification OTP</p>
-                    <p style="margin:8px 0 0;color:#047857;font-size:32px;font-weight:700;letter-spacing:6px;font-family:'Courier New',Courier,monospace;line-height:1.1;">${safeOtp}</p>
-                    <p style="margin:6px 0 0;color:#9ca3af;font-size:12px;font-family:Arial,Helvetica,sans-serif;">Valid for 24 hours</p>
-                    ${whatsappButtonHtml}
-                  </td>
-                </tr>
-              </table>
+              ${decisionButtonsHtml}
 
               <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%">
                 <tr>
                   <td style="background-color:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;">
-                    <p style="margin:0 0 4px;color:#92400e;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;">Verification instructions</p>
+                    <p style="margin:0 0 4px;color:#92400e;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;">Review instructions</p>
                     <p style="margin:0;color:#92400e;font-size:12px;line-height:1.45;font-family:Arial,Helvetica,sans-serif;">
                       1. Review all the changes listed above.<br />
-                      2. Share the OTP with <strong>${safeMember}</strong> if the updates are approved.<br />
-                      3. Member enters the OTP in the Wellness Valley app.<br />
-                      4. Do not share the OTP if the updates are not approved.
+                      2. Click <strong>Approve</strong> to verify and publish the updates.<br />
+                      3. Click <strong>Reject</strong> if the updates are not accepted.
                     </p>
                   </td>
                 </tr>
@@ -1307,8 +1285,8 @@ export function buildUnifiedSubmitEmailHtml({
  */
 export function buildUnifiedSubmitEmailText({
   memberName,
-  memberPhone = null,
-  otp,
+  approveUrl = '',
+  rejectUrl = '',
   changedSlots,
   goalType,
   beforeWeight,
@@ -1360,20 +1338,13 @@ export function buildUnifiedSubmitEmailText({
   if (slots.has('business') && businessVideoUrl) lines.push('Business Results Video (new):', businessVideoUrl, '');
   if (issuesPlain)                               lines.push(`Recovered Health Issues: ${issuesPlain}`, '');
 
-  const rawOtp = String(otp ?? '').trim();
-  const waUrl = buildWhatsAppShareUrl({
-    phone: memberPhone,
-    text: `Hi ${memberName || 'Member'}, your Wellness Valley transformation verification code is ${rawOtp}.`,
-  });
   lines.push(
-    `Verification OTP: ${String(otp ?? '').split('').join(' ')}`,
-    'Valid for 24 hours',
-    ...(waUrl ? ['', `Share on WhatsApp: ${waUrl}`] : []),
+    ...buildCoachDecisionTextLines({ approveUrl, rejectUrl }),
     '',
-    'Verification instructions:',
+    'Review instructions:',
     '1. Review all the changes listed above.',
-    `2. Share the OTP with ${memberName} if approved.`,
-    '3. Member enters the OTP in the Wellness Valley app.',
+    '2. Open the Approve link to verify and publish the updates.',
+    '3. Open the Reject link if the updates are not accepted.',
     '',
     'Wellness Valley Team',
     'Support: easy2work.india@gmail.com',

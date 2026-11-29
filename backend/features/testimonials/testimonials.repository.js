@@ -14,6 +14,7 @@ import {
   isRealImagePath,
   orderTeamMembersDirectFirst,
 } from './domain/testimonials-list.pagination.js';
+import { isRejectedDecisionHash } from './domain/coachDecision.rules.js';
 import { isActiveTeamStatus } from '../../utils/teamHierarchyBuilder.js';
 
 const TABLE = 'testimonials_table';
@@ -536,7 +537,7 @@ export async function listForCoach(coachId, scope = 'direct') {
   const memberIds = members.map((m) => m.UserId);
   const db = getMysqlClient();
 
-  // Narrow select — never pull otp_hash / unused columns into list payloads.
+  // Narrow select — otp_hash / video_otp_hash are stripped immediately after computing rejection flags.
   // Consent columns are optional until migration add_website_display_consent_to_testimonials runs.
   const LIST_COLUMNS_BASE = [
     'id',
@@ -548,12 +549,14 @@ export async function listForCoach(coachId, scope = 'direct') {
     'goal_type',
     'duration_text',
     'status',
+    'otp_hash',
     'verified_at',
     'created_at',
     'updated_at',
     'health_video_path',
     'business_video_path',
     'video_status',
+    'video_otp_hash',
     'video_verified_at',
     'recovered_health_issues',
   ];
@@ -587,7 +590,14 @@ export async function listForCoach(coachId, scope = 'direct') {
   const testimonialMap = {};
   for (const t of (testimonials || [])) {
     if (!testimonialMap[t.user_id]) {
-      testimonialMap[t.user_id] = t;
+      const sanitized = {
+        ...t,
+        _photoRejected: isRejectedDecisionHash(t.otp_hash),
+        _videoRejected: isRejectedDecisionHash(t.video_otp_hash),
+      };
+      delete sanitized.otp_hash;
+      delete sanitized.video_otp_hash;
+      testimonialMap[t.user_id] = sanitized;
     }
   }
 

@@ -187,3 +187,13 @@ export async function markApproved(id) {
     Number(id),
   );
 }
+
+export async function markRejected(id) {
+  const prisma = getPrisma();
+  await prisma.$executeRawUnsafe(
+    `UPDATE ${TABLE} SET Status = ?, ProcessedAt = ? WHERE Id = ?`,
+    'rejected',
+    asDate(nowUtc()),
+    Number(id),
+  );
+}

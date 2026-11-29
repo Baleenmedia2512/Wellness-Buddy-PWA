@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { motion } from 'framer-motion';
 import wellnessValleyIcon from '../assets/wellness-valley-icon.png';
@@ -95,6 +95,49 @@ const ValidateOTP = ({
   }, [fillAll]);
   useWebOtp(handleWebOtpReceived, !validating && !success);
   // ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+  // Auto-refresh coach email approval status on window focus / visibility + gentle 5s poll
+  useEffect(() => {
+    const userEmail = (userEmailProp || storage.get('userEmail') || '').toLowerCase().trim();
+    if (userEmail === DEMO_EMAIL || success) return undefined;
+
+    const checkApprovalProgress = async () => {
+      try {
+        const uid = userIdProp || storage.get('userId') || storage.get('dbUserId') || null;
+        if (!userEmail && !uid) return;
+        const data = await getStatus(userEmail ? { email: userEmail } : { userId: uid });
+        if (isAppUpdateRequiredResponse(data)) return;
+        if (data?.setupComplete && (!isReactivationFlowRef.current || data?.hasUpline)) {
+          setSuccess('Approved by coach!');
+          storage.set('coachOtpVerified', 'true');
+          setTimeout(() => {
+            if (onSuccess) onSuccess();
+            else if (onClose) onClose();
+          }, 900);
+          return;
+        }
+        if (data?.pendingRequest) {
+          setRequestInfo(data.pendingRequest);
+          const expired = Boolean(data.pendingRequest.expired || data.pendingRequestExpired);
+          setOtpExpired(expired);
+        }
+      } catch {
+        /* ignore transient network poll error */
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') checkApprovalProgress();
+    };
+    window.addEventListener('focus', checkApprovalProgress);
+    document.addEventListener('visibilitychange', onVisibility);
+    const intervalId = setInterval(checkApprovalProgress, 5000);
+    return () => {
+      window.removeEventListener('focus', checkApprovalProgress);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(intervalId);
+    };
+  }, [userEmailProp, userIdProp, success, onSuccess, onClose]);
 
   const fetchRequestInfo = async () => {
     if (isReactivationFlowRef.current) {
@@ -316,8 +359,8 @@ const ValidateOTP = ({
           <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 mb-4 text-left">
             <p className="text-blue-800 text-sm leading-relaxed">
               {otpExpired
-                ? 'The previous verification code is no longer valid. Request a new code for your coach.'
-                : "We've sent OTP to your sponsor's email ID. Please contact them and get the OTP to proceed further."}
+                ? 'The previous approval request has expired. Send a fresh approval email to your coach.'
+                : "We've emailed an approval request with Approve & Reject buttons to your sponsor. Once they tap Approve, this page will continue automatically."}
             </p>
           </div>
         </div>

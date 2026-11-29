@@ -9,11 +9,10 @@ import { nowUtc } from '../../shared/lib/datetime/index.js';
 import { ValidationError } from '../../shared/lib/ValidationError.js';
 import { isEnabled } from '../../shared/lib/feature-flags.js';
 import { clearUserProfileCache } from './profileCache.js';
-import { generateEmailOtp } from '../auth/domain/otp-length.rules.js';
-import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import * as userRepo from './user.repository.js';
 import * as repo from './communityPosition.repository.js';
-import { buildCommunityPositionOtpEmail } from './domain/communityPositionOtpEmail.rules.js';
+import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { APPROVAL_TYPE_COMMUNITY_POSITION } from '../approvals/workflows/userApprovals.workflow.js';
 import {
   COMMUNITY_POSITION_OTP_BCRYPT_COST,
   COMMUNITY_POSITION_OTP_FLAG,
@@ -226,18 +225,17 @@ export async function requestCommunityPositionApproval({
 
   const coach = await resolveCoachApprover(user);
   const position = catalog.positions.find((row) => row.code === classified.code);
-  const otp = generateEmailOtp();
-  const otpHash = await bcrypt.hash(otp, COMMUNITY_POSITION_OTP_BCRYPT_COST);
   const requestedAt = nowUtc();
   const otpExpiresAt = communityPositionOtpExpiresAt(new Date(requestedAt)).toISOString();
 
+  let persisted = null;
   try {
     await repo.cancelPendingByRequesterId(user.UserId);
-    await repo.insertRequest({
+    persisted = await repo.insertRequest({
       RequesterId: user.UserId,
       ApproverId: coach.userId,
       PositionCode: classified.code,
-      OtpHash: otpHash,
+      OtpHash: 'central_email_approval',
       OtpExpiresAt: otpExpiresAt,
       OtpSentAt: requestedAt,
       OtpAttempts: 0,
@@ -255,18 +253,49 @@ export async function requestCommunityPositionApproval({
     throw err;
   }
 
-  const mail = buildCommunityPositionOtpEmail({
-    otp,
-    memberName: user.UserName,
-    positionLabel: position?.label || classified.code,
-    expiresHours: COMMUNITY_POSITION_OTP_HOURS,
-  });
-  await sendTransactionalMail({
-    to: coach.email,
-    subject: mail.subject,
-    text: mail.text,
-    html: mail.html,
-  });
+  const memberName = String(user.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
+  const positionLabel = position?.label || classified.code;
+
+  try {
+    await requestApproval({
+      approvalType: APPROVAL_TYPE_COMMUNITY_POSITION,
+      entityId: persisted?.Id != null ? String(persisted.Id) : classified.code,
+      requesterUserId: user.UserId,
+      requesterName: user.UserName,
+      requesterEmail: user.Email,
+      approverUserId: coach.userId,
+      approverEmail: coach.email,
+      approverName: coach.name,
+      expiresInMs: COMMUNITY_POSITION_OTP_HOURS * 60 * 60 * 1000,
+      requestDetails: {
+        memberName,
+        positionCode: classified.code,
+        positionLabel,
+      },
+      metadata: {
+        legacyRequestId: persisted?.Id ?? null,
+        positionCode: classified.code,
+      },
+      emailContent: {
+        subject: `${memberName} - community position approval`,
+        title: 'Community Position Approval',
+        approverName: coach.name,
+        memberName,
+        summaryLines: [
+          `${memberName} requested the community position: ${positionLabel}.`,
+        ],
+        detailsRows: [
+          { label: 'Member', value: memberName },
+          { label: 'Requested position', value: positionLabel },
+        ],
+        expiresText: `Click Approve to confirm this position or Reject to decline. This request expires in ${COMMUNITY_POSITION_OTP_HOURS} hours.`,
+        referenceId: persisted?.Id ?? null,
+      },
+    });
+  } catch (error) {
+    await repo.cancelPendingByRequesterId(user.UserId).catch(() => {});
+    throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
+  }
 
   logger.info('[community-position] coach approval email sent', {
     userId: user.UserId,
@@ -274,12 +303,13 @@ export async function requestCommunityPositionApproval({
     positionCode: classified.code,
   });
 
-  const pending = await repo.findPendingByRequesterId(user.UserId);
+  const pending = persisted || (await repo.findPendingByRequesterId(user.UserId));
   return {
     httpStatus: 200,
     body: {
       success: true,
-      message: `We sent an approval code to your coach (${coach.name}). Ask them for the code to take this position.`,
+      message: `We sent an approval request to your coach (${coach.name}). Once they tap Approve in their email, your position will update.`,
+      approvalMode: 'email_action',
       communityPositionRequest: toPublicCommunityPositionRequest(pending || {
         PositionCode: classified.code,
         Status: POSITION_STATUS_PENDING,
@@ -287,10 +317,58 @@ export async function requestCommunityPositionApproval({
       }, {
         approverName: coach.name,
         approverEmail: coach.email,
-        label: position?.label || classified.code,
+        label: positionLabel,
         featureKey: position?.featureKey || null,
       }),
     },
+  };
+}
+
+export async function applyApprovedCommunityPosition({
+  requesterId,
+  requestRowId = null,
+  email = null,
+} = {}) {
+  const user = await loadUser({ email, userId: requesterId });
+  if (!user) throw new ValidationError(404, 'User not found');
+
+  const pending = await repo.findPendingByRequesterId(user.UserId);
+  if (!pending || (requestRowId != null && Number(pending.Id) !== Number(requestRowId))) {
+    throw new ValidationError(404, 'No active community position request found.');
+  }
+
+  const code = normalizePositionCode(pending.PositionCode);
+  const saved = await userRepo.setEventProfilePreferences(user.UserId, { eventLevel: code });
+  if (!saved) {
+    throw new ValidationError(500, 'Community position could not be saved.');
+  }
+  await repo.markApproved(pending.Id);
+  clearProfileCache({ email: user.Email || email, userId: user.UserId });
+
+  const communityPosition = await describeCommunityPosition(code);
+  logger.info('[community-position] position saved after coach approval', {
+    userId: user.UserId,
+    positionCode: code,
+  });
+
+  return {
+    positionCode: code,
+    communityPosition,
+    memberName: user.UserName || 'Member',
+    detail: `Community position updated to ${communityPosition?.label || code}.`,
+  };
+}
+
+export async function rejectPendingCommunityPosition({ requesterId, requestRowId = null } = {}) {
+  const user = await loadUser({ userId: requesterId }).catch(() => null);
+  const pending = user ? await repo.findPendingByRequesterId(user.UserId).catch(() => null) : null;
+  const targetId = requestRowId ?? pending?.Id;
+  if (targetId != null) {
+    await repo.markRejected(targetId);
+  }
+  return {
+    memberName: user?.UserName || 'Member',
+    detail: 'Community position request was rejected by coach.',
   };
 }
 
@@ -328,28 +406,33 @@ export async function verifyCommunityPositionOtp({ email = null, userId = null, 
     throw new ValidationError(400, 'Invalid approval code');
   }
 
-  const code = normalizePositionCode(pending.PositionCode);
-  const saved = await userRepo.setEventProfilePreferences(user.UserId, { eventLevel: code });
-  if (!saved) {
-    throw new ValidationError(500, 'Community position could not be saved.');
-  }
-  await repo.markApproved(pending.Id);
-  clearProfileCache({ email: user.Email || email, userId: user.UserId });
-
-  const communityPosition = await describeCommunityPosition(code);
-  logger.info('[community-position] position saved after coach approval', {
-    userId: user.UserId,
-    positionCode: code,
+  const applied = await applyApprovedCommunityPosition({
+    requesterId: user.UserId,
+    requestRowId: pending.Id,
+    email: email || user.Email || null,
   });
+
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_COMMUNITY_POSITION,
+      entityId: String(pending.Id),
+      requesterUserId: user.UserId,
+      status: 'approved',
+      action: 'legacy_otp_verified',
+      reason: 'Verified via OTP compatibility endpoint',
+    });
+  } catch {
+    /* non-fatal */
+  }
 
   return {
     httpStatus: 200,
     body: {
       success: true,
       message: 'Community position confirmed.',
-      positionCode: code,
-      eventLevel: code,
-      communityPosition,
+      positionCode: applied.positionCode,
+      eventLevel: applied.positionCode,
+      communityPosition: applied.communityPosition,
     },
   };
 }

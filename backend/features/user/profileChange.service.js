@@ -6,12 +6,12 @@ import bcrypt from 'bcryptjs';
 import logger from '../../shared/lib/logger.js';
 import { ValidationError } from '../../shared/lib/ValidationError.js';
 import { isEnabled } from '../../shared/lib/feature-flags.js';
-import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import { nowUtc } from '../../shared/lib/datetime/index.js';
-import { generateEmailOtp } from '../auth/domain/otp-length.rules.js';
 import * as userRepo from './user.repository.js';
 import * as profileChangeRepo from './profileChange.repository.js';
 import { clearUserProfileCache } from './profileCache.js';
+import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { APPROVAL_TYPE_PROFILE_CHANGE } from '../approvals/workflows/userApprovals.workflow.js';
 import {
   PROFILE_CHANGE_OTP_BCRYPT_COST,
   PROFILE_CHANGE_OTP_FLAG,
@@ -178,18 +178,16 @@ export async function requestProfileChangeOtp(input = {}) {
   }
 
   const coach = await resolveCoachApprover(user);
-  const otp = generateEmailOtp();
-  const otpHash = await bcrypt.hash(otp, PROFILE_CHANGE_OTP_BCRYPT_COST);
   const expiresAt = otpExpiryUtc(PROFILE_CHANGE_OTP_HOURS);
   const pendingPatch = buildPendingPatch(classified.changes);
 
   await profileChangeRepo.cancelPendingByRequesterId(user.UserId);
-  await profileChangeRepo.insertRequest({
+  const inserted = await profileChangeRepo.insertRequest({
     RequesterId: user.UserId,
     ApproverId: coach.userId,
     PendingPayload: pendingPatch,
     ChangedKeys: classified.changedKeys,
-    OtpHash: otpHash,
+    OtpHash: 'central_email_approval',
     OtpExpiresAt: expiresAt,
     OtpSentAt: nowUtc(),
     OtpAttempts: 0,
@@ -197,28 +195,56 @@ export async function requestProfileChangeOtp(input = {}) {
     RequestedAt: nowUtc(),
   });
 
-  const mail = buildProfileChangeOtpEmail({
-    otp,
-    memberName: user.UserName,
-    memberPhone: user.PhoneNumber,
-    changedKeys: classified.changedKeys,
-    expiresHours: PROFILE_CHANGE_OTP_HOURS,
-  });
+  const memberName = String(user.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
+  const changedFieldLabels = labelsForChangedKeys(classified.changedKeys);
+  const fieldList = changedFieldLabels.length > 0 ? changedFieldLabels.join(', ') : 'profile details';
 
   try {
-    await sendTransactionalMail({
-      to: coach.email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
+    await requestApproval({
+      approvalType: APPROVAL_TYPE_PROFILE_CHANGE,
+      entityId: inserted?.Id != null ? String(inserted.Id) : null,
+      requesterUserId: user.UserId,
+      requesterName: user.UserName,
+      requesterEmail: user.Email,
+      approverUserId: coach.userId,
+      approverEmail: coach.email,
+      approverName: coach.name,
+      expiresInMs: PROFILE_CHANGE_OTP_HOURS * 60 * 60 * 1000,
+      requestDetails: {
+        memberName,
+        memberPhone: user.PhoneNumber || null,
+        changedKeys: classified.changedKeys,
+        changedFields: changedFieldLabels,
+      },
+      metadata: {
+        legacyRequestId: inserted?.Id ?? null,
+        appVersion,
+      },
+      emailContent: {
+        subject: `${memberName} - profile change approval`,
+        title: 'Profile Change Approval',
+        approverName: coach.name,
+        memberName,
+        summaryLines: [
+          `${memberName} requested updates to: ${fieldList}.`,
+        ],
+        detailsRows: [
+          { label: 'Member', value: memberName },
+          ...(user.PhoneNumber ? [{ label: 'Phone', value: String(user.PhoneNumber) }] : []),
+          { label: 'Requested changes', value: fieldList },
+        ],
+        expiresText: `Click Approve to apply these profile updates or Reject to decline. This request expires in ${PROFILE_CHANGE_OTP_HOURS} hours.`,
+        referenceId: inserted?.Id ?? null,
+      },
     });
   } catch (error) {
-    logger.warn('[profile-change] sponsor OTP email failed', {
+    logger.warn('[profile-change] coach approval email failed', {
       userId: user.UserId,
       coachUserId: coach.userId,
       message: String(error?.message || error || ''),
     });
-    throw new ValidationError(502, 'Could not email the approval code to your coach. Please try again.');
+    await profileChangeRepo.cancelPendingByRequesterId(user.UserId).catch(() => {});
+    throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
   }
 
   logger.info('[profile-change] coach approval email sent', {
@@ -231,17 +257,79 @@ export async function requestProfileChangeOtp(input = {}) {
     httpStatus: 200,
     body: {
       success: true,
-      message: `We sent one approval code to your coach (${coach.name}). Ask them for the code to save your changes.`,
+      message: `We sent an approval request to your coach (${coach.name}). Once they tap Approve in their email, your profile changes will apply automatically.`,
       contactType: 'email',
       destination: coach.name,
       destinationMasked: coach.name,
       approverName: coach.name,
       approverEmailMasked: maskEmailForDisplay(coach.email),
-      changedFields: labelsForChangedKeys(classified.changedKeys),
+      changedFields: changedFieldLabels,
       changedKeys: classified.changedKeys,
       expiresInSeconds: PROFILE_CHANGE_OTP_HOURS * 60 * 60,
       needsOtp: true,
+      approvalMode: 'email_action',
+      requestId: inserted?.Id ?? null,
     },
+  };
+}
+
+/**
+ * Shared application logic executed when coach clicks Approve in email
+ * (or legacy OTP verification succeeds). Zero duplication.
+ */
+export async function applyApprovedProfileChange({
+  requesterId,
+  requestRowId = null,
+  email = null,
+  appVersion = null,
+} = {}) {
+  const user = await loadUser({ email, userId: requesterId });
+  if (!user) throw new ValidationError(404, 'User not found');
+
+  const pending = await profileChangeRepo.findPendingByRequesterId(user.UserId);
+  if (!pending || (requestRowId != null && Number(pending.Id) !== Number(requestRowId))) {
+    throw new ValidationError(404, 'No active profile change request found');
+  }
+
+  const patch = pending.PendingPayload && typeof pending.PendingPayload === 'object'
+    ? pending.PendingPayload
+    : {};
+
+  const { updateProfile } = await import('./profile.service.js');
+  const result = await updateProfile({
+    email: email || user.Email || null,
+    userId: user.UserId,
+    ...patch,
+    appVersion,
+    skipOtp: true,
+  });
+
+  await profileChangeRepo.markApproved(pending.Id);
+  clearUserProfileCache({ email: email || user.Email, userId: user.UserId });
+
+  logger.info('[profile-change] approved and applied', {
+    userId: user.UserId,
+    changedKeys: pending.ChangedKeys,
+  });
+
+  return {
+    result,
+    pending,
+    memberName: user.UserName || 'Member',
+    detail: `Updated: ${labelsForChangedKeys(pending.ChangedKeys || []).join(', ') || 'profile details'}.`,
+  };
+}
+
+export async function rejectPendingProfileChange({ requesterId, requestRowId = null } = {}) {
+  const user = await loadUser({ userId: requesterId }).catch(() => null);
+  const pending = user ? await profileChangeRepo.findPendingByRequesterId(user.UserId) : null;
+  const targetId = requestRowId ?? pending?.Id;
+  if (targetId != null) {
+    await profileChangeRepo.markRejected(targetId);
+  }
+  return {
+    memberName: user?.UserName || 'Member',
+    detail: 'Profile changes were not applied.',
   };
 }
 
@@ -282,33 +370,31 @@ export async function verifyProfileChangeOtp({
     throw new ValidationError(400, 'That approval code did not match.');
   }
 
-  const patch = pending.PendingPayload && typeof pending.PendingPayload === 'object'
-    ? pending.PendingPayload
-    : {};
-
-  // Dynamic import avoids a circular dependency with profile.service.
-  const { updateProfile } = await import('./profile.service.js');
-  const result = await updateProfile({
+  const applied = await applyApprovedProfileChange({
+    requesterId: user.UserId,
+    requestRowId: pending.Id,
     email: email || user.Email || null,
-    userId: user.UserId,
-    ...patch,
     appVersion,
-    skipOtp: true,
   });
 
-  await profileChangeRepo.markApproved(pending.Id);
-  clearUserProfileCache({ email: email || user.Email, userId: user.UserId });
-
-  logger.info('[profile-change] approved and applied', {
-    userId: user.UserId,
-    changedKeys: pending.ChangedKeys,
-  });
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_PROFILE_CHANGE,
+      entityId: String(pending.Id),
+      requesterUserId: user.UserId,
+      status: 'approved',
+      action: 'legacy_otp_verified',
+      reason: 'Verified via OTP compatibility endpoint',
+    });
+  } catch {
+    /* non-fatal */
+  }
 
   return {
-    httpStatus: result?.httpStatus || 200,
+    httpStatus: applied.result?.httpStatus || 200,
     body: {
-      ...(result?.body || { success: true }),
-      message: result?.body?.message || 'Profile changes saved after coach approval.',
+      ...(applied.result?.body || { success: true }),
+      message: applied.result?.body?.message || 'Profile changes saved after coach approval.',
       changedFields: labelsForChangedKeys(pending.ChangedKeys || []),
       changedKeys: pending.ChangedKeys || [],
     },

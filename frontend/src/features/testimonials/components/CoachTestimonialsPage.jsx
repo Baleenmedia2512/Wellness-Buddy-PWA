@@ -26,18 +26,12 @@ import NativeInput from '../../../shared/components/NativeInput.jsx';
 import LoadingSpinner from '../../../shared/components/LoadingSpinner';
 import {
   listForCoach, getMyTestimonial, getMyVideoTestimonial, getTeamTestimonialReport,
-  getTestimonialDetail, submitAllEdits, verifyUnifiedOtp, resendUnifiedOtp, cancelUnifiedOtp,
+  getTestimonialDetail, submitAllEdits, resendUnifiedOtp, cancelUnifiedOtp,
   prepareTestimonialVideoUpload, deleteTestimonialPhoto,
 } from '../services/testimonialApi.js';
 import { getProfile } from '../../user/services/user.api.js';
 import { uploadTestimonialVideoInChunks } from '../services/testimonialVideoUpload.js';
 import TestimonialSearchBar from './TestimonialSearchBar.jsx';
-import OtpInline from './OtpInline.jsx';
-import {
-  EMAIL_OTP_LENGTH,
-  extractOtpFromText,
-  isValidEmailOtp,
-} from '../../user/domain/otpLength';
 import VideoThumbnailCard from './VideoThumbnailCard.jsx';
 import {
   TransformationCardContent,
@@ -514,12 +508,11 @@ function UnifiedOtpInline({
   otpExpiresAt = null,
   otpValidityHours = OTP_VALIDITY_HOURS_DEFAULT,
   otpExpired: otpExpiredProp = null,
-  onVerified,
   onOtpMetaUpdate,
+  onRefreshStatus,
   onClose,
 }) {
-  const [otp, setOtp] = React.useState('');
-  const [loading, setLoading] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(false);
   const [resending, setResending] = React.useState(false);
   const [closing, setClosing] = React.useState(false);
   const [dismissed, setDismissed] = React.useState(false);
@@ -548,14 +541,8 @@ function UnifiedOtpInline({
   const sponsorLabel = (sponsorName && String(sponsorName).trim()) || 'your sponsor';
   const hours = Number(otpValidityHours) > 0 ? Number(otpValidityHours) : OTP_VALIDITY_HOURS_DEFAULT;
 
-  const handleOtpInput = (raw) => {
-    const extracted = extractOtpFromText(raw, EMAIL_OTP_LENGTH);
-    setOtp(extracted ?? String(raw ?? '').replace(/\D/g, '').slice(0, EMAIL_OTP_LENGTH));
-    setErr(null);
-  };
-
   const handleClose = () => {
-    if (dismissed || closing || loading || resending) return;
+    if (dismissed || closing || refreshing || resending) return;
     setDismissed(true);
     setClosing(true);
     try {
@@ -567,32 +554,35 @@ function UnifiedOtpInline({
     }
   };
 
-  const submit = async () => {
+  const refreshStatus = React.useCallback(async () => {
+    if (refreshing || typeof onRefreshStatus !== 'function') return;
     setErr(null);
     setInfo(null);
-    if (expired) {
-      setErr('OTP has expired. Resend a new code to your sponsor.');
-      return;
-    }
-    if (!isValidEmailOtp(otp.trim())) {
-      setErr(`Enter the 4-digit OTP from ${sponsorLabel}`);
-      return;
-    }
-    setLoading(true);
+    setRefreshing(true);
     try {
-      const result = await verifyUnifiedOtp({ userId, otp: otp.trim() });
-      setDismissed(true);
-      onVerified?.(result?.testimonial || result?.data);
+      await onRefreshStatus();
     } catch (e) {
-      const msg = e.message || `Invalid OTP. Please check with ${sponsorLabel}.`;
-      setErr(msg);
-      if (/expired/i.test(msg)) {
-        onOtpMetaUpdate?.({ otpExpired: true });
-      }
+      setErr(e?.message || 'Could not refresh status.');
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [onRefreshStatus, refreshing]);
+
+  React.useEffect(() => {
+    if (dismissed || typeof window === 'undefined' || typeof onRefreshStatus !== 'function') {
+      return undefined;
+    }
+    const handleFocus = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      void onRefreshStatus();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, [dismissed, onRefreshStatus]);
 
   const resend = async () => {
     setErr(null);
@@ -600,9 +590,8 @@ function UnifiedOtpInline({
     setResending(true);
     try {
       const result = await resendUnifiedOtp({ userId });
-      setOtp('');
       setExpiresAt(result?.otpExpiresAt ?? null);
-      setInfo(result?.message || `New OTP sent to ${sponsorLabel}. Valid for ${hours} hours.`);
+      setInfo(result?.message || `Approval email re-sent to ${sponsorLabel}. Valid for ${hours} hours.`);
       onOtpMetaUpdate?.({
         otpExpiresAt: result?.otpExpiresAt ?? null,
         otpExpired: false,
@@ -610,7 +599,7 @@ function UnifiedOtpInline({
         testimonial: result?.testimonial,
       });
     } catch (e) {
-      setErr(e.message || 'Could not resend OTP. Please try again.');
+      setErr(e.message || 'Could not resend approval email. Please try again.');
     } finally {
       setResending(false);
     }
@@ -622,86 +611,55 @@ function UnifiedOtpInline({
 
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3 relative">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0" />
-        <p className="text-sm font-semibold text-amber-800">
-          Enter the 4-digit approval code sent to your sponsor {sponsorLabel} through email
-        </p>
+      <div className="flex items-start gap-2">
+        <Clock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-amber-900">
+            Waiting for coach approval
+          </p>
+          <p className="text-xs text-amber-800 leading-relaxed">
+            An approval email with <span className="font-semibold">Approve</span> and{' '}
+            <span className="font-semibold">Reject</span> buttons was sent to {sponsorLabel}.
+            Link valid for <span className="font-semibold">{hours} hours</span>.
+          </p>
+        </div>
       </div>
-      <p className="text-xs text-amber-700 leading-relaxed">
-        Ask them to share the code. The OTP is valid for{' '}
-        <span className="font-semibold">{hours} hours</span>.
-      </p>
       {expired && (
         <p className="text-xs font-semibold text-red-600">
-          This OTP has expired. Resend a new code to {sponsorLabel}.
+          This approval link has expired. Resend the email to {sponsorLabel}.
         </p>
-      )}
-      {!expired && (
-        <NativeInput
-          otp
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="one-time-code"
-          maxLength={EMAIL_OTP_LENGTH}
-          placeholder="_ _ _ _"
-          value={otp}
-          onChange={(e) => handleOtpInput(e.target.value)}
-          onPaste={(e) => {
-            e.preventDefault();
-            handleOtpInput(e.clipboardData?.getData('text') ?? '');
-          }}
-          className="w-full text-center text-2xl font-bold tracking-[0.4em] border-2 border-amber-300 rounded-xl py-3 focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white"
-        />
       )}
       {err && <p className="text-xs text-red-600 text-center">{err}</p>}
       {info && <p className="text-xs text-emerald-700 text-center">{info}</p>}
-      {!expired ? (
-        <div className="flex items-center gap-3 w-full">
-          {onClose && (
-            <TouchFeedbackButton
-              type="button"
-              onClick={handleClose}
-              disabled={closing || loading || resending}
-              className="flex-1 py-3 rounded-xl bg-red-500 hover:bg-red-600 active:bg-red-700 text-white text-sm font-bold disabled:opacity-60 transition-colors text-center"
-              aria-label="Close OTP verification and revert changes"
-            >
-              {closing ? 'Closing\u2026' : 'Close'}
-            </TouchFeedbackButton>
-          )}
+      <div className="flex items-center gap-2 w-full">
+        {onClose && (
           <TouchFeedbackButton
             type="button"
-            onClick={submit}
-            disabled={loading || otp.length !== EMAIL_OTP_LENGTH}
-            className={`${onClose ? 'flex-1' : 'w-full'} py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-sm font-bold disabled:opacity-60 transition-colors text-center`}
+            onClick={handleClose}
+            disabled={closing || refreshing || resending}
+            className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 active:bg-red-700 text-white text-xs font-bold disabled:opacity-60 transition-colors text-center"
+            aria-label="Cancel pending approval and revert changes"
           >
-            {loading ? 'Verifying\u2026' : 'Verify with OTP'}
+            {closing ? 'Cancelling\u2026' : 'Cancel'}
           </TouchFeedbackButton>
-        </div>
-      ) : (
-        <div className="flex items-center gap-3 w-full">
-          {onClose && (
-            <TouchFeedbackButton
-              type="button"
-              onClick={handleClose}
-              disabled={closing || loading || resending}
-              className="flex-1 py-3 rounded-xl bg-red-500 hover:bg-red-600 active:bg-red-700 text-white text-sm font-bold disabled:opacity-60 transition-colors text-center"
-              aria-label="Close OTP verification and revert changes"
-            >
-              {closing ? 'Closing\u2026' : 'Close'}
-            </TouchFeedbackButton>
-          )}
-          <TouchFeedbackButton
-            type="button"
-            onClick={resend}
-            disabled={resending}
-            className={`${onClose ? 'flex-1' : 'w-full'} py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-sm font-bold disabled:opacity-60 transition-colors text-center`}
-          >
-            {resending ? 'Sending\u2026' : `Resend OTP to ${sponsorLabel}`}
-          </TouchFeedbackButton>
-        </div>
-      )}
+        )}
+        <TouchFeedbackButton
+          type="button"
+          onClick={resend}
+          disabled={resending || closing}
+          className="flex-1 py-2.5 rounded-xl border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 text-xs font-bold disabled:opacity-60 transition-colors text-center"
+        >
+          {resending ? 'Sending\u2026' : 'Resend Email'}
+        </TouchFeedbackButton>
+        <TouchFeedbackButton
+          type="button"
+          onClick={refreshStatus}
+          disabled={refreshing || closing}
+          className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold disabled:opacity-60 transition-colors text-center"
+        >
+          {refreshing ? 'Checking\u2026' : 'Refresh'}
+        </TouchFeedbackButton>
+      </div>
     </div>
   );
 }
@@ -1725,26 +1683,18 @@ function MemberCard({
     && !unifiedOtpDismissed
     && !unifiedOtpVerified
     && (submitDone
+      || testimonial?.status === 'pending'
+      || testimonial?.videoStatus === 'pending'
       || Boolean(testimonial?.hasPendingOtp)
       || Boolean(testimonial?.otpPending));
 
-  const handleUnifiedOtpVerified = useCallback((verifiedTestimonial = null) => {
-    setUnifiedOtpDismissed(true);
+  const handleRefreshApprovalStatus = useCallback(async () => {
     setSubmitDone(false);
-    setUnifiedOtpVerified(true);
     if (typeof onMineRefresh === 'function') {
-      void onMineRefresh({
-        ...(testimonial || {}),
-        ...(verifiedTestimonial || {}),
-        status: 'verified',
-        hasPendingOtp: false,
-        otpPending: false,
-        otpExpired: false,
-        otpExpiresAt: null,
-      });
+      await onMineRefresh();
     }
     onOtpVerified?.();
-  }, [onOtpVerified, onMineRefresh, testimonial]);
+  }, [onMineRefresh, onOtpVerified]);
 
   const handleUnifiedOtpClose = useCallback(async () => {
     setUnifiedOtpDismissed(true);
@@ -2251,7 +2201,7 @@ function MemberCard({
           </div>
         )}
 
-            {/* Unified OTP — after submit, or when a pending OTP is still open */}
+            {/* Coach approval status — after submit, or when pending coach decision */}
             {showUnifiedOtp && (
               <UnifiedOtpInline
                 userId={userId}
@@ -2259,19 +2209,22 @@ function MemberCard({
                 otpExpiresAt={testimonial?.otpExpiresAt}
                 otpValidityHours={testimonial?.otpValidityHours}
                 otpExpired={testimonial?.otpExpired}
-                onVerified={handleUnifiedOtpVerified}
                 onOtpMetaUpdate={handleUnifiedOtpMetaUpdate}
+                onRefreshStatus={handleRefreshApprovalStatus}
                 onClose={handleUnifiedOtpClose}
               />
             )}
 
-            {/* Legacy per-slot OTP — only when no unified OTP is pending */}
-            {editable && !showUnifiedOtp && !unifiedOtpDismissed && testimonial?.status === 'pending' && testimonial?.id && (
-              <OtpInline
-                testimonialId={testimonial.id}
-                type="photo"
-                onVerified={onOtpVerified}
-              />
+            {/* Rejected by coach notice (Mine) */}
+            {editable && (testimonial?.status === 'rejected' || testimonial?.coachRejected) && (
+              <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 space-y-1">
+                <p className="text-xs font-bold text-red-800">
+                  Rejected — not accepted by coach
+                </p>
+                <p className="text-xs text-red-700 leading-relaxed">
+                  Your sponsor did not accept this transformation update. Please update your photo or details and submit again for approval.
+                </p>
+              </div>
             )}
 
             {/* Stats — Mine always; team only when branded card is not shown (redundant with card) */}
@@ -2496,24 +2449,19 @@ function MemberCard({
                   />
                 ) : null}
 
-                {editable && !showUnifiedOtp && !unifiedOtpDismissed && testimonial?.videoStatus === 'pending' && testimonial?.id && (
-                  <div className="bg-white rounded-2xl border border-amber-200 shadow-sm px-4 py-4 space-y-1 mt-1">
-                    <p className="text-xs font-bold text-amber-700 uppercase tracking-wide flex items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5" /> Verify Your Videos
-                    </p>
-                    <p className="text-xs text-gray-500 pb-1">
-                      Ask your sponsor for the OTP they received by email.
-                    </p>
-                    <OtpInline
-                      testimonialId={testimonial.id}
-                      type="video"
-                      onVerified={onOtpVerified}
-                    />
-                  </div>
+                {editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-medium">
+                    Videos rejected — not accepted by coach. Upload new video(s) and submit again.
+                  </p>
                 )}
                 {!editable && testimonial?.videoStatus === 'pending' && (
                   <p className="text-[11px] text-amber-700 font-medium flex items-center gap-1">
-                    <Clock className="h-3 w-3 shrink-0" /> Videos pending — share OTP with {user.userName}
+                    <Clock className="h-3 w-3 shrink-0" /> Videos pending — click Approve or Reject in your email
+                  </p>
+                )}
+                {!editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
+                  <p className="text-[11px] text-red-700 font-medium flex items-center gap-1">
+                    <AlertCircle className="h-3 w-3 shrink-0" /> Videos rejected — not accepted by coach
                   </p>
                 )}
               </div>
@@ -2541,7 +2489,7 @@ function MemberCard({
                   }
                 </button>
                 <p className="text-[10px] text-gray-400 text-center">
-                  {changedCount} item{changedCount === 1 ? '' : 's'} changed — your sponsor will receive one verification email
+                  {changedCount} item{changedCount === 1 ? '' : 's'} changed — your sponsor will receive an Approve / Reject email
                 </p>
               </div>
             )}
@@ -2627,11 +2575,17 @@ function MemberCard({
               </div>
             )}
 
-            {/* OTP hint — team members only (Mine uses inline OTP under Before) */}
+            {/* Approval hint — team members only */}
             {!editable && testimonial?.status === 'pending' && (
               <p className="text-xs text-amber-700 font-medium bg-amber-100 rounded-xl px-3 py-2 text-center flex items-center justify-center gap-1.5">
                 <Mail className="h-3.5 w-3.5 shrink-0" />
-                OTP sent to your email — share it with {user.userName} to verify
+                Approval email sent to you — click Approve or Reject in the email
+              </p>
+            )}
+            {!editable && (testimonial?.status === 'rejected' || testimonial?.coachRejected) && (
+              <p className="text-xs text-red-700 font-medium bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center flex items-center justify-center gap-1.5">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                Rejected — not accepted by coach
               </p>
             )}
 

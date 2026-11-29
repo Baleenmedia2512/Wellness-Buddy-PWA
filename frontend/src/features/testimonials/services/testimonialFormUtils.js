@@ -137,7 +137,7 @@ export function isTransformationWeightLoss(beforeKg, afterKg) {
  */
 export function canShareTransformationPhoto(testimonial) {
   if (!testimonial?.beforeImageUrl) return false;
-  if (testimonial.status !== 'verified') return false;
+  if (testimonial.status !== 'verified' || testimonial.coachRejected) return false;
   if (testimonial.hasPendingOtp || testimonial.otpPending) return false;
   return true;
 }

@@ -3,6 +3,8 @@
  * Applied after hierarchy + testimonial join so completeness rules stay intact.
  */
 
+import { COACH_REJECTED_MARKER } from './coachDecision.rules.js';
+
 export const TESTIMONIALS_LIST_DEFAULT_PAGE_SIZE = 10;
 export const TESTIMONIALS_LIST_MAX_PAGE_SIZE = 50;
 
@@ -288,6 +290,9 @@ export function mapTestimonialsListLeanFields(row) {
     };
   }
 
+  const photoRejected = Boolean(t._photoRejected || t.otp_hash === COACH_REJECTED_MARKER);
+  const videoRejected = Boolean(t._videoRejected || t.video_otp_hash === COACH_REJECTED_MARKER);
+
   return {
     userId: row.user.UserId,
     userName: row.user.UserName,
@@ -299,8 +304,10 @@ export function mapTestimonialsListLeanFields(row) {
     afterImagePath: videoOnly ? null : (t.after_image_path || null),
     lastUpdated: t.updated_at ?? t.created_at ?? null,
     testimonialId: t.id,
-    status: t.status,
-    videoStatus: t.video_status ?? 'none',
+    status: photoRejected ? 'rejected' : t.status,
+    videoStatus: videoRejected ? 'rejected' : (t.video_status ?? 'none'),
+    coachRejected: photoRejected,
+    videoCoachRejected: videoRejected,
     beforeWeightKg: videoOnly ? null : t.before_weight_kg,
     afterWeightKg: videoOnly ? null : t.after_weight_kg,
     goalType: videoOnly ? null : t.goal_type,

@@ -8,10 +8,8 @@ import bcrypt from 'bcryptjs';
 import logger from '../../shared/lib/logger.js';
 import { ValidationError } from '../../shared/lib/ValidationError.js';
 import { isEnabled } from '../../shared/lib/feature-flags.js';
-import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import { nowUtc } from '../../shared/lib/datetime/index.js';
 import { clearUserProfileCache } from './profileCache.js';
-import { generateEmailOtp } from '../auth/domain/otp-length.rules.js';
 import * as authRepo from '../auth/auth.repository.js';
 import * as userRepo from './user.repository.js';
 import {
@@ -22,7 +20,8 @@ import {
   parseHeightCm,
   validateHeightCm,
 } from './domain/heightChange.rules.js';
-import { buildHeightChangeOtpEmail } from './domain/heightChangeOtpEmail.rules.js';
+import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { APPROVAL_TYPE_HEIGHT_CHANGE } from '../approvals/workflows/userApprovals.workflow.js';
 
 function featureDisabled() {
   throw new ValidationError(404, 'Height change verification is not available.');
@@ -124,14 +123,54 @@ export async function requestHeightChangeOtp({ email = null, userId = null, heig
   }
 
   const coach = await resolveCoachApprover(user);
-  await deliverCoachHeightOtp({
-    memberUserId: user.UserId,
-    coachEmail: coach.email,
-    memberName: user.UserName,
-    memberPhone: user.PhoneNumber,
-    currentHeightCm: parseHeightCm(user.Height),
-    newHeightCm: check.value,
-  });
+  const currentHeightCm = parseHeightCm(user.Height);
+  const memberName = String(user.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
+
+  await authRepo.deactivateActiveOtps(heightOtpRecipientKey(user.UserId), HEIGHT_CHANGE_OTP_CONTACT_TYPE);
+
+  try {
+    await requestApproval({
+      approvalType: APPROVAL_TYPE_HEIGHT_CHANGE,
+      entityId: String(user.UserId),
+      requesterUserId: user.UserId,
+      requesterName: user.UserName,
+      requesterEmail: user.Email,
+      approverUserId: coach.userId,
+      approverEmail: coach.email,
+      approverName: coach.name,
+      expiresInMs: HEIGHT_CHANGE_OTP_HOURS * 60 * 60 * 1000,
+      requestDetails: {
+        memberName,
+        memberPhone: user.PhoneNumber || null,
+        currentHeightCm,
+        newHeightCm: check.value,
+      },
+      emailContent: {
+        subject: `${memberName} - height update approval`,
+        title: 'Height Update Approval',
+        approverName: coach.name,
+        memberName,
+        summaryLines: [
+          `${memberName} requested to update their locked height.`,
+        ],
+        detailsRows: [
+          { label: 'Member', value: memberName },
+          ...(user.PhoneNumber ? [{ label: 'Phone', value: String(user.PhoneNumber) }] : []),
+          ...(currentHeightCm != null ? [{ label: 'Current height', value: `${currentHeightCm} cm` }] : []),
+          { label: 'Requested height', value: `${check.value} cm` },
+        ],
+        expiresText: `Click Approve to update their height or Reject to decline. This request expires in ${HEIGHT_CHANGE_OTP_HOURS} hours.`,
+        referenceId: user.UserId,
+      },
+    });
+  } catch (error) {
+    logger.warn('[height-change] coach approval email failed', {
+      userId: user.UserId,
+      coachUserId: coach.userId,
+      message: String(error?.message || error || ''),
+    });
+    throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
+  }
 
   logger.info('[height-change] coach approval email sent', {
     userId: user.UserId,
@@ -143,60 +182,50 @@ export async function requestHeightChangeOtp({ email = null, userId = null, heig
     httpStatus: 200,
     body: {
       success: true,
-      message: `We sent an approval code to your coach (${coach.name}). Ask them for the code to update your height.`,
+      message: `We sent an approval request to your coach (${coach.name}). Once they tap Approve in their email, your height will update.`,
       contactType: 'email',
       destination: coach.name,
       destinationMasked: coach.name,
       approverName: coach.name,
       height: check.value,
-      currentHeight: parseHeightCm(user.Height),
+      currentHeight: currentHeightCm,
       expiresInSeconds: HEIGHT_CHANGE_OTP_HOURS * 60 * 60,
+      approvalMode: 'email_action',
     },
   };
 }
 
-/** Same ExpiresAt encoding as auth createAndDeliverOtp (IST wall clock string). */
-function otpExpiryIst(minutesFromNow) {
-  const now = new Date();
-  const istOffset = 5.5 * 60 * 60 * 1000;
-  const expiresAt = new Date(now.getTime() + istOffset + minutesFromNow * 60 * 1000);
-  return expiresAt.toISOString().replace('T', ' ').replace('Z', '').substring(0, 23);
+export async function applyApprovedHeightChange({ userId, email = null, newHeightCm } = {}) {
+  const check = validateHeightCm(newHeightCm);
+  if (!check.valid) throw new ValidationError(400, check.message);
+  const user = await loadUser({ email, userId });
+  if (!user) throw new ValidationError(404, 'User not found');
+
+  await userRepo.updateUserById(user.UserId, { Height: check.value });
+  await authRepo.deactivateActiveOtps(heightOtpRecipientKey(user.UserId), HEIGHT_CHANGE_OTP_CONTACT_TYPE).catch(() => {});
+  clearProfileCache({ email: user.Email || email, userId: user.UserId });
+
+  logger.info('[height-change] height updated after coach approval', {
+    userId: user.UserId,
+    height: check.value,
+  });
+
+  return {
+    memberName: user.UserName || 'Member',
+    detail: `Height updated to ${check.value} cm.`,
+    height: check.value,
+  };
 }
 
-async function deliverCoachHeightOtp({
-  memberUserId,
-  coachEmail,
-  memberName,
-  memberPhone = null,
-  currentHeightCm,
-  newHeightCm,
-}) {
-  const recipientKey = heightOtpRecipientKey(memberUserId);
-  await authRepo.deactivateActiveOtps(recipientKey, HEIGHT_CHANGE_OTP_CONTACT_TYPE);
-  const otp = generateEmailOtp();
-  const otpHash = await bcrypt.hash(otp, 10);
-  await authRepo.insertOtpToken({
-    Recipient: recipientKey,
-    OTPHash: otpHash,
-    ExpiresAt: otpExpiryIst(HEIGHT_CHANGE_OTP_HOURS * 60),
-    ContactType: HEIGHT_CHANGE_OTP_CONTACT_TYPE,
-    IsActive: true,
-    CreatedAt: nowUtc(),
-  });
-  const mail = buildHeightChangeOtpEmail({
-    otp,
-    memberName,
-    memberPhone,
-    currentHeightCm,
-    newHeightCm,
-    expiresHours: HEIGHT_CHANGE_OTP_HOURS,
-  });
-  await sendTransactionalMail({
-    to: coachEmail,
-    subject: mail.subject,
-    text: mail.text,
-    html: mail.html,
-  });
+export async function rejectPendingHeightChange({ userId } = {}) {
+  if (userId != null) {
+    await authRepo.deactivateActiveOtps(heightOtpRecipientKey(userId), HEIGHT_CHANGE_OTP_CONTACT_TYPE).catch(() => {});
+  }
+  const user = await loadUser({ userId }).catch(() => null);
+  return {
+    memberName: user?.UserName || 'Member',
+    detail: 'Height change request was rejected by coach.',
+  };
 }
 
 function heightsWouldChange(existing, next) {
@@ -236,13 +265,24 @@ export async function verifyHeightChangeOtp({
     throw new ValidationError(400, codeResult.message || 'Invalid or expired code. Try again.');
   }
 
-  await userRepo.updateUserById(user.UserId, { Height: check.value });
-  clearProfileCache({ email: user.Email || email, userId: user.UserId });
-
-  logger.info('[height-change] height updated after coach approval', {
+  await applyApprovedHeightChange({
     userId: user.UserId,
-    height: check.value,
+    email: user.Email || email,
+    newHeightCm: check.value,
   });
+
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_HEIGHT_CHANGE,
+      entityId: String(user.UserId),
+      requesterUserId: user.UserId,
+      status: 'approved',
+      action: 'legacy_otp_verified',
+      reason: 'Verified via OTP compatibility endpoint',
+    });
+  } catch {
+    /* non-fatal */
+  }
 
   return {
     httpStatus: 200,
