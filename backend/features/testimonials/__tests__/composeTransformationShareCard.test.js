@@ -189,9 +189,13 @@ describe('composeTransformationShareCardJpeg', () => {
       beforePath: 'u/before.jpg',
       afterPath: 'u/before.jpg',
     }), true);
+    assert.equal(isShareAsCollagePair({
+      beforePath: 'u/collage_before_123.jpg',
+      afterPath: 'u/collage_after_123.jpg',
+    }), true);
   });
 
-  it('builds a single-panel collage share card when photos are identical', async () => {
+  it('builds a single-panel collage share card without app name, weight, or disclaimer footer', async () => {
     const collage = await solidJpeg(800, 400, { r: 40, g: 120, b: 200 });
     const jpeg = await composeTransformationShareCardJpeg({
       beforeBuffer: collage,
@@ -207,16 +211,18 @@ describe('composeTransformationShareCardJpeg', () => {
     const meta = await sharp(jpeg).metadata();
     assert.equal(meta.format, 'jpeg');
     assert.equal(meta.width, 540);
-    // Mid collage band should show blue letterboxed photo, not white dual-gap.
+    // Header (62) + Full-width Collage (540 * 400 / 800 = 270) = 332 (no app name, padding, weight, or disclaimer).
+    assert.equal(meta.height, 332);
+    // Right under the 62px header (at y=70, x=2), collage photo should fill edge-to-edge without white gap.
     const band = await sharp(jpeg)
-      .extract({ left: 200, top: 200, width: 40, height: 40 })
+      .extract({ left: 2, top: 70, width: 40, height: 40 })
       .raw()
       .toBuffer({ resolveWithObject: true });
     let bluish = 0;
     for (let i = 0; i < band.data.length; i += band.info.channels) {
       if (band.data[i + 2] > 150 && band.data[i] < 100) bluish += 1;
     }
-    assert.ok(bluish > 20, 'collage photo should fill the centre of the card');
+    assert.ok(bluish > 20, 'collage photo should sit directly below header edge-to-edge');
     assert.equal(await shareCardJpegHasReadableText(jpeg), true);
   });
 });

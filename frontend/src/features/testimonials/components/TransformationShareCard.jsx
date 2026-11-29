@@ -530,6 +530,7 @@ function shareCardCacheKey(testimonial, userName) {
     testimonial?.durationText || '',
     testimonial?.goalType || '',
     testimonial?.status || '',
+    testimonial?.shareAsCollage ? 'collage' : 'pair',
   ].join('\u0001');
 }
 
@@ -904,24 +905,26 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
         </table>
       </div>
 
-      <div style={{ padding: '13px 16px 11px', textAlign: 'center' }}>
-        <p style={{
-          margin: 0,
-          fontSize: 22,
-          fontWeight: 800,
-          color: '#111827',
-          lineHeight: '28px',
-          letterSpacing: '0.3px',
-          fontFamily: CARD_FONT,
-          whiteSpace: 'nowrap',
-        }}
-        >
-          {displayName}
-        </p>
-      </div>
+      {!isCollageCard && (
+        <div style={{ padding: '13px 16px 11px', textAlign: 'center' }}>
+          <p style={{
+            margin: 0,
+            fontSize: 22,
+            fontWeight: 800,
+            color: '#111827',
+            lineHeight: '28px',
+            letterSpacing: '0.3px',
+            fontFamily: CARD_FONT,
+            whiteSpace: 'nowrap',
+          }}
+          >
+            {displayName}
+          </p>
+        </div>
+      )}
 
       {showPhotoRow && (
-        <div style={{ padding: '0 12px' }}>
+        <div style={{ padding: isCollageCard ? 0 : '0 12px' }}>
           {shareAsCollage && collageSrc ? (
             <div style={{ width: '100%' }}>
               <div
@@ -929,7 +932,7 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                   position: 'relative',
                   width: '100%',
                   overflow: 'hidden',
-                  borderRadius: 14,
+                  borderRadius: 0,
                 }}
               >
                 <img
@@ -940,7 +943,7 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                   style={{
                     width: '100%',
                     height: 'auto',
-                    maxHeight: 680,
+                    maxHeight: 880,
                     objectFit: 'contain',
                     objectPosition: 'center',
                     display: 'block',
@@ -965,35 +968,6 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                   </span>
                 ) : null}
               </div>
-              <p
-                style={{
-                  margin: '8px 0 0',
-                  textAlign: 'center',
-                  fontSize: 11,
-                  fontWeight: 800,
-                  letterSpacing: '0.12em',
-                  color: '#9ca3af',
-                  fontFamily: CARD_FONT,
-                }}
-              >
-                BEFORE · AFTER · NOW
-              </p>
-              {(bw > 0 || aw > 0) && (
-                <p
-                  style={{
-                    margin: '4px 0 0',
-                    textAlign: 'center',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: '#111827',
-                    fontFamily: CARD_FONT,
-                  }}
-                >
-                  {bw > 0 ? `${bw} kg` : '—'}
-                  {' → '}
-                  {aw > 0 ? `${aw} kg` : '—'}
-                </p>
-              )}
             </div>
           ) : (
             <table
@@ -1028,137 +1002,139 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
         </div>
       )}
 
-      <table
-        style={{ width: '100%', borderCollapse: 'collapse' }}
-        cellPadding={0}
-        cellSpacing={0}
-      >
-        <tbody>
-          {resultPillSrc ? (
+      {!isCollageCard && (
+        <table
+          style={{ width: '100%', borderCollapse: 'collapse' }}
+          cellPadding={0}
+          cellSpacing={0}
+        >
+          <tbody>
+            {resultPillSrc ? (
+              <tr>
+                <td
+                  align="center"
+                  style={{
+                    padding: '8px 0 2px',
+                    verticalAlign: 'top',
+                    textAlign: 'center',
+                    fontSize: 0,
+                  }}
+                >
+                  <img
+                    src={RESULT_BURST_LEFT_SRC}
+                    alt=""
+                    aria-hidden="true"
+                    width={32}
+                    height={24}
+                    style={{
+                      display: 'inline-block',
+                      width: 32,
+                      height: 24,
+                      marginRight: 6,
+                      verticalAlign: 'middle',
+                    }}
+                  />
+                  <img
+                    src={resultPillSrc}
+                    alt={resultPillLabel}
+                    style={{
+                      display: 'inline-block',
+                      height: 30,
+                      width: 'auto',
+                      verticalAlign: 'middle',
+                    }}
+                  />
+                  <img
+                    src={RESULT_BURST_RIGHT_SRC}
+                    alt=""
+                    aria-hidden="true"
+                    width={32}
+                    height={24}
+                    style={{
+                      display: 'inline-block',
+                      width: 32,
+                      height: 24,
+                      marginLeft: 6,
+                      verticalAlign: 'middle',
+                    }}
+                  />
+                </td>
+              </tr>
+            ) : null}
             <tr>
-              <td
-                align="center"
-                style={{
-                  padding: '8px 0 2px',
-                  verticalAlign: 'top',
-                  textAlign: 'center',
-                  fontSize: 0,
-                }}
-              >
-                <img
-                  src={RESULT_BURST_LEFT_SRC}
-                  alt=""
-                  aria-hidden="true"
-                  width={32}
-                  height={24}
-                  style={{
-                    display: 'inline-block',
-                    width: 32,
-                    height: 24,
-                    marginRight: 6,
-                    verticalAlign: 'middle',
-                  }}
-                />
-                <img
-                  src={resultPillSrc}
-                  alt={resultPillLabel}
-                  style={{
-                    display: 'inline-block',
-                    height: 30,
-                    width: 'auto',
-                    verticalAlign: 'middle',
-                  }}
-                />
-                <img
-                  src={RESULT_BURST_RIGHT_SRC}
-                  alt=""
-                  aria-hidden="true"
-                  width={32}
-                  height={24}
-                  style={{
-                    display: 'inline-block',
-                    width: 32,
-                    height: 24,
-                    marginLeft: 6,
-                    verticalAlign: 'middle',
-                  }}
-                />
-              </td>
+              <td style={{ padding: '0 0 2px' }} />
             </tr>
-          ) : null}
-          <tr>
-            <td style={{ padding: '0 0 2px' }} />
-          </tr>
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      )}
 
-
-      <div
-        style={{
-          position: isCollageCard ? 'relative' : 'absolute',
-          left: 0,
-          right: 0,
-          bottom: isCollageCard ? undefined : 0,
-          marginTop: isCollageCard ? 8 : 0,
-          width: '100%',
-          boxSizing: 'border-box',
-          marginLeft: 0,
-          marginRight: 0,
-          marginBottom: 0,
-          padding: '10px 16px 12px',
-          backgroundColor: '#FFF2A6',
-          borderTop: '2px solid #E52525',
-          borderLeft: '2px solid #E52525',
-          borderRight: '2px solid #E52525',
-          borderBottom: '2px solid #E52525',
-          textAlign: 'left',
-        }}
-      >
+      {!isCollageCard && (
         <div
           style={{
-            margin: 0,
-            color: '#E52525',
-            fontSize: 12,
-            fontWeight: 800,
-            lineHeight: '16px',
-            letterSpacing: '0.5px',
-            textAlign: 'center',
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            width: '100%',
+            boxSizing: 'border-box',
+            marginLeft: 0,
+            marginRight: 0,
+            marginBottom: 0,
+            padding: '10px 16px 12px',
+            backgroundColor: '#FFF2A6',
+            borderTop: '2px solid #E52525',
+            borderLeft: '2px solid #E52525',
+            borderRight: '2px solid #E52525',
+            borderBottom: '2px solid #E52525',
+            textAlign: 'left',
           }}
         >
-          DISCLAIMER
+          <div
+            style={{
+              margin: 0,
+              color: '#E52525',
+              fontSize: 12,
+              fontWeight: 800,
+              lineHeight: '16px',
+              letterSpacing: '0.5px',
+              textAlign: 'center',
+            }}
+          >
+            DISCLAIMER
+          </div>
+          <div
+            style={{
+              height: 1,
+              margin: '6px 0 8px',
+              backgroundColor: '#E52525',
+            }}
+          />
+          <p
+            style={{
+              margin: 0,
+              color: '#171717',
+              fontSize: 12,
+              fontWeight: 700,
+              lineHeight: '18px',
+              textAlign: 'left',
+            }}
+          >
+            The views expressed are those of individuals.
+          </p>
+          <p
+            style={{
+              margin: '2px 0 0',
+              color: '#171717',
+              fontSize: 12,
+              fontWeight: 700,
+              lineHeight: '18px',
+              textAlign: 'left',
+            }}
+          >
+            These products are not intended to diagnose, treat or cure any disease.
+          </p>
         </div>
-        <div
-          style={{
-            height: 1,
-            margin: '6px 0 8px',
-            backgroundColor: '#E52525',
-          }}
-        />
-        <p
-          style={{
-            margin: 0,
-            color: '#171717',
-            fontSize: 12,
-            fontWeight: 700,
-            lineHeight: '18px',
-            textAlign: 'left',
-          }}
-        >
-          The views expressed are those of individuals.
-        </p>
-        <p
-          style={{
-            margin: '2px 0 0',
-            color: '#171717',
-            fontSize: 12,
-            fontWeight: 700,
-            lineHeight: '18px',
-            textAlign: 'left',
-          }}
-        >
-          These products are not intended to diagnose, treat or cure any disease.
-        </p>
-      </div>
+      )}
 
     </div>
   );

@@ -207,6 +207,39 @@ export function hasStoredTransformationPhotoCard(testimonial) {
   return true;
 }
 
+/**
+ * True when the transformation card represents a single ChatGPT poster collage
+ * (no separate in-app Before/After panels, weight bars, or app disclaimer).
+ */
+export function resolveTestimonialShareAsCollage({
+  testimonial = null,
+  draftBefore = null,
+  draftAfter = null,
+  beforeImageSrc = null,
+  afterImageSrc = null,
+} = {}) {
+  if (draftBefore?.imageBase64 || draftAfter?.imageBase64) {
+    return Boolean(
+      draftBefore?.imageBase64
+      && draftAfter?.imageBase64
+      && draftBefore.imageBase64 === draftAfter.imageBase64,
+    );
+  }
+  if (isProfileSeededTransformation(testimonial) && !hasStoredTransformationBefore(testimonial)) {
+    return false;
+  }
+  if (typeof testimonial?.shareAsCollage === 'boolean') {
+    return testimonial.shareAsCollage;
+  }
+  const beforePath = testimonial?.beforeImagePath ?? testimonial?.before_image_path ?? '';
+  const afterPath = testimonial?.afterImagePath ?? testimonial?.after_image_path ?? '';
+  if (beforePath && afterPath) {
+    if (beforePath === afterPath) return true;
+    if (/(?:^|\/)collage_/i.test(beforePath) && /(?:^|\/)collage_/i.test(afterPath)) return true;
+  }
+  return Boolean(beforeImageSrc && afterImageSrc && beforeImageSrc === afterImageSrc);
+}
+
 /** CSS class for portrait testimonial thumbnails — cover fills the frame; top-anchored so faces stay visible. */
 export const PORTRAIT_IMAGE_CLASS =
   'w-full aspect-[9/16] object-cover object-top overflow-hidden rounded-2xl border-2';

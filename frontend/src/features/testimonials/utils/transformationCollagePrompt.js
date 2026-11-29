@@ -5,7 +5,7 @@
 
 function formatPromptWeight(value) {
   const num = Number(value);
-  if (!Number.isFinite(num) || num <= 0) return null;
+  if (!Number.isFinite(num) || num < 1 || num > 500) return null;
   return Number(num.toFixed(1)).toString();
 }
 
@@ -14,7 +14,12 @@ function cleanDurationText(durationText) {
   return durRaw && durRaw !== '—' && durRaw !== '-' ? durRaw : '';
 }
 
-function buildPosterDetails({ beforeWeightKg, afterWeightKg, durationText } = {}) {
+function cleanMemberName(memberName) {
+  return String(memberName || '').replace(/\s+/g, ' ').trim();
+}
+
+function buildPosterDetails({ beforeWeightKg, afterWeightKg, durationText, memberName, userName } = {}) {
+  const nameLabel = cleanMemberName(memberName ?? userName);
   const beforeLabel = formatPromptWeight(beforeWeightKg);
   const afterLabel = formatPromptWeight(afterWeightKg);
   const duration = cleanDurationText(durationText);
@@ -31,11 +36,12 @@ function buildPosterDetails({ beforeWeightKg, afterWeightKg, durationText } = {}
     else changeKind = 'same';
   }
 
-  return { beforeLabel, afterLabel, duration, changeKind, diffLabel };
+  return { nameLabel, beforeLabel, afterLabel, duration, changeKind, diffLabel };
 }
 
-function buildSuppliedDetailsBlock({ beforeLabel, afterLabel, duration, changeKind, diffLabel }) {
+function buildSuppliedDetailsBlock({ nameLabel, beforeLabel, afterLabel, duration, changeKind, diffLabel }) {
   const lines = [];
+  if (nameLabel) lines.push(`- Name: ${nameLabel}`);
   if (beforeLabel) lines.push(`- Before weight: ${beforeLabel} kg`);
   if (afterLabel) lines.push(`- After weight: ${afterLabel} kg`);
   if (changeKind === 'loss' && diffLabel) lines.push(`- Total reduced: ${diffLabel} kg`);
@@ -70,13 +76,16 @@ function buildBottomSectionLines({ duration, changeKind, diffLabel }) {
 }
 
 /**
- * Build a user-specific ChatGPT collage prompt from Before weight, After weight, and duration.
- * @param {{ beforeWeightKg?: number|string|null, afterWeightKg?: number|string|null, durationText?: string|null }} [details]
+ * Build a user-specific ChatGPT collage prompt from member name, Before weight, After weight, and duration.
+ * @param {{ memberName?: string|null, userName?: string|null, beforeWeightKg?: number|string|null, afterWeightKg?: number|string|null, durationText?: string|null }} [details]
  */
 export function buildCollageChatGptPrompt(details = {}) {
   const parsed = buildPosterDetails(details);
-  const { beforeLabel, afterLabel } = parsed;
+  const { nameLabel, beforeLabel, afterLabel } = parsed;
   const suppliedBlock = buildSuppliedDetailsBlock(parsed);
+  const nameLine = nameLabel
+    ? `- At the top center above the 3 panels, display the person's name in bold, clean dark typography: "${nameLabel}" (with tight top spacing, no wasted white space).`
+    : '- Keep the top margin compact above the 3 panels with no wasted white space and do not invent a name.';
   const beforeWeightLine = beforeLabel
     ? `- Add a dark blue rounded weight label at the bottom displaying the starting weight: "${beforeLabel} kg".`
     : '- Omit the bottom starting weight label (no starting weight supplied).';
@@ -91,7 +100,8 @@ ${suppliedBlock}
 Recreate the visual layout and design style of a professional weight-loss transformation advertisement.
 
 **LAYOUT:**
-Create a vertical 3-panel photo collage.
+Create a vertical 3-panel photo collage that fills the frame cleanly with minimal outer white space.
+${nameLine}
 
 1. LEFT PANEL – BEFORE
 - Display the user's original BEFORE photograph.
@@ -109,6 +119,13 @@ ${afterWeightLine}
 
 **BOTTOM INFORMATION SECTION:**
 ${bottomSection}
+
+**DISCLAIMER FOOTER (AT THE VERY BOTTOM):**
+- Below the green bottom section, add a full-width compact disclaimer box with a light yellow background (#FFF2A6) and a thin red border (#E52525).
+- Display a bold red centered heading: "DISCLAIMER" with a thin red divider line underneath.
+- Directly below the divider, display this exact two-line disclaimer text in crisp, readable black font:
+  "The views expressed are those of individuals."
+  "These products are not intended to diagnose, treat or cure any disease."
 
 **VISUAL DESIGN:**
 - Professional health and fitness advertisement.
@@ -134,7 +151,8 @@ ${bottomSection}
 - Do not invent missing transformation results.
 
 **TEXT ACCURACY:**
-Use the exact labels, weights, and duration supplied above.
+Use the exact name, labels, weights, duration, and disclaimer text supplied above.
+Include the "DISCLAIMER" heading and both disclaimer sentences word-for-word without changing or omitting any word.
 Do not invent or modify any numbers.
 Keep all text readable and correctly spelled.
 

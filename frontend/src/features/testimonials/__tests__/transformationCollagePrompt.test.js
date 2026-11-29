@@ -18,14 +18,31 @@ describe('collage ChatGPT prompt', () => {
     assert.match(COLLAGE_CHATGPT_PROMPT, /vertical 3-panel photo collage/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /Preserve the person's original face, identity/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /Do not invent or modify any numbers/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /DISCLAIMER/);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /The views expressed are those of individuals\./);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /These products are not intended to diagnose, treat or cure any disease\./);
   });
 
-  it('builds a dynamic prompt with user before weight, after weight, loss, and duration', () => {
+  it('omits out-of-range weights from the prompt', () => {
     const prompt = buildCollageChatGptPrompt({
+      beforeWeightKg: 550,
+      afterWeightKg: 0,
+      durationText: '2 months',
+    });
+    assert.doesNotMatch(prompt, /550 kg/);
+    assert.match(prompt, /Omit the bottom starting weight label/);
+    assert.match(prompt, /Omit the bottom final weight label/);
+  });
+
+  it('builds a dynamic prompt with user name, before weight, after weight, loss, and duration', () => {
+    const prompt = buildCollageChatGptPrompt({
+      memberName: 'Balaji Sekar',
       beforeWeightKg: 86,
       afterWeightKg: 73,
       durationText: '4 months',
     });
+    assert.match(prompt, /Name: Balaji Sekar/);
+    assert.match(prompt, /display the person's name in bold, clean dark typography: "Balaji Sekar"/);
     assert.match(prompt, /Before weight: 86 kg/);
     assert.match(prompt, /After weight: 73 kg/);
     assert.match(prompt, /Total reduced: 13 kg/);

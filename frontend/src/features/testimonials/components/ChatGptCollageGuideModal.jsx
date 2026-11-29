@@ -14,6 +14,7 @@ export default function ChatGptCollageGuideModal({
   isOpen,
   onClose,
   onOpenedChatGpt,
+  memberName = '',
   beforeWeightKg,
   afterWeightKg,
   durationText = '',
@@ -23,6 +24,7 @@ export default function ChatGptCollageGuideModal({
   if (!isOpen || typeof document === 'undefined') return null;
 
   const dynamicPrompt = buildCollageChatGptPrompt({
+    memberName,
     beforeWeightKg,
     afterWeightKg,
     durationText,

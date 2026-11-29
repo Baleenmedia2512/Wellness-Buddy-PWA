@@ -73,6 +73,7 @@ import {
   sanitizeDurationDigits,
   sanitizeWeightTyping,
   parseWeightKg,
+  validateWeightKg,
   validateDurationFields,
   isUsableDurationText,
   liveWeightDiffKg,
@@ -85,6 +86,7 @@ import {
   hasStoredTransformationBefore,
   hasStoredTransformationPhotoCard,
   isProfileSeededTransformation,
+  resolveTestimonialShareAsCollage,
 } from '../services/testimonialFormUtils.js';
 import { resolveRowTeamUploadPerformance } from '../utils/testimonialTeamPerformance.js';
 import { getApiBaseUrl } from '../../../config/api.config.js';
@@ -1131,12 +1133,6 @@ function MemberCard({
 
   const openCollageMetaForm = useCallback(({ forChatGpt = false } = {}) => {
     setCollageMetaError(null);
-    setBeforeWeightText(String(
-      draftBefore?.weightKg ?? testimonial?.beforeWeightKg ?? user?.latestWeightKg ?? '',
-    ));
-    setAfterWeightText(String(
-      draftAfter?.weightKg ?? testimonial?.afterWeightKg ?? '',
-    ));
     const rawBefore = draftBefore?.weightKg ?? testimonial?.beforeWeightKg ?? user?.latestWeightKg;
     const rawAfter = draftAfter?.weightKg ?? testimonial?.afterWeightKg;
     setBeforeWeightText(Number(rawBefore) > 0 ? String(rawBefore) : '');
@@ -1165,6 +1161,16 @@ function MemberCard({
   }, []);
 
   const submitCollageMetaForm = useCallback(async () => {
+    const beforeWeightErr = validateWeightKg(beforeWeightText, 'Before weight');
+    if (beforeWeightErr) {
+      setCollageMetaError(beforeWeightErr);
+      return;
+    }
+    const afterWeightErr = validateWeightKg(afterWeightText, 'After weight');
+    if (afterWeightErr) {
+      setCollageMetaError(afterWeightErr);
+      return;
+    }
     const beforeKg = parseWeightInput(beforeWeightText);
     const afterKg = parseWeightInput(afterWeightText);
     if (beforeKg == null) {
@@ -1204,7 +1210,6 @@ function MemberCard({
     setCollageImageBroken(false);
     setCollageMetaSaved(true);
     setPromptCopied(false);
-    setCollageGuideOpen(!hasCollageImage);
     setCollageGuideOpen(chatGptFlowActive || !hasCollageImage);
     setChatGptFlowActive(false);
     setPickerSlot(null);
@@ -1593,9 +1598,25 @@ function MemberCard({
       Boolean(draftBefore?.imageBase64 || (hasVisiblePhotoCard && testimonial?.beforeImageUrl))
       && Boolean(draftAfter?.imageBase64 || (hasVisiblePhotoCard && testimonial?.afterImageUrl) || hasAfter);
     const submittingPhotoCard = Boolean(hasVisiblePhotoCard || willComplete || afterWeightDirty || approvalReadyBefore);
-    if (submittingPhotoCard && !usableDurationForSubmit) {
-      setSubmitError('Add a duration in days or months (e.g. 3 months) before submitting.');
-      return;
+    if (submittingPhotoCard) {
+      const effectiveBeforeKg = payload.beforeWeightKg ?? testimonial?.beforeWeightKg ?? displayBeforeKg;
+      const beforeWeightErr = validateWeightKg(effectiveBeforeKg, 'Before weight');
+      if (beforeWeightErr) {
+        setSubmitError(beforeWeightErr);
+        return;
+      }
+      if (willComplete || draftAfter?.weightKg !== undefined) {
+        const effectiveAfterKg = payload.afterWeightKg ?? (hasAfter ? testimonial?.afterWeightKg : null);
+        const afterWeightErr = validateWeightKg(effectiveAfterKg, 'After weight');
+        if (afterWeightErr) {
+          setSubmitError(afterWeightErr);
+          return;
+        }
+      }
+      if (!usableDurationForSubmit) {
+        setSubmitError('Add a duration in days or months (e.g. 3 months) before submitting.');
+        return;
+      }
     }
 
     // First-time submit needs the before image bytes in the payload.
@@ -1836,6 +1857,13 @@ function MemberCard({
       : level === UPLOAD_FILTERS.PARTIAL ? 'bg-gradient-to-b from-amber-50/50 to-white'
         : 'bg-white';
 
+  const isCollageShare = resolveTestimonialShareAsCollage({
+    testimonial,
+    draftBefore,
+    draftAfter,
+    beforeImageSrc,
+    afterImageSrc,
+  });
   const shareCardTestimonial = testimonial ? {
     ...testimonial,
     beforeImageUrl: beforeImageSrc,
@@ -1848,8 +1876,7 @@ function MemberCard({
         ? draftBefore.durationText
         : testimonial.durationText
     ),
-    // Mine collage slot: one ChatGPT Before|After|Now image in share card.
-    shareAsCollage: true,
+    shareAsCollage: isCollageShare,
   } : null;
   const shareCardUserName = user?.userName || user?.displayName || user?.name || null;
   const showBrandedCard = Boolean(shareCardTestimonial && (beforeImageSrc || afterImageSrc));
@@ -2026,6 +2053,7 @@ function MemberCard({
                   onClick={async () => {
                     try {
                       const prompt = buildCollageChatGptPrompt({
+                        memberName: shareCardUserName || '',
                         beforeWeightKg: shownBeforeKg,
                         afterWeightKg: shownAfterKg,
                         durationText: usableDuration ? displayDuration : '',
@@ -2173,6 +2201,7 @@ function MemberCard({
                   type="button"
                   onClick={async () => {
                     const dynamicPrompt = buildCollageChatGptPrompt({
+                      memberName: shareCardUserName || '',
                       beforeWeightKg: shownBeforeKg,
                       afterWeightKg: shownAfterKg,
                       durationText: usableDuration ? displayDuration : '',
@@ -2199,6 +2228,7 @@ function MemberCard({
                 setChatGptModalOpen(false);
                 setCollageGuideOpen(false);
               }}
+              memberName={shareCardUserName || ''}
               beforeWeightKg={shownBeforeKg}
               afterWeightKg={shownAfterKg}
               durationText={usableDuration ? displayDuration : ''}

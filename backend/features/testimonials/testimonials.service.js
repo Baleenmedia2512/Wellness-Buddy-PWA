@@ -508,6 +508,24 @@ async function resolveDisplayImageUrl(path) {
   return repo.getSignedUrl(path);
 }
 
+async function resolveRowShareAsCollage(beforePath, afterPath) {
+  if (!beforePath || !afterPath) return false;
+  if (repo.isVideoOnlyPlaceholder(beforePath) || repo.isVideoOnlyPlaceholder(afterPath)) return false;
+  if (isShareAsCollagePair({ beforePath, afterPath })) return true;
+  if (isInlineImageReference(beforePath) || isInlineImageReference(afterPath)) {
+    return beforePath === afterPath;
+  }
+  try {
+    const [beforeBuffer, afterBuffer] = await Promise.all([
+      repo.downloadBuffer(beforePath, { retries: 1 }),
+      repo.downloadBuffer(afterPath, { retries: 1 }),
+    ]);
+    return isShareAsCollagePair({ beforeBuffer, afterBuffer, beforePath, afterPath });
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Build API testimonial payload with signed photo/video URLs.
  * Video-only rows (placeholder before image) still return video URLs when present.
@@ -523,7 +541,7 @@ async function enrichTestimonialForDisplay(testimonial, opts = {}) {
 
   if (videoOnly && !hasVideos) return null;
 
-  const [beforeUrl, afterUrl, healthVideoUrl, businessVideoUrl] = await Promise.all([
+  const [beforeUrl, afterUrl, healthVideoUrl, businessVideoUrl, shareAsCollage] = await Promise.all([
     videoOnly ? Promise.resolve(null) : resolveDisplayImageUrl(testimonial.before_image_path),
     videoOnly ? Promise.resolve(null) : resolveDisplayImageUrl(testimonial.after_image_path),
     includeVideos && testimonial.health_video_path
@@ -532,6 +550,9 @@ async function enrichTestimonialForDisplay(testimonial, opts = {}) {
     includeVideos && testimonial.business_video_path
       ? repo.getSignedUrl(testimonial.business_video_path)
       : Promise.resolve(null),
+    videoOnly
+      ? Promise.resolve(false)
+      : resolveRowShareAsCollage(testimonial.before_image_path, testimonial.after_image_path),
   ]);
 
   return {
@@ -548,6 +569,7 @@ async function enrichTestimonialForDisplay(testimonial, opts = {}) {
     afterImageUrl:          afterUrl,
     beforeImagePath:        testimonial.before_image_path   ?? null,
     afterImagePath:         testimonial.after_image_path    ?? null,
+    shareAsCollage,
     healthVideoPath:        testimonial.health_video_path   ?? null,
     businessVideoPath:      testimonial.business_video_path ?? null,
     healthVideoUrl:         healthVideoUrl,
@@ -637,13 +659,19 @@ export async function submitTestimonial(rawBody) {
   const userInfo = { coachId: recipient.coachId, userName: recipient.userName, phoneNumber: recipient.phoneNumber };
 
   const ts = Date.now();
-  const beforePath = storagePath(payload.userId, 'before', ts);
+  const isCollageUpload = Boolean(
+    payload.hasAfter
+    && payload.beforeImageBase64
+    && payload.afterImageBase64
+    && payload.beforeImageBase64 === payload.afterImageBase64,
+  );
+  const beforePath = storagePath(payload.userId, isCollageUpload ? 'collage_before' : 'before', ts);
 
   await repo.uploadImage(payload.beforeImageBase64, beforePath);
 
   let afterPath = null;
   if (payload.hasAfter) {
-    afterPath = storagePath(payload.userId, 'after', ts);
+    afterPath = storagePath(payload.userId, isCollageUpload ? 'collage_after' : 'after', ts);
     await repo.uploadImage(payload.afterImageBase64, afterPath);
   }
 
@@ -1119,9 +1147,10 @@ export async function listForCoach(rawQuery) {
   const signStarted = Date.now();
   const data = await Promise.all(
     pageRows.map(async (lean) => {
-      const [beforeThumb, afterThumb] = await Promise.all([
+      const [beforeThumb, afterThumb, shareAsCollage] = await Promise.all([
         lean.beforeImagePath ? resolveDisplayImageUrl(lean.beforeImagePath) : null,
         lean.afterImagePath ? resolveDisplayImageUrl(lean.afterImagePath) : null,
+        resolveRowShareAsCollage(lean.beforeImagePath, lean.afterImagePath),
       ]);
       if (lean.beforeImagePath) queryCount += 1;
       if (lean.afterImagePath) queryCount += 1;
@@ -1145,6 +1174,7 @@ export async function listForCoach(rawQuery) {
             afterImageUrl: afterThumb,
             beforeImageThumbUrl: beforeThumb,
             afterImageThumbUrl: afterThumb,
+            shareAsCollage,
             healthVideoPath: lean.healthVideoPath,
             businessVideoPath: lean.businessVideoPath,
             healthVideoUrl: null,
@@ -2113,15 +2143,22 @@ export async function submitAllEdits(rawBody) {
 
   // Upload new photos
   const ts = Date.now();
+  const isCollageUpload = Boolean(
+    slots.has('before')
+    && slots.has('after')
+    && payload.beforeImageBase64
+    && payload.afterImageBase64
+    && payload.beforeImageBase64 === payload.afterImageBase64,
+  );
   const photoUpdates = {};
 
   if (slots.has('before') && payload.beforeImageBase64) {
-    const beforePath = storagePath(payload.userId, 'before', ts);
+    const beforePath = storagePath(payload.userId, isCollageUpload ? 'collage_before' : 'before', ts);
     await repo.uploadImage(payload.beforeImageBase64, beforePath);
     photoUpdates.beforeImagePath = beforePath;
   }
   if (slots.has('after') && payload.afterImageBase64) {
-    const afterPath = storagePath(payload.userId, 'after', ts);
+    const afterPath = storagePath(payload.userId, isCollageUpload ? 'collage_after' : 'after', ts);
     await repo.uploadImage(payload.afterImageBase64, afterPath);
     photoUpdates.afterImagePath = afterPath;
   }
