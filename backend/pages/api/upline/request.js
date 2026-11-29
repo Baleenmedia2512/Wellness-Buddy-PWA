@@ -72,21 +72,6 @@ async function resolveCoachForReactivation(db, requester, explicitCoachId) {
   return coachId || requester.CoachId;
 }
 
-const sendEmail = async ({ to, subject, text, html }) => {
-  try {
-    await sendTransactionalMail({ to, subject, text, html });
-    return { success: true };
-  } catch (error) {
-    logger.warn("[upline/request] email sending failed", { message: error.message });
-    return { success: false, error: error.message };
-  }
-};
-
-// Generate 4-digit email OTP
-function generateOTP() {
-  return generateEmailOtp();
-}
-
 export default async function handler(req, res) {
   // Handle CORS
   if (req.method === "OPTIONS") {

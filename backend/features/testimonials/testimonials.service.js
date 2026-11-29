@@ -475,9 +475,9 @@ async function sendHealthIssueOtpEmail({
   const targetUserId = existing.user_id ?? userInfo?.userId;
 
   if (channel === 'photo') {
-    saveUpdates.status       = 'pending';
-    saveUpdates.verifiedAt   = null;
-    saveUpdates.otpHash      = decision.tokenHash;
+    saveUpdates.status = 'pending';
+    saveUpdates.verifiedAt = null;
+    saveUpdates.otpHash = decision.tokenHash;
     saveUpdates.otpExpiresAt = decision.expiresAtIst;
 
     await repo.updateTestimonial(existing.id, saveUpdates);
@@ -490,19 +490,22 @@ async function sendHealthIssueOtpEmail({
     });
 
     scheduleDeferredCoachDelivery('health-issue photo approval email', () => sendCoachEmail({
-      coachEmail:      coachInfo.email,
-      memberName:      userInfo.userName,
-      memberPhone:     userInfo.phoneNumber,
-      goalType:        existing.goal_type,
-      beforeWeight:    existing.before_weight_kg,
-      afterWeight:     existing.after_weight_kg,
-      durationText:    existing.duration_text,
+      coachId: userInfo?.coachId ?? null,
+      coachName: coachInfo.name ?? '',
+      testimonialId: existing.id,
+      coachEmail: coachInfo.email,
+      memberName: userInfo.userName,
+      memberPhone: userInfo.phoneNumber,
+      goalType: existing.goal_type,
+      beforeWeight: existing.before_weight_kg,
+      afterWeight: existing.after_weight_kg,
+      durationText: existing.duration_text,
       approveUrl,
       rejectUrl,
       beforeImagePath: existing.before_image_path,
-      afterImagePath:  existing.after_image_path,
+      afterImagePath: existing.after_image_path,
       recoveredHealthIssues,
-      userId:          targetUserId ?? null,
+      userId: targetUserId ?? null,
     }));
 
     return 'Health issues updated. Your coach will receive an email with Approve and Reject buttons.';
@@ -510,10 +513,10 @@ async function sendHealthIssueOtpEmail({
 
   await repo.updateTestimonial(existing.id, saveUpdates);
   await repo.updateTestimonialVideos(existing.id, {
-    videoStatus:       'pending',
-    videoOtpHash:      decision.tokenHash,
+    videoStatus: 'pending',
+    videoOtpHash: decision.tokenHash,
     videoOtpExpiresAt: decision.expiresAtIst,
-    videoVerifiedAt:   null,
+    videoVerifiedAt: null,
   });
   const { approveUrl, rejectUrl } = buildCoachDecisionUrls({
     userId: targetUserId,
@@ -524,16 +527,16 @@ async function sendHealthIssueOtpEmail({
   });
 
   scheduleDeferredCoachDelivery('health-issue video approval email', () => sendVideoCoachEmail({
-    userId:            targetUserId,
-    testimonialId:     existing.id,
-    coachId:           coachInfo.userId,
-    coachName:         coachInfo.userName,
-    coachEmail:        coachInfo.email,
-    memberName:        userInfo.userName,
-    memberPhone:       userInfo.phoneNumber,
+    userId: targetUserId,
+    testimonialId: existing.id,
+    coachId: userInfo?.coachId ?? null,
+    coachName: coachInfo.name ?? '',
+    coachEmail: coachInfo.email,
+    memberName: userInfo.userName,
+    memberPhone: userInfo.phoneNumber,
     approveUrl,
     rejectUrl,
-    healthVideoPath:   existing.health_video_path   ?? null,
+    healthVideoPath: existing.health_video_path ?? null,
     businessVideoPath: existing.business_video_path ?? null,
     recoveredHealthIssues,
   }));
@@ -602,43 +605,43 @@ async function enrichTestimonialForDisplay(testimonial, opts = {}) {
     && (effectiveStatus === 'pending' || effectiveVideoStatus === 'pending');
 
   return {
-    id:                     testimonial.id,
-    beforeWeightKg:         videoOnly ? null : testimonial.before_weight_kg,
-    afterWeightKg:          videoOnly ? null : testimonial.after_weight_kg,
-    goalType:               videoOnly ? null : testimonial.goal_type,
-    durationText:           videoOnly ? null : testimonial.duration_text,
-    status:                 effectiveStatus,
-    verifiedAt:             testimonial.verified_at,
-    createdAt:              testimonial.created_at,
-    updatedAt:              testimonial.updated_at,
-    beforeImageUrl:         beforeUrl,
-    afterImageUrl:          afterUrl,
-    beforeImagePath:        testimonial.before_image_path   ?? null,
-    afterImagePath:         testimonial.after_image_path    ?? null,
+    id: testimonial.id,
+    beforeWeightKg: videoOnly ? null : testimonial.before_weight_kg,
+    afterWeightKg: videoOnly ? null : testimonial.after_weight_kg,
+    goalType: videoOnly ? null : testimonial.goal_type,
+    durationText: videoOnly ? null : testimonial.duration_text,
+    status: effectiveStatus,
+    verifiedAt: testimonial.verified_at,
+    createdAt: testimonial.created_at,
+    updatedAt: testimonial.updated_at,
+    beforeImageUrl: beforeUrl,
+    afterImageUrl: afterUrl,
+    beforeImagePath: testimonial.before_image_path ?? null,
+    afterImagePath: testimonial.after_image_path ?? null,
     shareAsCollage,
-    healthVideoPath:        testimonial.health_video_path   ?? null,
-    businessVideoPath:      testimonial.business_video_path ?? null,
-    healthVideoUrl:         healthVideoUrl,
-    businessVideoUrl:       businessVideoUrl,
-    videoStatus:            effectiveVideoStatus,
-    videoVerifiedAt:        testimonial.video_verified_at   ?? null,
-    coachRejected:          photoRejected,
-    videoCoachRejected:     videoRejected,
-    recoveredHealthIssues:  testimonial.recovered_health_issues ?? [],
-    websiteDisplayAgreed:   testimonial.website_display_agreed === true
+    healthVideoPath: testimonial.health_video_path ?? null,
+    businessVideoPath: testimonial.business_video_path ?? null,
+    healthVideoUrl: healthVideoUrl,
+    businessVideoUrl: businessVideoUrl,
+    videoStatus: effectiveVideoStatus,
+    videoVerifiedAt: testimonial.video_verified_at ?? null,
+    coachRejected: photoRejected,
+    videoCoachRejected: videoRejected,
+    recoveredHealthIssues: testimonial.recovered_health_issues ?? [],
+    websiteDisplayAgreed: testimonial.website_display_agreed === true
       || testimonial.website_display_agreed === 1,
     websiteDisplayConsentAt: testimonial.website_display_consent_at ?? null,
     websiteDisplayConsentRevokedAt: testimonial.website_display_consent_revoked_at ?? null,
     // Approval metadata for member UI (never expose hash).
-    otpExpiresAt:           pendingApproval ? (testimonial.otp_expires_at ?? null) : null,
-    otpExpired:             pendingApproval
+    otpExpiresAt: pendingApproval ? (testimonial.otp_expires_at ?? null) : null,
+    otpExpired: pendingApproval
       ? isOtpExpired(testimonial.otp_expires_at)
       : false,
-    otpValidityHours:       TESTIMONIAL_OTP_VALIDITY_HOURS,
-    hasPendingOtp:          pendingApproval,
+    otpValidityHours: TESTIMONIAL_OTP_VALIDITY_HOURS,
+    hasPendingOtp: pendingApproval,
     // Alias kept for older clients that read otpPending.
-    otpPending:             pendingApproval,
-    approvalMethod:         isDecisionTokenHash(testimonial.otp_hash) ? 'email_buttons' : 'otp',
+    otpPending: pendingApproval,
+    approvalMethod: isDecisionTokenHash(testimonial.otp_hash) ? 'email_buttons' : 'otp',
   };
 }
 
@@ -762,21 +765,21 @@ export async function submitTestimonial(rawBody) {
   const otpExpiry = decision ? decision.expiresAtIst : null;
 
   const newStatus = payload.hasAfter ? 'pending' : 'incomplete';
-  const existing  = await repo.findByUserId(payload.userId);
+  const existing = await repo.findByUserId(payload.userId);
 
   let row;
   const rowData = {
-    beforeImagePath:        beforePath,
-    beforeWeightKg:         payload.beforeWeightKg,
-    goalType:               payload.goalType,
-    durationText:           payload.durationText,
-    status:                 newStatus,
+    beforeImagePath: beforePath,
+    beforeWeightKg: payload.beforeWeightKg,
+    goalType: payload.goalType,
+    durationText: payload.durationText,
+    status: newStatus,
     otpHash,
-    otpExpiresAt:           otpExpiry,
-    verifiedAt:             null,
-    recoveredHealthIssues:  payload.recoveredHealthIssues ?? [],
+    otpExpiresAt: otpExpiry,
+    verifiedAt: null,
+    recoveredHealthIssues: payload.recoveredHealthIssues ?? [],
     // Checkbox intent only — consent_at is set after member email OTP.
-    websiteDisplayAgreed:   payload.websiteDisplayAgreed === true,
+    websiteDisplayAgreed: payload.websiteDisplayAgreed === true,
     ...(afterPath ? { afterImagePath: afterPath, afterWeightKg: payload.afterWeightKg } : {}),
   };
 
@@ -784,11 +787,11 @@ export async function submitTestimonial(rawBody) {
     row = await repo.updateTestimonial(existing.id, rowData);
   } else {
     row = await repo.insertTestimonial({
-      userId:  payload.userId,
+      userId: payload.userId,
       coachId: userInfo.coachId,
       // After stays empty until a separate Transformation After is uploaded.
       afterImagePath: afterPath ?? repo.videoOnlyPlaceholderPath(payload.userId),
-      afterWeightKg:  payload.afterWeightKg ?? payload.beforeWeightKg,
+      afterWeightKg: payload.afterWeightKg ?? payload.beforeWeightKg,
       ...rowData,
     });
   }
@@ -825,19 +828,21 @@ export async function submitTestimonial(rawBody) {
           expiresAtMs: decision.expiresAtMs,
         });
         await sendCoachEmail({
-          coachEmail:    coachInfo.email,
-          coachName:     coachInfo.name,
-          memberName:    userInfo.userName,
-          goalType:      payload.goalType,
-          beforeWeight:  payload.beforeWeightKg,
-          afterWeight:   payload.afterWeightKg,
-          durationText:  payload.durationText,
+          coachId: userInfo.coachId,
+          testimonialId: row.id,
+          coachEmail: coachInfo.email,
+          coachName: coachInfo.name,
+          memberName: userInfo.userName,
+          goalType: payload.goalType,
+          beforeWeight: payload.beforeWeightKg,
+          afterWeight: payload.afterWeightKg,
+          durationText: payload.durationText,
           approveUrl,
           rejectUrl,
           beforeImagePath: beforePath,
-          afterImagePath:  afterPath,
+          afterImagePath: afterPath,
           recoveredHealthIssues: payload.recoveredHealthIssues,
-          userId:          payload.userId,
+          userId: payload.userId,
         });
       }
     });
@@ -868,7 +873,7 @@ export async function verifyOtp(rawBody) {
   const row = await repo.findById(testimonialId);
   if (!row) throw new ValidationError(404, 'Testimonial not found');
   if (row.status === 'incomplete') throw new ValidationError(422, 'Testimonial is incomplete â€” after photo not yet added');
-  if (row.status === 'verified')   throw new ValidationError(409, 'This testimonial is already verified');
+  if (row.status === 'verified') throw new ValidationError(409, 'This testimonial is already verified');
 
   if (!row.otp_hash) throw new ValidationError(422, 'No OTP is set for this testimonial');
   if (isDecisionTokenHash(row.otp_hash)) {
@@ -876,9 +881,9 @@ export async function verifyOtp(rawBody) {
   }
 
   // Check expiry (IST string comparison is safe since both are IST)
-  const now     = new Date();
-  const istNow  = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-  const expiry  = new Date(row.otp_expires_at);
+  const now = new Date();
+  const istNow = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const expiry = new Date(row.otp_expires_at);
   if (istNow > expiry) throw new ValidationError(422, 'OTP has expired. Ask the member to re-submit their testimonial.');
 
   const valid = await bcrypt.compare(otp, row.otp_hash);
@@ -920,7 +925,7 @@ export async function editTestimonial(rawBody) {
   if (!existing) throw new ValidationError(404, 'No testimonial found for this user');
 
   const recipient = await resolveVerificationRecipient(payload.userId);
-  const userInfo  = recipient
+  const userInfo = recipient
     ? { coachId: recipient.coachId, userName: recipient.userName, phoneNumber: recipient.phoneNumber }
     : null;
   const coachInfo = recipient?.coachInfo ?? null;
@@ -947,10 +952,10 @@ export async function editTestimonial(rawBody) {
     });
   }
 
-  if (payload.beforeWeightKg       !== undefined) updates.beforeWeightKg      = payload.beforeWeightKg;
-  if (payload.afterWeightKg        !== undefined) updates.afterWeightKg       = payload.afterWeightKg;
-  if (payload.goalType             !== undefined) updates.goalType            = payload.goalType;
-  if (payload.durationText         !== undefined) updates.durationText        = payload.durationText;
+  if (payload.beforeWeightKg !== undefined) updates.beforeWeightKg = payload.beforeWeightKg;
+  if (payload.afterWeightKg !== undefined) updates.afterWeightKg = payload.afterWeightKg;
+  if (payload.goalType !== undefined) updates.goalType = payload.goalType;
+  if (payload.durationText !== undefined) updates.durationText = payload.durationText;
   if (payload.recoveredHealthIssues !== undefined) {
     // Full list from client — replace so removals persist
     updates.recoveredHealthIssues = normalizeHealthIssuesList(payload.recoveredHealthIssues);
@@ -1055,10 +1060,10 @@ export async function editTestimonial(rawBody) {
   if (isNowComplete) {
     // Full testimonial — reset to pending and issue new coach decision links
     const decision = issueCoachDecision(TESTIMONIAL_OTP_VALIDITY_HOURS);
-    updates.status       = 'pending';
-    updates.otpHash      = decision.tokenHash;
+    updates.status = 'pending';
+    updates.otpHash = decision.tokenHash;
     updates.otpExpiresAt = decision.expiresAtIst;
-    updates.verifiedAt   = null;
+    updates.verifiedAt = null;
 
     await repo.updateTestimonial(existing.id, updates);
 
@@ -1092,19 +1097,21 @@ export async function editTestimonial(rawBody) {
           });
         }
         await sendCoachEmail({
-          coachEmail:    coachInfo.email,
-          coachName:     coachInfo.name,
-          memberName:    userInfo.userName,
-          goalType:      updates.goalType    ?? existing.goal_type,
-          beforeWeight:  updates.beforeWeightKg ?? existing.before_weight_kg,
-          afterWeight:   afterWeightNow,
-          durationText:  updates.durationText ?? existing.duration_text,
+          coachId: userInfo.coachId,
+          testimonialId: existing.id,
+          coachEmail: coachInfo.email,
+          coachName: coachInfo.name,
+          memberName: userInfo.userName,
+          goalType: updates.goalType ?? existing.goal_type,
+          beforeWeight: updates.beforeWeightKg ?? existing.before_weight_kg,
+          afterWeight: afterWeightNow,
+          durationText: updates.durationText ?? existing.duration_text,
           approveUrl,
           rejectUrl,
           beforeImagePath: currentBeforePath,
-          afterImagePath:  afterPathNow,
+          afterImagePath: afterPathNow,
           recoveredHealthIssues: resolvedHealthIssues,
-          userId:          payload.userId,
+          userId: payload.userId,
         });
       });
     }
@@ -1186,12 +1193,12 @@ export async function getMyVideoTestimonial(rawQuery) {
     body: {
       success: true,
       data: {
-        testimonialId:    row.id,
+        testimonialId: row.id,
         videoStatus,
         videoCoachRejected: isRejectedDecisionHash(row.video_otp_hash),
-        hasHealthVideo:   !!row.health_video_path,
+        hasHealthVideo: !!row.health_video_path,
         hasBusinessVideo: !!row.business_video_path,
-        videoVerifiedAt:  row.video_verified_at ?? null,
+        videoVerifiedAt: row.video_verified_at ?? null,
         recoveredHealthIssues: row.recovered_health_issues ?? [],
       },
     },
@@ -1249,32 +1256,32 @@ export async function listForCoach(rawQuery) {
       const testimonial = lean.testimonialId == null && !hasListMedia
         ? null
         : {
-            id: lean.testimonialId,
-            beforeWeightKg: lean.beforeWeightKg,
-            afterWeightKg: lean.afterWeightKg,
-            goalType: lean.goalType,
-            durationText: lean.durationText,
-            status: lean.status,
-            verifiedAt: lean.verifiedAt,
-            createdAt: lean.createdAt,
-            updatedAt: lean.lastUpdated,
-            beforeImageUrl: beforeThumb,
-            afterImageUrl: afterThumb,
-            beforeImageThumbUrl: beforeThumb,
-            afterImageThumbUrl: afterThumb,
-            shareAsCollage,
-            healthVideoPath: lean.healthVideoPath,
-            businessVideoPath: lean.businessVideoPath,
-            healthVideoUrl: null,
-            businessVideoUrl: null,
-            videoStatus: lean.videoStatus,
-            coachRejected: Boolean(lean.coachRejected),
-            videoCoachRejected: Boolean(lean.videoCoachRejected),
-            videoVerifiedAt: null,
-            recoveredHealthIssues: lean.recoveredHealthIssues,
-            uploadStatus: lean.uploadStatus,
-            progress: lean.progress,
-          };
+          id: lean.testimonialId,
+          beforeWeightKg: lean.beforeWeightKg,
+          afterWeightKg: lean.afterWeightKg,
+          goalType: lean.goalType,
+          durationText: lean.durationText,
+          status: lean.status,
+          verifiedAt: lean.verifiedAt,
+          createdAt: lean.createdAt,
+          updatedAt: lean.lastUpdated,
+          beforeImageUrl: beforeThumb,
+          afterImageUrl: afterThumb,
+          beforeImageThumbUrl: beforeThumb,
+          afterImageThumbUrl: afterThumb,
+          shareAsCollage,
+          healthVideoPath: lean.healthVideoPath,
+          businessVideoPath: lean.businessVideoPath,
+          healthVideoUrl: null,
+          businessVideoUrl: null,
+          videoStatus: lean.videoStatus,
+          coachRejected: Boolean(lean.coachRejected),
+          videoCoachRejected: Boolean(lean.videoCoachRejected),
+          videoVerifiedAt: null,
+          recoveredHealthIssues: lean.recoveredHealthIssues,
+          uploadStatus: lean.uploadStatus,
+          progress: lean.progress,
+        };
 
       return {
         user: {
@@ -1377,11 +1384,11 @@ export async function getTestimonialDetail(rawQuery) {
 
 function sanitizeUser(user) {
   return {
-    userId:       user.UserId,
-    userName:     user.UserName,
+    userId: user.UserId,
+    userName: user.UserName,
     // Avatars via /api/user/avatar — never embed base64 in list payloads.
     profileImage: null,
-    phoneNumber:  user.PhoneNumber ?? null,
+    phoneNumber: user.PhoneNumber ?? null,
   };
 }
 
@@ -1450,7 +1457,7 @@ async function sendVideoCoachEmail({
 }) {
   // Generate 7-day signed URLs so coach can watch the videos directly from their email client
   const [healthVideoUrl, businessVideoUrl] = await Promise.all([
-    repo.getEmailSignedUrl(healthVideoPath   ?? null),
+    repo.getEmailSignedUrl(healthVideoPath ?? null),
     repo.getEmailSignedUrl(businessVideoPath ?? null),
   ]);
 
@@ -1661,10 +1668,10 @@ export async function submitVideo(rawBody) {
 
   await repo.updateTestimonialVideos(existing.id, {
     ...uploads,
-    videoStatus:       'pending',
-    videoOtpHash:      decision.tokenHash,
+    videoStatus: 'pending',
+    videoOtpHash: decision.tokenHash,
     videoOtpExpiresAt: decision.expiresAtIst,
-    videoVerifiedAt:   null,
+    videoVerifiedAt: null,
   });
 
   if (payload.recoveredHealthIssues !== undefined) {
@@ -1681,15 +1688,15 @@ export async function submitVideo(rawBody) {
       expiresAtMs: decision.expiresAtMs,
     });
     scheduleDeferredCoachDelivery('video approval email', () => sendVideoCoachEmail({
-      userId,
-      testimonialId:     existing.id,
-      coachId:           coachInfo.userId,
-      coachName:         coachInfo.userName,
-      coachEmail:        coachInfo.email,
-      memberName:        userInfo.userName,
+      userId: payload.userId,
+      testimonialId: existing.id,
+      coachId: userInfo.coachId ?? recipient.coachId,
+      coachName: coachInfo.name ?? '',
+      coachEmail: coachInfo.email,
+      memberName: userInfo.userName,
       approveUrl,
       rejectUrl,
-      healthVideoPath:   uploads.healthVideoPath   ?? existing.health_video_path   ?? null,
+      healthVideoPath: uploads.healthVideoPath ?? existing.health_video_path ?? null,
       businessVideoPath: uploads.businessVideoPath ?? existing.business_video_path ?? null,
       recoveredHealthIssues: resolvedHealthIssues,
     }));
@@ -1701,7 +1708,7 @@ export async function submitVideo(rawBody) {
       success: true,
       message: 'Videos uploaded! Your coach will receive an email with Approve and Reject buttons.',
       testimonialId: existing.id,
-      videoStatus:   'pending',
+      videoStatus: 'pending',
     },
   };
 }
@@ -1714,7 +1721,7 @@ export async function verifyVideoOtp(rawBody) {
 
   const row = await repo.findById(testimonialId);
   if (!row) throw new ValidationError(404, 'Testimonial not found');
-  if (row.video_status === 'none')     throw new ValidationError(422, 'No videos have been uploaded for this testimonial');
+  if (row.video_status === 'none') throw new ValidationError(422, 'No videos have been uploaded for this testimonial');
   if (row.video_status === 'verified') throw new ValidationError(409, 'Videos are already verified');
 
   if (!row.video_otp_hash) throw new ValidationError(422, 'No video OTP is set for this testimonial');
@@ -1722,7 +1729,7 @@ export async function verifyVideoOtp(rawBody) {
     throw new ValidationError(422, 'Approval is handled directly via the Approve / Reject button in your coach email.');
   }
 
-  const now    = new Date();
+  const now = new Date();
   const istNow = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
   const expiry = new Date(row.video_otp_expires_at);
   if (istNow > expiry) {
@@ -1734,9 +1741,9 @@ export async function verifyVideoOtp(rawBody) {
 
   const videoVerifiedAt = nowUtc();
   await repo.updateTestimonialVideos(testimonialId, {
-    videoStatus:     'verified',
+    videoStatus: 'verified',
     videoVerifiedAt,
-    videoOtpHash:    null,
+    videoOtpHash: null,
   });
 
   try {
@@ -2224,11 +2231,11 @@ export async function submitAllEdits(rawBody) {
   );
   const userInfo = { coachId: recipient.coachId, userName: recipient.userName, phoneNumber: recipient.phoneNumber };
 
-  const slots       = new Set(payload.dirtySlots);
+  const slots = new Set(payload.dirtySlots);
   const hasPhotoDirty = slots.has('before') || slots.has('after')
     || payload.beforeWeightKg !== undefined || payload.afterWeightKg !== undefined
     || payload.goalType !== undefined || payload.durationText !== undefined;
-  const hasVideoDirty  = slots.has('health') || slots.has('business');
+  const hasVideoDirty = slots.has('health') || slots.has('business');
   const hasIssuesDirty = slots.has('issues');
   const hasPhotoBytes = Boolean(payload.beforeImageBase64 || payload.afterImageBase64)
     || slots.has('before') || slots.has('after');
@@ -2310,12 +2317,12 @@ export async function submitAllEdits(rawBody) {
     return {
       httpStatus: 200,
       body: {
-        success:    true,
-        message:    'Health issues saved.',
+        success: true,
+        message: 'Health issues saved.',
         testimonialId: existing.id,
-        status:     existing.status,
+        status: existing.status,
         videoStatus: existing.video_status ?? 'none',
-        otpSent:    false,
+        otpSent: false,
         testimonial: display,
       },
     };
@@ -2352,7 +2359,7 @@ export async function submitAllEdits(rawBody) {
   }
 
   if (payload.beforeWeightKg !== undefined) photoUpdates.beforeWeightKg = payload.beforeWeightKg;
-  if (payload.afterWeightKg  !== undefined) photoUpdates.afterWeightKg  = payload.afterWeightKg;
+  if (payload.afterWeightKg !== undefined) photoUpdates.afterWeightKg = payload.afterWeightKg;
   // First submit may omit goalType if the UI default was never touched — default loss.
   if (payload.goalType !== undefined) {
     photoUpdates.goalType = payload.goalType;
@@ -2364,12 +2371,12 @@ export async function submitAllEdits(rawBody) {
   } else if (repo.isVideoOnlyPlaceholder(existing.before_image_path) && !existing.duration_text) {
     photoUpdates.durationText = '—';
   }
-  if (hasIssuesDirty)                       photoUpdates.recoveredHealthIssues = mergedIssues;
+  if (hasIssuesDirty) photoUpdates.recoveredHealthIssues = mergedIssues;
 
   // Determine if testimonial is/becomes complete (distinct after photo, or
   // seeded clone whose after weight now differs from before).
   const newBeforePath = photoUpdates.beforeImagePath ?? existing.before_image_path;
-  const newAfterPath  = photoUpdates.afterImagePath  ?? existing.after_image_path;
+  const newAfterPath = photoUpdates.afterImagePath ?? existing.after_image_path;
   const isComplete = isPhotoPairComplete(existing, {
     beforePath: newBeforePath,
     afterPath: newAfterPath,
@@ -2380,12 +2387,12 @@ export async function submitAllEdits(rawBody) {
   // OTP only when Before and After are two different stored files.
   let photoNeedsOtp = (hasPhotoDirty || payload.submitForApproval)
     && shouldSendPhotoApprovalOtp(existing, {
-    beforePath: newBeforePath,
-    afterPath: newAfterPath,
-    beforeWeightKg: photoUpdates.beforeWeightKg ?? existing.before_weight_kg,
-    afterWeightKg: photoUpdates.afterWeightKg ?? existing.after_weight_kg,
-    status: existing.status,
-  });
+      beforePath: newBeforePath,
+      afterPath: newAfterPath,
+      beforeWeightKg: photoUpdates.beforeWeightKg ?? existing.before_weight_kg,
+      afterWeightKg: photoUpdates.afterWeightKg ?? existing.after_weight_kg,
+      status: existing.status,
+    });
 
   // Approval submit with Left-in-both / missing After: materialize a distinct After
   // so coach OTP can start (weight/duration-only edits used to save with otpSent:false).
@@ -2410,9 +2417,9 @@ export async function submitAllEdits(rawBody) {
 
   // Capture previous photo paths for email diff BEFORE saving
   const prevBeforeImagePath = slots.has('before') ? existing.before_image_path : null;
-  const prevAfterImagePath  = slots.has('after')  ? existing.after_image_path  : null;
+  const prevAfterImagePath = slots.has('after') ? existing.after_image_path : null;
   const isBeforeFirstUpload = !prevBeforeImagePath || repo.isVideoOnlyPlaceholder(prevBeforeImagePath);
-  const isAfterFirstUpload  =
+  const isAfterFirstUpload =
     !prevAfterImagePath
     || repo.isVideoOnlyPlaceholder(prevAfterImagePath)
     || prevAfterImagePath === existing.before_image_path
@@ -2462,19 +2469,19 @@ export async function submitAllEdits(rawBody) {
   // Save baseline snapshot of existing record before applying pending updates
   if (existing) {
     await repo.saveBaselineSnapshot(payload.userId, {
-      status:                  existing.status,
-      verified_at:             existing.verified_at,
-      before_image_path:       existing.before_image_path,
-      after_image_path:        existing.after_image_path,
-      before_weight_kg:        existing.before_weight_kg,
-      after_weight_kg:         existing.after_weight_kg,
-      goal_type:               existing.goal_type,
-      duration_text:           existing.duration_text,
+      status: existing.status,
+      verified_at: existing.verified_at,
+      before_image_path: existing.before_image_path,
+      after_image_path: existing.after_image_path,
+      before_weight_kg: existing.before_weight_kg,
+      after_weight_kg: existing.after_weight_kg,
+      goal_type: existing.goal_type,
+      duration_text: existing.duration_text,
       recovered_health_issues: existing.recovered_health_issues,
-      video_status:            existing.video_status,
-      video_verified_at:       existing.video_verified_at,
-      health_video_path:       existing.health_video_path,
-      business_video_path:     existing.business_video_path,
+      video_status: existing.video_status,
+      video_verified_at: existing.video_verified_at,
+      health_video_path: existing.health_video_path,
+      business_video_path: existing.business_video_path,
     });
   }
 
@@ -2488,7 +2495,7 @@ export async function submitAllEdits(rawBody) {
     otpExpiresAt: decision.expiresAtIst,
   };
   if (photoNeedsOtp || issuesOtpChannel === 'photo') {
-    photoDbUpdates.status    = 'pending';
+    photoDbUpdates.status = 'pending';
     photoDbUpdates.verifiedAt = null;
   } else if (hasPhotoDirty && !isComplete) {
     photoDbUpdates.status = 'incomplete';
@@ -2498,12 +2505,12 @@ export async function submitAllEdits(rawBody) {
   // Save video changes
   if (hasVideoDirty || issuesOtpChannel === 'video') {
     const videoUpdates = {
-      videoStatus:       'pending',
-      videoOtpHash:      decision.tokenHash,
+      videoStatus: 'pending',
+      videoOtpHash: decision.tokenHash,
       videoOtpExpiresAt: decision.expiresAtIst,
-      videoVerifiedAt:   null,
+      videoVerifiedAt: null,
     };
-    if (slots.has('health'))   videoUpdates.healthVideoPath   = payload.healthVideoPath;
+    if (slots.has('health')) videoUpdates.healthVideoPath = payload.healthVideoPath;
     if (slots.has('business')) videoUpdates.businessVideoPath = payload.businessVideoPath;
     await repo.updateTestimonialVideos(existing.id, videoUpdates);
   } else if (!hasPhotoDirty && issuesOtpChannel !== 'photo') {
@@ -2524,12 +2531,12 @@ export async function submitAllEdits(rawBody) {
       channel: 'unified',
       expiresAtMs: decision.expiresAtMs,
     });
-    const finalBeforePath    = photoUpdates.beforeImagePath   ?? existing.before_image_path;
-    const finalAfterPath     = photoUpdates.afterImagePath    ?? existing.after_image_path;
-    const finalHealthVideo   = slots.has('health')   ? payload.healthVideoPath   : (existing.health_video_path   ?? null);
+    const finalBeforePath = photoUpdates.beforeImagePath ?? existing.before_image_path;
+    const finalAfterPath = photoUpdates.afterImagePath ?? existing.after_image_path;
+    const finalHealthVideo = slots.has('health') ? payload.healthVideoPath : (existing.health_video_path ?? null);
     const finalBusinessVideo = slots.has('business') ? payload.businessVideoPath : (existing.business_video_path ?? null);
-    const resolvedDuration   = photoUpdates.durationText ?? existing.duration_text;
-    const emailChangedSlots  = [...payload.dirtySlots];
+    const resolvedDuration = photoUpdates.durationText ?? existing.duration_text;
+    const emailChangedSlots = [...payload.dirtySlots];
     if (
       photoUpdates.durationText !== undefined
       && String(photoUpdates.durationText).trim() !== String(existing.duration_text ?? '').trim()
@@ -2606,41 +2613,40 @@ export async function submitAllEdits(rawBody) {
         });
       }
       await sendUnifiedCoachEmail({
-        userId,
-        testimonialId:          rowId,
-        coachId:                coachInfo.userId,
-        coachName:              coachInfo.userName,
-        coachEmail:             coachInfo.email,
-        memberName:             userInfo.userName,
+        userId: payload.userId,
+        testimonialId: existing.id,
+        coachId: userInfo.coachId ?? recipient.coachId,
+        coachName: coachInfo.name ?? '',
+        coachEmail: coachInfo.email,
+        memberName: userInfo.userName,
         approveUrl,
         rejectUrl,
-        changedSlots:           emailChangedSlots,
+        changedSlots: emailChangedSlots,
         shareAsCollageHint,
-        goalType:               photoUpdates.goalType    ?? existing.goal_type,
-        beforeWeight:           photoUpdates.beforeWeightKg ?? existing.before_weight_kg,
-        afterWeight:            photoUpdates.afterWeightKg  ?? existing.after_weight_kg,
-        durationText:           resolvedDuration,
-        beforeImagePath:        finalBeforePath,
-        afterImagePath:         finalAfterPath,
+        goalType: photoUpdates.goalType ?? existing.goal_type,
+        beforeWeight: photoUpdates.beforeWeightKg ?? existing.before_weight_kg,
+        afterWeight: photoUpdates.afterWeightKg ?? existing.after_weight_kg,
+        durationText: resolvedDuration,
+        beforeImagePath: finalBeforePath,
+        afterImagePath: finalAfterPath,
         // Keep previous paths for the Previous Transformation Card (even if first real After).
         previousBeforeImagePath: existing.before_image_path ?? null,
-        previousAfterImagePath:  existing.after_image_path ?? null,
-        previousBeforeWeight:    existing.before_weight_kg,
-        previousAfterWeight:     existing.after_weight_kg,
-        previousGoalType:        existing.goal_type,
-        previousDurationText:    existing.duration_text,
+        previousAfterImagePath: existing.after_image_path ?? null,
+        previousBeforeWeight: existing.before_weight_kg,
+        previousAfterWeight: existing.after_weight_kg,
+        previousGoalType: existing.goal_type,
+        previousDurationText: existing.duration_text,
         previousRecoveredHealthIssues: existing.recovered_health_issues ?? [],
-        healthVideoPath:        finalHealthVideo,
-        businessVideoPath:      finalBusinessVideo,
-        recoveredHealthIssues:  resolvedHealthIssues,
+        healthVideoPath: finalHealthVideo,
+        businessVideoPath: finalBusinessVideo,
+        recoveredHealthIssues: resolvedHealthIssues,
         isComplete,
-        userId:                 payload.userId,
-        shareCardReady:         Boolean(shareCardPath),
+        shareCardReady: Boolean(shareCardPath),
       });
     });
   }
 
-  const finalStatus      = (photoNeedsOtp || issuesOtpChannel === 'photo')
+  const finalStatus = (photoNeedsOtp || issuesOtpChannel === 'photo')
     ? 'pending'
     : (photoDbUpdates.status ?? existing.status);
   const finalVideoStatus = (hasVideoDirty || issuesOtpChannel === 'video')
@@ -2654,16 +2660,16 @@ export async function submitAllEdits(rawBody) {
   return {
     httpStatus: 200,
     body: {
-      success:       true,
-      message:       'Updates submitted for approval. Your coach will receive an email with Approve and Reject buttons.',
+      success: true,
+      message: 'Updates submitted for approval. Your coach will receive an email with Approve and Reject buttons.',
       testimonialId: existing.id,
-      status:        finalStatus,
-      videoStatus:   finalVideoStatus,
-      otpSent:       true,
-      testimonial:   display,
-      otpExpiresAt:  decision.expiresAtIst,
+      status: finalStatus,
+      videoStatus: finalVideoStatus,
+      otpSent: true,
+      testimonial: display,
+      otpExpiresAt: decision.expiresAtIst,
       otpValidityHours: TESTIMONIAL_OTP_VALIDITY_HOURS,
-      sponsorName:   coachInfo?.name ? String(coachInfo.name).trim() : null,
+      sponsorName: coachInfo?.name ? String(coachInfo.name).trim() : null,
     },
   };
 }
@@ -2684,9 +2690,9 @@ export async function verifyUnifiedOtp(rawBody) {
     throw new ValidationError(422, 'Approval is handled directly via the Approve / Reject button in your coach email.');
   }
 
-  const now     = new Date();
-  const istNow  = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-  const expiry  = new Date(row.otp_expires_at);
+  const now = new Date();
+  const istNow = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const expiry = new Date(row.otp_expires_at);
   if (istNow > expiry) {
     throw new ValidationError(422, 'OTP has expired. Use Resend OTP to send a new code to your sponsor.');
   }
@@ -2703,17 +2709,17 @@ export async function verifyUnifiedOtp(rawBody) {
 
   const photoUpdates = { otpHash: null, otpExpiresAt: null };
   if (photoPending) {
-    photoUpdates.status    = 'verified';
+    photoUpdates.status = 'verified';
     photoUpdates.verifiedAt = verifiedAt;
   }
   await repo.updateTestimonial(row.id, photoUpdates);
 
   if (videoPending) {
     await repo.updateTestimonialVideos(row.id, {
-      videoStatus:       'verified',
-      videoOtpHash:      null,
+      videoStatus: 'verified',
+      videoOtpHash: null,
       videoOtpExpiresAt: null,
-      videoVerifiedAt:   verifiedAt,
+      videoVerifiedAt: verifiedAt,
     });
   }
 
@@ -2728,8 +2734,8 @@ export async function verifyUnifiedOtp(rawBody) {
   }
 
   const verifiedItems = [
-    photoPending   && 'photos',
-    videoPending   && 'videos',
+    photoPending && 'photos',
+    videoPending && 'videos',
   ].filter(Boolean).join(' and ');
 
   return {
@@ -2823,8 +2829,8 @@ export async function resendUnifiedOtp(rawBody) {
   await sendUnifiedCoachEmail({
     userId,
     testimonialId: row.id,
-    coachId: coachInfo.userId,
-    coachName: coachInfo.userName,
+    coachId: userInfo.coachId ?? recipient.coachId,
+    coachName: coachInfo.name ?? '',
     coachEmail: coachInfo.email,
     memberName: userInfo.userName,
     approveUrl,
