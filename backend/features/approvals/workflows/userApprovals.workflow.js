@@ -14,6 +14,8 @@ export function registerUserApprovalWorkflows() {
     label: 'Profile Change Request',
     defaultExpiresInMs: 24 * 60 * 60 * 1000,
     allowMultiplePending: false,
+    // Coaches often have CoachId = self (legacy OTP emailed the same inbox).
+    allowSelfApproval: true,
     async onApprove({ request, metadata }) {
       const { applyApprovedProfileChange } = await import('../../user/profileChange.service.js');
       return applyApprovedProfileChange({
@@ -35,6 +37,7 @@ export function registerUserApprovalWorkflows() {
     label: 'Height Update Request',
     defaultExpiresInMs: 24 * 60 * 60 * 1000,
     allowMultiplePending: false,
+    allowSelfApproval: true,
     async onApprove({ request, requestDetails }) {
       const { applyApprovedHeightChange } = await import('../../user/heightChange.service.js');
       return applyApprovedHeightChange({
@@ -73,6 +76,7 @@ export function registerUserApprovalWorkflows() {
     label: 'Community Position Request',
     defaultExpiresInMs: 24 * 60 * 60 * 1000,
     allowMultiplePending: false,
+    allowSelfApproval: true,
     async onApprove({ request, metadata }) {
       const { applyApprovedCommunityPosition } = await import('../../user/communityPosition.service.js');
       return applyApprovedCommunityPosition({

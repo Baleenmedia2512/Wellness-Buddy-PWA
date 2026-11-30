@@ -70,7 +70,7 @@ export function communityIdPendingApprovalMessage({
   const who = String(sponsorName || '').replace(/\s+/g, ' ').trim() || 'your sponsor';
   const email = String(sponsorEmail || '').trim();
   const target = email ? `${who} (${email})` : who;
-  return `4-digit code sent to ${target}. Enter the code to continue.`;
+  return `Approval email sent to ${target}. They can Approve or Reject in that email — no code needed.`;
 }
 
 /**
@@ -85,9 +85,9 @@ export function communityIdPendingApprovalParts({
   const who = String(sponsorName || '').replace(/\s+/g, ' ').trim() || 'your sponsor';
   const email = String(sponsorEmail || '').trim();
   return {
-    before: '4-digit code sent to ',
+    before: 'Approval email sent to ',
     highlight: email ? `${who} (${email})` : who,
-    after: '. Enter the code to continue.',
+    after: '. They can Approve or Reject in that email — no code needed.',
   };
 }
 

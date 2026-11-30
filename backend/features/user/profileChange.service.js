@@ -11,6 +11,7 @@ import * as userRepo from './user.repository.js';
 import * as profileChangeRepo from './profileChange.repository.js';
 import { clearUserProfileCache } from './profileCache.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
 import { APPROVAL_TYPE_PROFILE_CHANGE } from '../approvals/workflows/userApprovals.workflow.js';
 import {
   PROFILE_CHANGE_OTP_BCRYPT_COST,
@@ -18,6 +19,7 @@ import {
   PROFILE_CHANGE_OTP_HOURS,
   PROFILE_CHANGE_OTP_MAX_ATTEMPTS,
   PROFILE_CHANGE_STATUS_PENDING,
+  buildProfileChangeEmailDetailRows,
   classifyProfileGatedChanges,
   existingSnapshotFromUser,
   extractGatedIncoming,
@@ -259,7 +261,11 @@ export async function requestProfileChangeOtp(input = {}) {
         detailsRows: [
           { label: 'Member', value: memberName },
           ...(user.PhoneNumber ? [{ label: 'Phone', value: String(user.PhoneNumber) }] : []),
-          { label: 'Requested changes', value: fieldList },
+          ...buildProfileChangeEmailDetailRows({
+            changes: classified.changes,
+            existing,
+            changedKeys: classified.changedKeys,
+          }),
         ],
         expiresText: `Click Approve to apply these profile updates or Reject to decline. This request expires in ${PROFILE_CHANGE_OTP_HOURS} hours.`,
         referenceId: inserted?.Id ?? null,
@@ -272,7 +278,9 @@ export async function requestProfileChangeOtp(input = {}) {
       message: String(error?.message || error || ''),
     });
     await profileChangeRepo.cancelPendingByRequesterId(user.UserId).catch(() => {});
-    throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
+    throwApprovalDispatchError(error, {
+      fallbackMessage: 'Could not email the approval request to your coach. Please try again.',
+    });
   }
 
   logger.info('[profile-change] coach approval email sent', {

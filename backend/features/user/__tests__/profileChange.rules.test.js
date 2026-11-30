@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PROFILE_CHANGE_OTP_MIN_APP_VERSION,
+  buildProfileChangeEmailDetailRows,
   classifyProfileGatedChanges,
   isUnifiedProfileChangeOtpActive,
   stripGatedChangesFromInput,
@@ -82,6 +83,30 @@ describe('profileChange.rules', () => {
 
   it('documents min app version for legacy dual-path', () => {
     assert.equal(PROFILE_CHANGE_OTP_MIN_APP_VERSION, '3.5.8');
+  });
+
+  it('includes new field values in coach email detail rows', () => {
+    const rows = buildProfileChangeEmailDetailRows({
+      changes: {
+        communityId: 'WB9900',
+        height: 175,
+        phoneNumber: '9999999999',
+      },
+      existing: {
+        communityId: 'OLD123',
+        height: 170,
+        phoneNumber: '8888888888',
+      },
+      changedKeys: ['communityId', 'height', 'phoneNumber'],
+    });
+    assert.deepEqual(rows, [
+      { label: 'Current Community ID', value: 'OLD123' },
+      { label: 'New Community ID', value: 'WB9900' },
+      { label: 'Current Height', value: '170 cm' },
+      { label: 'New Height', value: '175 cm' },
+      { label: 'Current Phone number', value: '8888888888' },
+      { label: 'New Phone number', value: '9999999999' },
+    ]);
   });
 
   it('treats GUEST as unlocked default and first move to a real role as first_fill', () => {

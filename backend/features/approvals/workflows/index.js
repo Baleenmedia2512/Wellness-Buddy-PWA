@@ -7,15 +7,15 @@ import { registerUplineCoachWorkflow } from './uplineCoach.workflow.js';
 import { registerUserApprovalWorkflows } from './userApprovals.workflow.js';
 import { registerOperationalApprovalWorkflows } from './operational.workflow.js';
 
-let registered = false;
-
+/**
+ * Always re-register so HMR / updated workflow flags (e.g. allowSelfApproval)
+ * overwrite the in-memory registry. registerApprovalWorkflow is overwrite-safe.
+ */
 export function registerAllApprovalWorkflows() {
-  if (registered) return;
   registerTestimonialWorkflow();
   registerUplineCoachWorkflow();
   registerUserApprovalWorkflows();
   registerOperationalApprovalWorkflows();
-  registered = true;
 }
 
 export * from './testimonial.workflow.js';

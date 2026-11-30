@@ -940,12 +940,11 @@ export function createApprovalService({
   };
 }
 
-let workflowsLoaderPromise = null;
 async function ensureAllWorkflowsLoaded() {
-  if (!workflowsLoaderPromise) {
-    workflowsLoaderPromise = import('./workflows/index.js').then((mod) => mod.registerAllApprovalWorkflows());
-  }
-  return workflowsLoaderPromise;
+  // Re-register each call so updated workflow flags (e.g. allowSelfApproval) apply
+  // without a process restart. registerApprovalWorkflow overwrites by type.
+  const mod = await import('./workflows/index.js');
+  return mod.registerAllApprovalWorkflows();
 }
 
 const defaultApprovalService = createApprovalService({

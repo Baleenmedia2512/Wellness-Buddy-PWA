@@ -21,6 +21,7 @@ import {
   validateHeightCm,
 } from './domain/heightChange.rules.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
 import { APPROVAL_TYPE_HEIGHT_CHANGE } from '../approvals/workflows/userApprovals.workflow.js';
 
 function featureDisabled() {
@@ -169,7 +170,9 @@ export async function requestHeightChangeOtp({ email = null, userId = null, heig
       coachUserId: coach.userId,
       message: String(error?.message || error || ''),
     });
-    throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
+    throwApprovalDispatchError(error, {
+      fallbackMessage: 'Could not email the approval request to your coach. Please try again.',
+    });
   }
 
   logger.info('[height-change] coach approval email sent', {

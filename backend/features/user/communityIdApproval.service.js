@@ -12,6 +12,7 @@ import { assignLeadSeat, releaseLeadSeat, releaseOtherLeadSeats, resolveLeadSeat
 import * as userRepo from './user.repository.js';
 import * as requestRepo from './communityIdApproval.repository.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
 import { APPROVAL_TYPE_COMMUNITY_ID } from '../approvals/workflows/userApprovals.workflow.js';
 import { normalizeTeamCodeFromCommunityId } from './domain/communityIdTeamCodeSync.rules.js';
 import {
@@ -398,7 +399,10 @@ export async function requestCommunityIdApproval({ email = null, userId = null, 
         detailsRows: [
           { label: 'Member', value: memberName },
           ...(requester.PhoneNumber ? [{ label: 'Phone', value: String(requester.PhoneNumber) }] : []),
-          { label: 'Community ID', value: classified.code },
+          ...(confirmedCode && confirmedCode !== classified.code
+            ? [{ label: 'Current Community ID', value: String(confirmedCode) }]
+            : []),
+          { label: confirmedCode && confirmedCode !== classified.code ? 'New Community ID' : 'Community ID', value: classified.code },
           { label: 'Role', value: isCoSponsor ? 'Co-Sponsor' : 'Sponsor' },
         ],
         expiresText: `Click Approve to confirm or Reject to decline. This request expires in ${COMMUNITY_ID_OTP_HOURS} hours.`,
@@ -411,7 +415,10 @@ export async function requestCommunityIdApproval({ email = null, userId = null, 
       message: err?.message,
     });
     await requestRepo.cancelPendingByRequesterId(requester.UserId).catch(() => {});
-    throw new ValidationError(502, 'Could not email the approval request to your sponsor. Please try again.');
+    throwApprovalDispatchError(err, {
+      fallbackMessage: 'Could not email the approval request to your sponsor. Please try again.',
+      selfApproverMessage: 'You cannot approve your own Community ID request. Choose a different sponsor.',
+    });
   }
 
   logger.info('[community-id] approval email sent', {

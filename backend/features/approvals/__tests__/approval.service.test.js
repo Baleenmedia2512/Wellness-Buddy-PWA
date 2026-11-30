@@ -392,4 +392,54 @@ describe('centralized approval service', () => {
     assert.equal(jsonDupRes.wantsJson, true);
     assert.equal(jsonDupRes.body.status, 'already_approved');
   });
+
+  it('allows self-approval when the workflow opts in (coach CoachId = self)', async () => {
+    const repo = createMemoryApprovalRepo();
+    const registry = createWorkflowRegistry();
+    let approved = 0;
+    registry.register('profile_change', {
+      label: 'Profile Change Request',
+      allowSelfApproval: true,
+      onApprove: async () => {
+        approved += 1;
+        return { detail: 'Applied' };
+      },
+    });
+    registry.register('blocked_self', {
+      label: 'Blocked Self',
+      allowSelfApproval: false,
+    });
+
+    const service = createApprovalService({
+      repo,
+      sendMail: async () => {},
+      workflowRegistry: registry,
+      env: ENV,
+    });
+
+    await assert.rejects(
+      () => service.requestApproval({
+        approvalType: 'blocked_self',
+        requesterUserId: 922024,
+        approverUserId: 922024,
+        approverEmail: 'self@example.com',
+      }),
+      /own approver/i,
+    );
+
+    const created = await service.requestApproval({
+      approvalType: 'profile_change',
+      requesterUserId: 922024,
+      requesterName: 'Self Coach',
+      approverUserId: 922024,
+      approverEmail: 'self@example.com',
+      requestDetails: { changedFields: ['Community ID'] },
+    });
+    assert.equal(created.status, 'pending');
+
+    const token = new URL(created.approveUrl).searchParams.get('token');
+    const result = await service.processApprovalDecision({ rawToken: token });
+    assert.equal(result.resultStatus, 'approved');
+    assert.equal(approved, 1);
+  });
 });

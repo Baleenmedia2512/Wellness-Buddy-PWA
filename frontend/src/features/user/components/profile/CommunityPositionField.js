@@ -1,10 +1,9 @@
 /**
  * Profile Community Position — catalog role below Community ID.
- * Choosing a role does not email anyone. Send verification code emails the
- * coach. The role is saved after the member enters the code the coach shares.
+ * Choosing a role does not email anyone. Send request emails the coach, who
+ * Approves or Rejects in that email; the role updates automatically.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { EMAIL_OTP_LENGTH } from '../../domain/otpLength';
 import {
   DEFAULT_COMMUNITY_POSITION_CODE,
   communityPositionDraftAfterSync,
@@ -14,13 +13,11 @@ import {
   readHeldCommunityPosition,
   rememberConfirmedCommunityPosition,
 } from '../../domain/communityPosition';
-import useOtpInput from '../../hooks/useOtpInput';
-import OtpInputCells from '../../../../shared/components/OtpInputCells.jsx';
 import {
   listCommunityPositions,
   requestCommunityPosition,
-  verifyCommunityPositionOtp,
 } from '../../services/communityPosition.api';
+import CoachEmailApprovalBanner from './CoachEmailApprovalBanner';
 
 const selectClass =
   'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none bg-white text-gray-900 disabled:bg-gray-50';
@@ -36,7 +33,6 @@ export default function CommunityPositionField({
   onChange,
   onSettled,
 }) {
-  const otpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const settledCodeRef = useRef('');
   const choosingRef = useRef(false);
   const [positions, setPositions] = useState([]);
@@ -73,11 +69,6 @@ export default function CommunityPositionField({
     setPending(next.pending);
     setDraft(next.draft);
   }, [pendingRequest, confirmedCode, pendingRequest?.id, pendingRequest?.positionCode, userId]);
-
-  useEffect(() => {
-    otpCtl.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when a new request arrives
-  }, [pending?.id]);
 
   const applyConfirmed = (code, settlePayload = null) => {
     const saved = String(code || '').trim();
@@ -171,31 +162,6 @@ export default function CommunityPositionField({
     }
   };
 
-  const handleVerify = async (otp) => {
-    if (!otp || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const data = await verifyCommunityPositionOtp({
-        userId: userId || undefined,
-        email: email || undefined,
-        otp,
-      });
-      const saved = data.positionCode || draft;
-      rememberConfirmedCommunityPosition(userId, saved);
-      choosingRef.current = false;
-      settledCodeRef.current = saved;
-      setPending(null);
-      setDraft(saved);
-      onChange?.(saved);
-      onSettled?.();
-    } catch (err) {
-      setError(err?.message || 'That approval code did not match.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const approver = String(pending?.approverName || 'your coach').trim();
   const approverEmail = String(pending?.approverEmail || '').trim();
 
@@ -276,7 +242,7 @@ export default function CommunityPositionField({
           onClick={() => sendRequest(draft)}
           className="mt-2 w-full py-2 rounded-lg text-sm font-semibold text-white bg-green-600 disabled:bg-gray-300 disabled:text-gray-500"
         >
-          {busy ? 'Sending…' : 'Send verification code'}
+          {busy ? 'Sending…' : 'Send approval email'}
         </button>
       )}
       {hasVerifiedCommunityId && !otpEnabled && (
@@ -285,36 +251,16 @@ export default function CommunityPositionField({
         </p>
       )}
       {pendingForDraft && (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            We sent an approval code to your coach <strong>{approver}</strong>
-            {approverEmail ? ` (${approverEmail})` : ''}. Enter the code they give you.
-          </p>
-          <OtpInputCells
-            otpCtl={otpCtl}
-            length={EMAIL_OTP_LENGTH}
-            emailOtp
-            disabled={busy}
-            onComplete={handleVerify}
-            cellClassName="w-10 h-12 text-center text-lg font-semibold border border-gray-300 rounded-lg"
-          />
-          <button
-            type="button"
-            disabled={busy || !otpCtl.isComplete}
-            onClick={() => handleVerify(otpCtl.value)}
-            className="w-full py-2 rounded-lg text-sm font-semibold text-white bg-green-600 disabled:bg-gray-300 disabled:text-gray-500"
-          >
-            {busy ? 'Checking…' : 'Confirm code'}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => sendRequest(draft, { force: true })}
-            className="w-full py-2 rounded-lg text-xs font-medium text-green-700 border border-green-200"
-          >
-            Resend code
-          </button>
-        </div>
+        <CoachEmailApprovalBanner
+          className="mt-3"
+          title="Waiting for coach approval"
+          coachName={approver}
+          coachEmail={approverEmail}
+          changedFields={pending?.positionCode ? [`Community position ${pending.positionCode}`] : ['Community position']}
+          busy={busy}
+          onResend={() => sendRequest(draft, { force: true })}
+          resendLabel="Resend email"
+        />
       )}
       {(error || loadError) && (
         <p className="text-xs text-red-600 mt-2">{error || loadError}</p>

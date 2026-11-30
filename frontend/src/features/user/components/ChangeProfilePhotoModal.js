@@ -1,11 +1,10 @@
 // Modal to change the signed-in user's profile photo (camera / gallery → crop → save).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, KeyRound, Upload, X } from 'lucide-react';
+import { Camera, Upload, X } from 'lucide-react';
 import useImageCropper from '../hooks/useImageCropper';
 import {
   saveProfile,
   requestProfileChangeOtp,
-  verifyProfileChangeOtp,
 } from '../services/profileService';
 import {
   bumpAvatarDisplayVersion,
@@ -18,9 +17,7 @@ import CameraGalleryButtons from './shared/CameraGalleryButtons';
 import PicturePreview from './picture/PicturePreview';
 import * as Session from '../../../shared/services/sessionStorage';
 import { usesUnifiedProfileChangeOtp } from '../domain/profileChange';
-import { EMAIL_OTP_LENGTH } from '../domain/otpLength';
-import useOtpInput from '../hooks/useOtpInput';
-import OtpInputCells from '../../../shared/components/OtpInputCells.jsx';
+import CoachEmailApprovalBanner from './profile/CoachEmailApprovalBanner';
 
 /**
  * @param {{
@@ -51,7 +48,6 @@ const ChangeProfilePhotoModal = ({
   const [isSaving, setIsSaving] = useState(false);
   const [otpPending, setOtpPending] = useState(false);
   const [approverName, setApproverName] = useState('');
-  const otpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const needsSponsorOtp = usesUnifiedProfileChangeOtp() && hasExistingPhoto;
 
   const cropper = useImageCropper({
@@ -89,7 +85,6 @@ const ChangeProfilePhotoModal = ({
       recropStartedRef.current = false;
       setOtpPending(false);
       setApproverName('');
-      otpCtl.reset();
       return;
     }
     if (!startWithRecrop || recropStartedRef.current) return;
@@ -97,7 +92,6 @@ const ChangeProfilePhotoModal = ({
     recropStartedRef.current = true;
     onStartWithRecropConsumed?.();
     handleRecrop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- otpCtl.reset only on close
   }, [isOpen, startWithRecrop, displayPreview, busy, handleRecrop, onStartWithRecropConsumed]);
 
   if (!isOpen) return null;
@@ -117,7 +111,6 @@ const ChangeProfilePhotoModal = ({
     setPreviewUrl(null);
     setOtpPending(false);
     setApproverName('');
-    otpCtl.reset();
     cropper.cancelCropper();
     onClose();
   };
@@ -130,31 +123,8 @@ const ChangeProfilePhotoModal = ({
     setPreviewUrl(null);
     setOtpPending(false);
     setApproverName('');
-    otpCtl.reset();
     cropper.cancelCropper();
     onClose();
-  };
-
-  const handleVerifyOtp = async (codeArg) => {
-    const code = String(codeArg || otpCtl.value || '').trim();
-    if (!/^\d{4}$/.test(code)) {
-      setError('Enter the 4-digit approval code from your coach.');
-      return;
-    }
-    setError('');
-    setIsSaving(true);
-    try {
-      await verifyProfileChangeOtp({
-        userId: user?.id ?? userId,
-        email: email || undefined,
-        otp: code,
-      });
-      completeUpload(profileImage);
-    } catch (err) {
-      setError(err?.message || 'That approval code did not match.');
-    } finally {
-      setIsSaving(false);
-    }
   };
 
   const handleUpload = async () => {
@@ -176,7 +146,6 @@ const ChangeProfilePhotoModal = ({
           pendingProfile: { profileImage },
         });
         setApproverName(otpRes.approverName || otpRes.destination || 'your coach');
-        otpCtl.reset();
         setOtpPending(true);
         return;
       }
@@ -222,7 +191,7 @@ const ChangeProfilePhotoModal = ({
               <h2 className="text-lg font-bold text-white truncate">Change Profile Photo</h2>
               <p className="text-sm text-green-50">
                 {otpPending
-                  ? `Ask ${approverName || 'your coach'} for the approval code`
+                  ? `Waiting for ${approverName || 'your coach'} to Approve in email`
                   : 'Crop this photo or choose a new one'}
               </p>
             </div>
@@ -253,29 +222,15 @@ const ChangeProfilePhotoModal = ({
           )}
 
           {otpPending ? (
-            <div className="space-y-3">
-              <OtpInputCells
-                otpCtl={otpCtl}
-                length={EMAIL_OTP_LENGTH}
-                emailOtp
-                disabled={isSaving}
-                onComplete={handleVerifyOtp}
-                cellClassName="w-10 h-12 text-center text-lg font-semibold border border-gray-300 rounded-lg"
-              />
-              <button
-                type="button"
-                onClick={handleVerifyOtp}
-                disabled={!otpCtl.isComplete || isSaving}
-                className="w-full py-3 px-4 bg-gradient-to-r from-green-500 to-green-600 text-white font-semibold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isSaving ? (
-                  <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
-                ) : (
-                  <KeyRound className="w-5 h-5" />
-                )}
-                <span>Confirm photo</span>
-              </button>
-            </div>
+            <CoachEmailApprovalBanner
+              title="Waiting for coach approval"
+              coachName={approverName || 'your coach'}
+              changedFields={['Profile photo']}
+              busy={isSaving}
+              onResend={handleUpload}
+              onDismiss={handleClose}
+              resendLabel="Resend email"
+            />
           ) : (
             <>
               <CameraGalleryButtons

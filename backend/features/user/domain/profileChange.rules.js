@@ -303,6 +303,83 @@ export function labelsForChangedKeys(keys = []) {
 }
 
 /**
+ * Human-readable value for coach approval emails.
+ * @param {string} key
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function formatProfileChangeFieldValue(key, value) {
+  if (key === 'profileImage') {
+    if (value == null || value === false || value === '') return '';
+    return 'New profile photo';
+  }
+  if (key === 'height') {
+    const cm = parseHeightCm(value);
+    return cm != null ? `${cm} cm` : '';
+  }
+  if (key === 'recoveredHealthIssues') {
+    const list = normalizeIssues(value);
+    return list.length > 0 ? list.join(', ') : '';
+  }
+  if (key === 'eventLevel') {
+    return canonicalizePositionCode(value) || normalizeText(value);
+  }
+  if (key === 'communityId') {
+    return normalizeCommunityId(value);
+  }
+  if (key === 'phoneNumber') {
+    return normalizePhone(value);
+  }
+  if (key === 'email') {
+    return normalizeText(value).toLowerCase();
+  }
+  if (key === 'herbalifeJoinedOn') {
+    return normalizeJoinedOn(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeText(item)).filter(Boolean).join(', ');
+  }
+  return normalizeText(value);
+}
+
+/**
+ * Detail rows for coach email: each gated change shows the new value
+ * (and current value when available).
+ * @param {{
+ *   changes?: Record<string, unknown>,
+ *   existing?: Record<string, unknown>,
+ *   changedKeys?: string[],
+ * }} args
+ * @returns {Array<{ label: string, value: string }>}
+ */
+export function buildProfileChangeEmailDetailRows({
+  changes = {},
+  existing = {},
+  changedKeys = null,
+} = {}) {
+  const keys = Array.isArray(changedKeys) && changedKeys.length > 0
+    ? changedKeys
+    : Object.keys(changes || {});
+  const rows = [];
+  for (const key of keys) {
+    const label = PROFILE_CHANGE_FIELD_LABELS[key] || key;
+    const nextValue = formatProfileChangeFieldValue(key, changes?.[key]);
+    if (!nextValue) {
+      rows.push({ label, value: 'Updated' });
+      continue;
+    }
+    const previousValue = formatProfileChangeFieldValue(key, existing?.[key]);
+    if (previousValue && previousValue !== nextValue) {
+      rows.push({ label: `Current ${label}`, value: previousValue });
+      rows.push({ label: `New ${label}`, value: nextValue });
+    } else {
+      rows.push({ label: `New ${label}`, value: nextValue });
+    }
+  }
+  return rows;
+}
+
+/**
  * @param {unknown} expiresAt
  * @param {Date} [now]
  * @returns {boolean}

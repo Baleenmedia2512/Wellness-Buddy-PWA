@@ -12,6 +12,7 @@ import { clearUserProfileCache } from './profileCache.js';
 import * as userRepo from './user.repository.js';
 import * as repo from './communityPosition.repository.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
 import { APPROVAL_TYPE_COMMUNITY_POSITION } from '../approvals/workflows/userApprovals.workflow.js';
 import { buildCommunityPositionOtpEmail } from './domain/communityPositionOtpEmail.rules.js';
 import { getMysqlClient } from '../../utils/mysqlClient.js';
@@ -304,15 +305,25 @@ export async function requestCommunityPositionApproval({
         ],
         detailsRows: [
           { label: 'Member', value: memberName },
-          { label: 'Requested position', value: positionLabel },
+          ...(user.EventLevel
+            ? [{ label: 'Current position', value: String(user.EventLevel) }]
+            : []),
+          { label: 'New position', value: positionLabel },
         ],
         expiresText: `Click Approve to confirm this position or Reject to decline. This request expires in ${COMMUNITY_POSITION_OTP_HOURS} hours.`,
         referenceId: persisted?.Id ?? null,
       },
     });
   } catch (error) {
+    logger.warn('[community-position] coach approval email failed', {
+      userId: user.UserId,
+      coachUserId: coach.userId,
+      message: String(error?.message || error || ''),
+    });
     await repo.cancelPendingByRequesterId(user.UserId).catch(() => { });
-    throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
+    throwApprovalDispatchError(error, {
+      fallbackMessage: 'Could not email the approval request to your coach. Please try again.',
+    });
   }
 
   logger.info('[community-position] coach approval email sent', {

@@ -30,7 +30,6 @@ import {
   requestHeightChangeOtp,
   verifyHeightChangeOtp,
   requestProfileChangeOtp,
-  verifyProfileChangeOtp,
 } from '../services/profileService';
 import { syncMarathonWeightComparisonFromProfile } from '../../marathon/marathonWeightComparisonCache';
 import { loadProfileMarathonWeightComparison } from '../../marathon';
@@ -93,13 +92,11 @@ import {
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
 import { looksLikeEmail } from '../domain/onboardingEmail';
-import { EMAIL_OTP_LENGTH } from '../domain/otpLength';
-import useOtpInput from '../hooks/useOtpInput';
-import OtpInputCells from '../../../shared/components/OtpInputCells.jsx';
 import { buildHomePlanStatus } from '../../payments/domain/homePlanStatus.rules';
 import useReportAccess from '../../reports/hooks/useReportAccess';
 import { AdminGbpListingButton } from '../../gbp-listing';
 import { formatAppRoleLabel } from '../../../shared/constants/roles';
+import CoachEmailApprovalBanner from './profile/CoachEmailApprovalBanner';
 
 const COLORS = ['bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-pink-500', 'bg-indigo-500', 'bg-yellow-500', 'bg-red-500', 'bg-teal-500'];
 const colorOf = (name, email) => COLORS[(name || email || '').length % COLORS.length];
@@ -171,7 +168,6 @@ const UserProfilePage = ({
   const [pendingHeightCm, setPendingHeightCm] = useState(null);
   const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
   const gatedBaselineRef = useRef({});
-  const profileChangeOtpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const [profileChangeOtpOpen, setProfileChangeOtpOpen] = useState(false);
   const [profileChangeOtpBusy, setProfileChangeOtpBusy] = useState(false);
   const [profileChangeOtpError, setProfileChangeOtpError] = useState('');
@@ -375,7 +371,6 @@ const UserProfilePage = ({
       setProfileChangeOtpError('');
       setPendingProfileChange(null);
       setProfileChangeOtpMeta(null);
-      profileChangeOtpCtl.reset();
       setLatestWeight(data?.latestWeight ? parseFloat(data.latestWeight) : null);
       setInitialWeight(data?.initialWeight != null ? parseFloat(data.initialWeight) : null);
       setInitialWeightDate(data?.initialWeightDate || null);
@@ -619,14 +614,15 @@ const UserProfilePage = ({
           setPendingProfileChange(classified.changes);
           setProfileChangeOtpMeta({
             destination: otpRes.approverName || otpRes.destination || 'your coach',
+            destinationEmail: otpRes.approverEmailMasked || '',
             changedFields: otpRes.changedFields || labelsForChangedKeys(classified.changedKeys),
+            pendingProfile: classified.changes,
           });
-          profileChangeOtpCtl.reset();
           setProfileChangeOtpOpen(true);
           setSuccessMessage(
             data?.data?.needsProfileChangeOtp
-              ? (data.message || 'Saved. Enter the coach approval code for the rest.')
-              : 'Saved. Enter the coach approval code for your locked field changes.',
+              ? (data.message || 'Saved. Waiting for your coach to Approve the rest in email.')
+              : 'Saved. Waiting for your coach to Approve your locked field changes in email.',
           );
           return;
         }
@@ -647,45 +643,32 @@ const UserProfilePage = ({
     transformationPhotos,
     unifiedSaveOtp,
     finishSaveSuccess,
-    profileChangeOtpCtl,
   ]);
 
-  const handleProfileChangeVerifyOtp = useCallback(async (codeArg) => {
+  const handleProfileChangeResend = useCallback(async () => {
+    const pending = pendingProfileChange || profileChangeOtpMeta?.pendingProfile;
+    if (!pending || typeof pending !== 'object') return;
     setProfileChangeOtpError('');
-    const code = String(codeArg || profileChangeOtpCtl.value || '').trim();
-    if (!/^\d{4}$/.test(code)) {
-      setProfileChangeOtpError('Enter the 4-digit approval code from your coach.');
-      return;
-    }
     setProfileChangeOtpBusy(true);
     try {
-      const data = await verifyProfileChangeOtp({
+      const otpRes = await requestProfileChangeOtp({
         userId: user?.id || undefined,
         email: accountEmail || undefined,
-        otp: code,
+        pendingProfile: pending,
       });
-      setProfileChangeOtpOpen(false);
-      setPendingProfileChange(null);
-      setProfileChangeOtpMeta(null);
-      profileChangeOtpCtl.reset();
-      await finishSaveSuccess({
-        data,
-        payload: { bodyFat: form.payload(accountEmail || undefined).bodyFat },
-        photoExtras: transformationPhotos.payloadExtras(),
+      setProfileChangeOtpMeta({
+        destination: otpRes.approverName || otpRes.destination || 'your coach',
+        destinationEmail: otpRes.approverEmailMasked || '',
+        changedFields: otpRes.changedFields || labelsForChangedKeys(Object.keys(pending)),
+        pendingProfile: pending,
       });
+      setSuccessMessage('Approval email resent to your coach.');
     } catch (e) {
-      setProfileChangeOtpError(e.message || 'That approval code did not match.');
+      setProfileChangeOtpError(e.message || 'Could not resend the approval email.');
     } finally {
       setProfileChangeOtpBusy(false);
     }
-  }, [
-    profileChangeOtpCtl,
-    user,
-    accountEmail,
-    finishSaveSuccess,
-    form,
-    transformationPhotos,
-  ]);
+  }, [pendingProfileChange, profileChangeOtpMeta, user, accountEmail]);
 
   const handleHeightRequestOtp = useCallback(async (nextHeight) => {
     setHeightOtpError('');
@@ -1173,6 +1156,7 @@ const UserProfilePage = ({
                   lockedHeight={lockedHeight}
                   onHeightRequestOtp={handleHeightRequestOtp}
                   onHeightVerifyOtp={handleHeightVerifyOtp}
+                  onHeightRefresh={() => loadProfile({ cacheBust: true, preserveDraft: true })}
                   heightOtpBusy={heightOtpBusy}
                   heightOtpError={heightOtpError}
                   heightOtpPending={heightOtpPending}
@@ -1210,6 +1194,7 @@ const UserProfilePage = ({
                   communityIdPair={communityIdPair}
                   onCreate={handleCommunityIdCreate}
                   onVerify={handleCommunityIdVerify}
+                  onRefresh={() => loadProfile({ cacheBust: true, preserveDraft: true })}
                   busy={communityIdBusy}
                   error={communityIdError}
                   sponsorName={coachName}
@@ -1313,66 +1298,24 @@ const UserProfilePage = ({
         )}
 
         {profileChangeOtpOpen && (
-          <div
-            className="bg-white rounded-2xl shadow-sm border border-amber-200 overflow-hidden"
-            role="dialog"
-            aria-labelledby="profile-change-otp-title"
-          >
-            <div className="px-4 py-3 border-b border-amber-100 bg-amber-50">
-              <h2 id="profile-change-otp-title" className="text-sm font-semibold text-amber-900">
-                Enter approval code
-              </h2>
-              <p className="text-xs text-amber-800 mt-1">
-                We sent one code to{' '}
-                <span className="font-medium">{profileChangeOtpMeta?.destination || 'your coach'}</span>
-                {Array.isArray(profileChangeOtpMeta?.changedFields) && profileChangeOtpMeta.changedFields.length > 0
-                  ? ` for: ${profileChangeOtpMeta.changedFields.join(', ')}`
-                  : ''}
-                . Ask them for the code, then confirm below.
-              </p>
-            </div>
-            <div className="p-4 space-y-3">
-              <OtpInputCells
-                otpCtl={profileChangeOtpCtl}
-                length={EMAIL_OTP_LENGTH}
-                emailOtp
-                disabled={profileChangeOtpBusy}
-                onComplete={handleProfileChangeVerifyOtp}
-                cellClassName="w-10 h-12 text-center text-lg font-semibold border border-gray-300 rounded-lg"
-              />
-              {profileChangeOtpError && (
-                <p className="text-sm text-red-600">{profileChangeOtpError}</p>
-              )}
-              <div className="flex gap-2">
-                <TouchFeedbackButton
-                  onClick={() => {
-                    setProfileChangeOtpOpen(false);
-                    setPendingProfileChange(null);
-                    setProfileChangeOtpMeta(null);
-                    setProfileChangeOtpError('');
-                    profileChangeOtpCtl.reset();
-                  }}
-                  disabled={profileChangeOtpBusy}
-                  ariaLabel="Cancel approval"
-                  className="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-medium text-sm disabled:opacity-50"
-                >
-                  Cancel
-                </TouchFeedbackButton>
-                <TouchFeedbackButton
-                  onClick={handleProfileChangeVerifyOtp}
-                  disabled={profileChangeOtpBusy || !profileChangeOtpCtl.isComplete}
-                  ariaLabel="Confirm approval code"
-                  className="flex-1 py-2.5 rounded-xl bg-green-500 text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {profileChangeOtpBusy ? (
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
-                  ) : (
-                    <KeyRound className="w-4 h-4" />
-                  )}
-                  Confirm
-                </TouchFeedbackButton>
-              </div>
-            </div>
+          <div className="space-y-2">
+            <CoachEmailApprovalBanner
+              title="Waiting for coach approval"
+              coachName={profileChangeOtpMeta?.destination || 'your coach'}
+              coachEmail={profileChangeOtpMeta?.destinationEmail || ''}
+              changedFields={profileChangeOtpMeta?.changedFields || null}
+              busy={profileChangeOtpBusy}
+              onResend={handleProfileChangeResend}
+              onDismiss={() => {
+                setProfileChangeOtpOpen(false);
+                setPendingProfileChange(null);
+                setProfileChangeOtpMeta(null);
+                setProfileChangeOtpError('');
+              }}
+            />
+            {profileChangeOtpError ? (
+              <p className="text-sm text-red-600 px-1">{profileChangeOtpError}</p>
+            ) : null}
           </div>
         )}
 
