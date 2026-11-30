@@ -29,7 +29,7 @@ describe('siteOrder.rules', () => {
     const orderId = buildPortfolioSiteOrderId(42, 1_700_000_000_000);
     assert.match(orderId, /^portfolio_site_42_/);
     assert.equal(parsePortfolioSiteOrderUserId(orderId), 42);
-    assert.equal(parsePortfolioSiteOrderUserId('premium_42_abc'), null);
+    assert.equal(parsePortfolioSiteOrderUserId('other_42_abc'), null);
   });
 
   it('accepts only PAID orders for this user at the site price', () => {

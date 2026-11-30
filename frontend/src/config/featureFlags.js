@@ -232,14 +232,6 @@ const REGISTRY = Object.freeze({
     description:    'BroadCast paid screen: how-to video and payment entry.',
   },
 
-  // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
-  'ff.go-premium': {
-    envKey:         'REACT_APP_FF_GO_PREMIUM',
-    storageKey:     'ff.go-premium',
-    defaultEnabled: true,
-    description:    'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
-  },
-
   // Create Event — event form plus update, delete, postpone, and cancel.
   'ff.create-event': {
     envKey:         'REACT_APP_FF_CREATE_EVENT',
@@ -295,7 +287,7 @@ const REGISTRY = Object.freeze({
     envKey:         'REACT_APP_FF_REPORT_TRIAL',
     storageKey:     'ff.report-trial',
     defaultEnabled: true,
-    description:    'Unpaid report details stay hidden until a 14-day trial or Premium.',
+    description:    'Unpaid report details stay hidden until a 14-day free trial.',
   },
 
   // Legacy Digital Portfolio gate for apps below PORTFOLIO_SITE_SLOTS_MIN.
@@ -304,7 +296,7 @@ const REGISTRY = Object.freeze({
     envKey:         'REACT_APP_FF_EVENTS_TRIAL',
     storageKey:     'ff.events-trial',
     defaultEnabled: true,
-    description:    'Legacy Digital Portfolio trial/Premium gate for older apps. Create Event and Check-in stay open.',
+    description:    'Legacy Digital Portfolio free-trial gate for older apps. Create Event and Check-in stay open.',
   },
 });
 

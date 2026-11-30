@@ -28,7 +28,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.wellnessvalley.app.premium</string>
+			<string>com.wellnessvalley.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>wellnessvalley</string>
