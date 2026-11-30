@@ -2116,15 +2116,6 @@ function MemberCard({
               </div>
             )}
 
-            {(hasCollageMeta || hasCollageImage) && !isCollageShare && (
-              <div className="mx-3 mb-3 rounded-xl border border-red-400 bg-amber-50 px-3 py-2 text-center">
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-red-600">Disclaimer</p>
-                <p className="mt-0.5 text-[11px] leading-snug text-gray-800">
-                  The views expressed are those of individuals. These products are not intended to diagnose, treat or cure any disease.
-                </p>
-              </div>
-            )}
-
             {editable && collageMetaOpen && (
               <div className="mx-3 mb-3 rounded-2xl border border-green-200 bg-green-50/70 p-3 space-y-2.5 text-left">
                 <p className="text-xs font-bold text-green-900">Transformation details</p>
