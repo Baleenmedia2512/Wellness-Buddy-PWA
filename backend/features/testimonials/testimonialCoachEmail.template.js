@@ -193,8 +193,7 @@ function buildPhotosRow(beforeUrl, afterUrl) {
 export function buildShareCardRow(shareCardSrc, previewHref = null) {
   if (!shareCardSrc) return '';
   const img = buildPhotoImg(shareCardSrc, 'Transformation card', 280);
-  const hasPreviewLink = Boolean(previewHref && /^https?:\/\//i.test(String(previewHref)));
-  const linked = hasPreviewLink
+  const linked = (previewHref && /^https?:\/\//i.test(String(previewHref)))
     ? `<a href="${escapeHtml(previewHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;text-decoration:none;">${img}</a>`
     : img;
   return `
@@ -203,7 +202,7 @@ export function buildShareCardRow(shareCardSrc, previewHref = null) {
         <td align="center" style="padding:0;">
           <p style="margin:0 0 8px;color:#6b7280;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Transformation Card</p>
           ${linked}
-          ${hasPreviewLink ? '<p style="margin:6px 0 0;color:#9ca3af;font-size:9px;font-family:Arial,Helvetica,sans-serif;">Tap card to open preview</p>' : ''}
+          <p style="margin:6px 0 0;color:#9ca3af;font-size:9px;font-family:Arial,Helvetica,sans-serif;">Tap card to open preview</p>
         </td>
       </tr>
     </table>`;

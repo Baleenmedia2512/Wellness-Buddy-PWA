@@ -312,10 +312,4 @@ describe('testimonial coach email photos keep aspect ratio', () => {
     assert.match(html, /New Transformation Card/);
     assert.equal(photoImgs(html).length, 2);
   });
-
-  it('buildShareCardRow hides tap-preview caption when previewHref is null (CID-only email)', () => {
-    const html = buildShareCardRow('cid:transformation-card@wellnessvalley', null);
-    assert.match(html, /cid:transformation-card@wellnessvalley/);
-    assert.doesNotMatch(html, /Tap card to open preview/);
-  });
 });

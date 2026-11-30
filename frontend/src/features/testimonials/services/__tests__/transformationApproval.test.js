@@ -13,7 +13,6 @@ import {
   hasDistinctTransformationAfter,
   hasStoredTransformationBefore,
   hasStoredTransformationPhotoCard,
-  resolveInitialTransformationUploadMode,
 } from '../testimonialFormUtils.js';
 
 describe('duration usability', () => {
@@ -158,30 +157,5 @@ describe('approval-ready Transformation photos', () => {
     assert.equal(hasDistinctTransformationAfter(pair), true);
     assert.equal(hasStoredTransformationPhotoCard(pair), true);
     assert.equal(hasApprovalReadyBeforePhoto({ testimonial: pair }), true);
-  });
-});
-
-describe('resolveInitialTransformationUploadMode', () => {
-  it('defaults to collage when empty or profile-seeded, and normal for distinct Before/After pairs', () => {
-    assert.equal(resolveInitialTransformationUploadMode(null), 'collage');
-    assert.equal(resolveInitialTransformationUploadMode({
-      beforeImageUrl: 'https://cdn.example/left.jpg',
-      afterImageUrl: 'https://cdn.example/left.jpg',
-      photosFromProfileSeed: true,
-    }), 'collage');
-    assert.equal(resolveInitialTransformationUploadMode({
-      id: 7,
-      beforeImagePath: '7/collage_before_1.jpg',
-      afterImagePath: '7/collage_after_1.jpg',
-      shareAsCollage: true,
-    }), 'collage');
-    assert.equal(resolveInitialTransformationUploadMode({
-      id: 8,
-      beforeImagePath: '8/before_1.jpg',
-      afterImagePath: '8/after_2.jpg',
-      beforeImageUrl: 'https://cdn.example/before.jpg',
-      afterImageUrl: 'https://cdn.example/after.jpg',
-      shareAsCollage: false,
-    }), 'normal');
   });
 });

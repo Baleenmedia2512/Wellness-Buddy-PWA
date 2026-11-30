@@ -1979,7 +1979,6 @@ async function sendUnifiedCoachEmail({
   // Previous full card: always compose from the same previous Before|After paths used
   // for the Previous column — never link a stale archive that can disagree with thumbs.
   let previousPreviewHref = null;
-  let prevShareBuf = null;
   let previousShareAsCollage = isShareAsCollagePair({
     beforePath: previousCardBeforePath,
     afterPath: previousCardAfterPath,
@@ -2010,7 +2009,6 @@ async function sendUnifiedCoachEmail({
           shareAsCollage: previousShareAsCollage,
         });
         if (prevJpeg?.length > 2000) {
-          prevShareBuf = prevJpeg;
           await repo.uploadBuffer(prevSharePath, prevJpeg, 'image/jpeg');
           previousPreviewHref = await repo.getEmailSignedUrl(prevSharePath);
         }
@@ -2025,14 +2023,12 @@ async function sendUnifiedCoachEmail({
 
   // New full card: only when share_card.jpg was written for this email.
   let currentPreviewHref = null;
-  let currentShareBuf = null;
-  if (userId && shareCardReady) {
+  if (userId && shareCardReady && currentSharePreviewHref) {
     try {
       const currentSharePath = repo.shareCardStoragePath(userId);
-      const buf = await repo.downloadBuffer(currentSharePath, { retries: 1 });
-      if (buf?.length > 2000) {
-        currentShareBuf = buf;
-        currentPreviewHref = currentSharePreviewHref || null;
+      const currentShareBuf = await repo.downloadBuffer(currentSharePath, { retries: 1 });
+      if (currentShareBuf?.length > 2000) {
+        currentPreviewHref = currentSharePreviewHref;
       }
     } catch {
       currentPreviewHref = null;
@@ -2071,41 +2067,8 @@ async function sendUnifiedCoachEmail({
       || (shareAsCollage && currentBeforeHref)),
   );
 
-  // Embed only the composed share card(s) via inline CID so Gmail renders them even
-  // when signed file URLs point to localhost or ephemeral disk, without 4 loose attachments.
+  // No CID photo attachments — HTTPS only (no "4 Attachments" strip in Gmail).
   const attachments = [];
-  if (currentShareBuf?.length > 2000) {
-    attachments.push({
-      cid: SHARE_CARD_CID,
-      content: currentShareBuf,
-      filename: 'transformation-card.jpg',
-      contentType: 'image/jpeg',
-      contentDisposition: 'inline',
-    });
-  }
-  if (hasPhotoCompare && prevShareBuf?.length > 2000) {
-    attachments.push({
-      cid: PREV_SHARE_CARD_CID,
-      content: prevShareBuf,
-      filename: 'transformation-card-prev.jpg',
-      contentType: 'image/jpeg',
-      contentDisposition: 'inline',
-    });
-  }
-
-  const isPublicTapUrl = (url) => Boolean(
-    url
-    && /^https?:\/\//i.test(String(url))
-    && !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(String(url)),
-  );
-  const publicCurrentPreviewHref = isPublicTapUrl(currentPreviewHref) ? currentPreviewHref : null;
-  const publicPreviousPreviewHref = isPublicTapUrl(previousPreviewHref) ? previousPreviewHref : null;
-  const currentCardImgSrc = currentShareBuf?.length > 2000
-    ? `cid:${SHARE_CARD_CID}`
-    : publicCurrentPreviewHref;
-  const previousCardImgSrc = (hasPhotoCompare && prevShareBuf?.length > 2000)
-    ? `cid:${PREV_SHARE_CARD_CID}`
-    : publicPreviousPreviewHref;
 
   const emailParams = {
     memberName,
@@ -2125,11 +2088,11 @@ async function sendUnifiedCoachEmail({
     previousGoalType: hasPhotoCompare ? (previousGoalType ?? goalType) : null,
     previousDurationText: hasPhotoCompare ? (previousDurationText ?? durationText) : null,
     previousRecoveredHealthIssues: hasPhotoCompare ? (previousRecoveredHealthIssues ?? recoveredHealthIssues) : null,
-    // Prefer inline CID share-card JPEGs so email clients always display the card image.
-    previousCardImageUrl: hasPhotoCompare ? previousCardImgSrc : null,
-    currentCardImageUrl: currentCardImgSrc,
-    previousPreviewHref: hasPhotoCompare ? publicPreviousPreviewHref : null,
-    currentPreviewHref: publicCurrentPreviewHref,
+    // Prefer full share-card JPEGs in Previous | New so thumb === tap target.
+    previousCardImageUrl: hasPhotoCompare ? previousPreviewHref : null,
+    currentCardImageUrl: currentPreviewHref,
+    previousPreviewHref: hasPhotoCompare ? previousPreviewHref : null,
+    currentPreviewHref,
     healthVideoUrl,
     businessVideoUrl,
     recoveredHealthIssues: recoveredHealthIssues ?? [],
