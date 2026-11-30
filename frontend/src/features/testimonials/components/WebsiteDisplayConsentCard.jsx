@@ -1,15 +1,19 @@
 /**
  * Minimal consent UI: checkbox only (below Result Video).
- * Tick → OTP panel opens immediately → email OTP → after verify, checkbox stays checked.
+ * Tick → mobile SMS OTP panel opens immediately → auto-fills & auto-verifies on same device
+ * just like Login OTP (WebOTP / AndroidSmsRetriever / iOS one-time-code) → after verify,
+ * checkbox stays checked.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
-import NativeInput from '../../../shared/components/NativeInput.jsx';
-import {
-  EMAIL_OTP_LENGTH,
-  extractOtpFromText,
-  isValidEmailOtp,
-} from '../../user/domain/otpLength';
+import OtpInputCells from '../../../shared/components/OtpInputCells.jsx';
+import { scheduleFocusInputForKeyboard } from '../../../shared/utils/focusInputForKeyboard.js';
+import useOtpInput from '../../user/hooks/useOtpInput';
+import useWebOtp from '../../user/hooks/useWebOtp';
+import useResendCountdown from '../../user/hooks/useResendCountdown';
+import { SMS_OTP_LENGTH, isValidSmsOtp } from '../../user/domain/otpLength';
+import { nextOtpLastTried, shouldSubmitOtp } from '../../user/domain/otpAutoVerify';
+import { DEMO_LOGIN_OTP } from '../../user/domain/demoAccount';
 import {
   requestDisplayConsentOtp,
   verifyDisplayConsentOtp,
@@ -34,22 +38,30 @@ export default function WebsiteDisplayConsentCard({
   const [localConsented, setLocalConsented] = useState(propConsented);
   const [agreed, setAgreed] = useState(propConsented || propAgreedPending);
   const [otpOpen, setOtpOpen] = useState(propAgreedPending);
-  const [otp, setOtp] = useState('');
-  const [maskedEmail, setMaskedEmail] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [maskedPhone, setMaskedPhone] = useState('');
+  const [isDemoPhone, setIsDemoPhone] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState(null);
+
+  const otpCtl = useOtpInput(SMS_OTP_LENGTH);
+  const resend = useResendCountdown(60, otpOpen && !localConsented && !propConsented && Boolean(maskedPhone));
+  const lastTriedRef = useRef('');
 
   const photoVerified = testimonial?.status === 'verified';
   const videoVerified = testimonial?.videoStatus === 'verified';
   const canConsent = photoVerified || videoVerified;
   const consented = localConsented || propConsented;
+  const busy = sending || verifying;
 
   useEffect(() => {
     if (propConsented) {
       setLocalConsented(true);
       setAgreed(true);
       setOtpOpen(false);
-      setOtp('');
+      setIsDemoPhone(false);
+      otpCtl.reset();
+      lastTriedRef.current = '';
       setError(null);
       return;
     }
@@ -59,42 +71,115 @@ export default function WebsiteDisplayConsentCard({
       setAgreed(true);
       setOtpOpen(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset helpers are stable
   }, [propConsented, propAgreedPending]);
+
+  // Auto-focus first cell so iOS QuickType / OS keyboard surfaces SMS autofill.
+  useEffect(() => {
+    if (!otpOpen || consented) return undefined;
+    return scheduleFocusInputForKeyboard(() => otpCtl.refs.current[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs.current is stable
+  }, [otpOpen, consented]);
+
+    // Demo mobile account: auto-fill fixed OTP like Login.js
+    useEffect(() => {
+      if (!otpOpen || consented || !isDemoPhone) return undefined;
+      const timer = setTimeout(() => {
+        otpCtl.fillAll(DEMO_LOGIN_OTP);
+      }, 400);
+      return () => clearTimeout(timer);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- fill once when demo OTP opens
+    }, [otpOpen, consented, isDemoPhone]);
+
+    // Same-device SMS auto-fill (Android Native SMS User Consent / WebOTP API).
+    const handleWebOtp = useCallback((code) => {
+      if (code) {
+        otpCtl.fillAll(code);
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- fillAll updates setOtp/refs cleanly
+    }, []);
+    useWebOtp(handleWebOtp, Boolean(canConsent && otpOpen && !consented && !verifying));
+
+    const verifyOtpCode = useCallback(async (rawCode) => {
+      const code = String(rawCode ?? '').trim();
+      setError(null);
+    if (!isValidSmsOtp(code)) {
+      setError('Enter the 4-digit OTP sent to your mobile');
+      return;
+    }
+    setVerifying(true);
+    try {
+      await verifyDisplayConsentOtp({ userId, otp: code });
+      setLocalConsented(true);
+      setAgreed(true);
+      setOtpOpen(false);
+      setIsDemoPhone(false);
+      otpCtl.reset();
+      lastTriedRef.current = '';
+      onChanged?.();
+    } catch (err) {
+      setError(err?.message || 'Verification failed');
+    } finally {
+      setVerifying(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- userId and onChanged drive request
+  }, [userId, onChanged]);
+
+  // Auto-verify as soon as all 4 digits are filled (WebOTP, iOS autofill, paste, or typing).
+  useEffect(() => {
+    if (!otpOpen || consented) return;
+    const didSubmit = shouldSubmitOtp({
+      isComplete: otpCtl.isComplete,
+      verified: consented,
+      loading: verifying,
+      value: otpCtl.value,
+      lastTried: lastTriedRef.current,
+    });
+    lastTriedRef.current = nextOtpLastTried({
+      isComplete: otpCtl.isComplete,
+      value: otpCtl.value,
+      lastTried: lastTriedRef.current,
+      didSubmit,
+    });
+    if (didSubmit) {
+      void verifyOtpCode(otpCtl.value);
+    }
+  }, [otpOpen, consented, otpCtl.isComplete, otpCtl.value, verifying, verifyOtpCode]);
 
   if (!canConsent) return null;
 
-  const handleOtpInput = (raw) => {
-    const extracted = extractOtpFromText(raw, EMAIL_OTP_LENGTH);
-    setOtp(extracted ?? String(raw ?? '').replace(/\D/g, '').slice(0, EMAIL_OTP_LENGTH));
-    setError(null);
-  };
-
   const sendOtp = async ({ keepOpenOnError = false } = {}) => {
     setError(null);
-    setBusy(true);
+    setSending(true);
+    lastTriedRef.current = '';
+    otpCtl.reset();
     try {
       const data = await requestDisplayConsentOtp({
         userId,
         websiteDisplayAgreed: true,
       });
-      setMaskedEmail(data?.maskedEmail || '');
+      setMaskedPhone(data?.maskedPhone || '');
+      setIsDemoPhone(Boolean(data?.isDemo));
       setOtpOpen(true);
-      // Do not call onChanged here — parent refresh remounts and hid the OTP panel.
+      resend.start(60);
+      // Do not call onChanged here — parent refresh remounts and could hide the OTP panel.
     } catch (err) {
-      setError(err?.message || 'Could not send OTP');
+      setError(err?.message || 'Could not send SMS OTP');
       if (!keepOpenOnError) {
         setAgreed(false);
         setOtpOpen(false);
       }
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   };
 
   const clearPendingAgree = async () => {
     setOtpOpen(false);
-    setOtp('');
-    setMaskedEmail('');
+    setIsDemoPhone(false);
+    otpCtl.reset();
+    lastTriedRef.current = '';
+    setMaskedPhone('');
     setAgreed(false);
     setError(null);
     // Clear server-side agreed flag so a later reload does not re-open OTP alone.
@@ -109,57 +194,38 @@ export default function WebsiteDisplayConsentCard({
     setError(null);
     if (consented) {
       if (!checked) {
-        setBusy(true);
+        setVerifying(true);
         try {
           await revokeDisplayConsent({ userId });
           setLocalConsented(false);
           setAgreed(false);
           setOtpOpen(false);
-          setOtp('');
+          setIsDemoPhone(false);
+          otpCtl.reset();
+          lastTriedRef.current = '';
           onChanged?.();
         } catch (err) {
           setError(err?.message || 'Could not revoke');
           setAgreed(true);
         } finally {
-          setBusy(false);
+          setVerifying(false);
         }
       }
       return;
     }
 
     if (checked) {
-      // Show OTP card immediately (first-image behaviour), then email the code.
+      // Open OTP card immediately so WebOTP / AndroidSmsRetriever starts listening before SMS arrives.
       setAgreed(true);
       setOtpOpen(true);
       await sendOtp();
     } else {
-      setBusy(true);
+      setVerifying(true);
       try {
         await clearPendingAgree();
       } finally {
-        setBusy(false);
+        setVerifying(false);
       }
-    }
-  };
-
-  const verifyOtp = async () => {
-    setError(null);
-    if (!isValidEmailOtp(otp.trim())) {
-      setError('Enter the 4-digit OTP from your email');
-      return;
-    }
-    setBusy(true);
-    try {
-      await verifyDisplayConsentOtp({ userId, otp: otp.trim() });
-      setLocalConsented(true);
-      setAgreed(true);
-      setOtpOpen(false);
-      setOtp('');
-      onChanged?.();
-    } catch (err) {
-      setError(err?.message || 'Verification failed');
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -182,62 +248,70 @@ export default function WebsiteDisplayConsentCard({
       ) : null}
 
       {!consented && otpOpen ? (
-        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
-          {maskedEmail ? (
-            <p className="text-center text-[12px] text-slate-600">
-              Code sent to <strong>{maskedEmail}</strong>
-            </p>
-          ) : (
-            <p className="text-center text-[12px] text-slate-500">
-              {busy ? 'Sending code to your email…' : 'Enter the code from your email'}
-            </p>
-          )}
-          <NativeInput
-            otp
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoComplete="one-time-code"
-            maxLength={EMAIL_OTP_LENGTH}
-            placeholder="••••"
-            value={otp}
-            onChange={(e) => handleOtpInput(e.target.value)}
-            onPaste={(e) => {
-              e.preventDefault();
-              handleOtpInput(e.clipboardData?.getData('text') ?? '');
-            }}
-            className="w-full rounded-xl border-2 border-emerald-400 bg-white py-2.5 text-center text-xl font-bold tracking-[0.45em] outline-none focus:ring-2 focus:ring-emerald-400"
-            autoFocus
-          />
-          <div className="flex gap-2">
-            <TouchFeedbackButton
-              onClick={() => { void clearPendingAgree(); }}
-              disabled={busy}
-              className="flex-1 rounded-xl border border-slate-200 bg-white py-2 text-sm font-semibold text-slate-600"
-            >
-              Cancel
-            </TouchFeedbackButton>
-            <TouchFeedbackButton
-              onClick={verifyOtp}
-              disabled={busy || otp.length !== EMAIL_OTP_LENGTH}
-              className="flex-1 rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white disabled:opacity-50"
-            >
-              {busy ? 'Verifying…' : 'Confirm'}
-            </TouchFeedbackButton>
-          </div>
-          <TouchFeedbackButton
-            onClick={() => { void sendOtp({ keepOpenOnError: true }); }}
-            disabled={busy}
-            className="w-full py-1 text-[12px] font-semibold text-emerald-700"
-          >
-            Resend code
-          </TouchFeedbackButton>
-        </div>
-      ) : null}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+              {isDemoPhone ? (
+                <p className="text-center text-[12px] text-slate-600">
+                  Verification code will fill automatically
+                </p>
+              ) : maskedPhone ? (
+                <p className="text-center text-[12px] text-slate-600">
+                  Code sent via SMS to <strong>{maskedPhone}</strong>
+                </p>
+              ) : (
+                <p className="text-center text-[12px] text-slate-500">
+                  {sending ? 'Sending OTP via SMS to your mobile…' : 'Enter the 4-digit OTP sent to your mobile'}
+                </p>
+              )}
 
-      {error ? (
-        <p className="text-[12px] text-rose-600">{error}</p>
-      ) : null}
-    </div>
-  );
+          <OtpInputCells
+                otpCtl={otpCtl}
+                length={SMS_OTP_LENGTH}
+                disabled={verifying}
+                className="flex justify-center gap-2.5"
+                cellClassName="w-11 h-12 text-center text-xl font-bold border-2 rounded-xl focus:outline-none transition-all duration-200 focus:border-emerald-500"
+                cellStyle={(digit) => (digit
+                  ? { borderColor: '#34d399', backgroundColor: '#ecfdf5' }
+                  : { borderColor: '#cbd5e1', backgroundColor: '#ffffff' })}
+              />
+
+              <div className="flex gap-2">
+                <TouchFeedbackButton
+                  onClick={() => { void clearPendingAgree(); }}
+                  disabled={busy}
+                  className="flex-1 rounded-xl border border-slate-200 bg-white py-2 text-sm font-semibold text-slate-600"
+                >
+                  Cancel
+                </TouchFeedbackButton>
+                <TouchFeedbackButton
+                  onClick={() => { void verifyOtpCode(otpCtl.value); }}
+                  disabled={busy || !otpCtl.isComplete}
+                  className="flex-1 rounded-xl bg-emerald-600 py-2 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {verifying ? 'Verifying…' : 'Confirm'}
+                </TouchFeedbackButton>
+              </div>
+
+              <div className="text-center">
+                {maskedPhone && !resend.canResend ? (
+                  <p className="py-1 text-[12px] text-slate-500">
+                    Resend OTP in <span className="font-semibold text-emerald-700">{resend.countdown}s</span>
+                  </p>
+                ) : (
+                  <TouchFeedbackButton
+                    onClick={() => { void sendOtp({ keepOpenOnError: true }); }}
+                    disabled={busy}
+                    className="w-full py-1 text-[12px] font-semibold text-emerald-700"
+                  >
+                    Resend OTP
+                  </TouchFeedbackButton>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {error ? (
+            <p className="text-[12px] text-rose-600">{error}</p>
+          ) : null}
+        </div>
+      );
 }

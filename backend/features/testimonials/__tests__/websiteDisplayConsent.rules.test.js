@@ -7,9 +7,12 @@ import {
   canRequestDisplayConsent,
   hasWebsiteDisplayConsent,
   isPublicWebsiteEligible,
+  maskPhoneForDisplay,
+  normalizeMemberPhoneToE164,
   ownerAllowsPublicTeamMedia,
   parseWebsiteDisplayAgreed,
   resolvePublicTeamMediaAccess,
+  WEBSITE_DISPLAY_OTP_MINUTES,
   websiteDisplayOtpRecipientKey,
 } from '../domain/websiteDisplayConsent.rules.js';
 import { selectPublicTeamMediaCandidates } from '../../coach-portfolio/domain/public-team-media.rules.js';
@@ -78,7 +81,7 @@ describe('websiteDisplayConsent.rules', () => {
     assert.deepEqual(
       resolvePublicTeamMediaAccess({
         consentFlagEnabled: true,
-        ownerTestimonial: { website_display_consent_at: '2026-11-12T10:00:00Z' },
+        ownerTestimonial: { websiteDisplayConsentAt: '2026-11-12' },
       }),
       { allow: true, requireDisplayConsent: true },
     );
@@ -185,5 +188,17 @@ describe('websiteDisplayConsent.rules', () => {
     );
     assert.deepEqual(picked.sayCandidates.map((c) => c.memberName), ['Member A']);
     assert.deepEqual(picked.doCandidates.map((c) => c.memberName), ['Member A']);
+  });
+
+  it('normalizes member phone numbers to E.164 and masks for SMS UI display', () => {
+    assert.equal(normalizeMemberPhoneToE164('9876543210'), '+919876543210');
+    assert.equal(normalizeMemberPhoneToE164('09876543210'), '+919876543210');
+    assert.equal(normalizeMemberPhoneToE164('919876543210'), '+919876543210');
+    assert.equal(normalizeMemberPhoneToE164('+91 98765-43210'), '+919876543210');
+    assert.equal(normalizeMemberPhoneToE164('+14155552671'), '+14155552671');
+    assert.equal(normalizeMemberPhoneToE164(''), null);
+    assert.equal(normalizeMemberPhoneToE164('123'), null);
+    assert.equal(maskPhoneForDisplay('+919876543210'), '••••••3210');
+    assert.equal(WEBSITE_DISPLAY_OTP_MINUTES, 10);
   });
 });

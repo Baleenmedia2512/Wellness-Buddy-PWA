@@ -1,6 +1,6 @@
 /**
  * POST /api/testimonials/request-display-consent-otp
- * Member: email OTP to self after agreeing to show Transformation on all upline websites.
+ * Member: mobile SMS OTP to self after agreeing to show Transformation on all upline websites.
  */
 import { applyCors, methodNotAllowed, runService } from '../../../shared/lib/handler.js';
 import { requestWebsiteDisplayConsentOtp } from '../../../features/testimonials/websiteDisplayConsent.service.js';

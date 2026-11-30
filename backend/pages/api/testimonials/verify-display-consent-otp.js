@@ -1,6 +1,6 @@
 /**
  * POST /api/testimonials/verify-display-consent-otp
- * Member: verify email OTP → set website_display_consent_at.
+ * Member: verify mobile SMS OTP → set website_display_consent_at.
  */
 import { applyCors, methodNotAllowed, runService } from '../../../shared/lib/handler.js';
 import { verifyWebsiteDisplayConsentOtp } from '../../../features/testimonials/websiteDisplayConsent.service.js';
