@@ -9,6 +9,7 @@ import DiseaseMultiSelect from '../../testimonials/components/DiseaseMultiSelect
 import { EVENT_LEVEL_OPTIONS } from '../../user/domain/eventProfilePrefs';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
+  filterSelectableCommunityPositions,
   rememberConfirmedCommunityPosition,
 } from '../../user/domain/communityPosition';
 import { EMAIL_OTP_LENGTH } from '../../user/domain/otpLength';
@@ -243,7 +244,7 @@ export default function FieldCollectionPrompt({ user, prompt, apiBaseUrl, onDone
         <div className="max-w-md mx-auto bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3">
           {prompt.key === 'communityPosition' ? (
             <div className="space-y-2">
-              {EVENT_LEVEL_OPTIONS.map((option) => (
+              {filterSelectableCommunityPositions(EVENT_LEVEL_OPTIONS).map((option) => (
                 <button
                   key={option}
                   type="button"

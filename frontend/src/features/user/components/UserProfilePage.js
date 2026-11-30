@@ -170,6 +170,7 @@ const UserProfilePage = ({
   const [sponsorEmail, setSponsorEmail] = useState('');
   const [idealCoachName, setIdealCoachName] = useState('');
   const [teamSeat, setTeamSeat] = useState(null);
+  const [savedCommunityId, setSavedCommunityId] = useState('');
   const [communityIdRequest, setCommunityIdRequest] = useState(null);
   const [communityPositionRequest, setCommunityPositionRequest] = useState(null);
   const [communityIdPair, setCommunityIdPair] = useState(null);
@@ -418,6 +419,9 @@ const UserProfilePage = ({
       );
       setIdealCoachName(data?.idealCoachName ? String(data.idealCoachName).trim() : '');
       setTeamSeat(data?.teamSeat || null);
+      setSavedCommunityId(
+        String(data?.communityId || data?.teamId || '').trim(),
+      );
       setCommunityIdRequest(data?.communityIdRequest || null);
       setCommunityPositionRequest(data?.communityPositionRequest || null);
       setCommunityIdPair(data?.communityIdPair || null);
@@ -790,7 +794,10 @@ const UserProfilePage = ({
           });
         }
         setCommunityIdRequest(null);
-        if (data.communityId) form.setCommunityId(String(data.communityId));
+        if (data.communityId) {
+          form.setCommunityId(String(data.communityId));
+          setSavedCommunityId(String(data.communityId).trim());
+        }
         setTeamSeat(seat);
         if (data.communityIdPair) setCommunityIdPair(data.communityIdPair);
         setSuccessMessage(data.message || 'Community ID confirmed.');
@@ -837,7 +844,10 @@ const UserProfilePage = ({
         });
       }
       setCommunityIdRequest(null);
-      if (data.communityId) form.setCommunityId(String(data.communityId));
+      if (data.communityId) {
+        form.setCommunityId(String(data.communityId));
+        setSavedCommunityId(String(data.communityId).trim());
+      }
       // Lock the field to pencil mode immediately — do not wait on profile reload.
       if (confirmedSeat) setTeamSeat(confirmedSeat);
       onProfileUpdate?.({
@@ -869,6 +879,7 @@ const UserProfilePage = ({
             });
             setCommunityIdRequest(null);
             form.setCommunityId(saved);
+            setSavedCommunityId(saved);
             setTeamSeat(seat);
             setSuccessMessage(fresh.data.message || 'Community ID confirmed.');
             setHasSaved(true);
@@ -1247,6 +1258,7 @@ const UserProfilePage = ({
                   email={accountEmail}
                   confirmedCode={form.eventLevel}
                   pendingRequest={unifiedSaveOtp ? null : communityPositionRequest}
+                  hasVerifiedCommunityId={Boolean(teamSeat || savedCommunityId)}
                   otpEnabled={!unifiedSaveOtp && isFlagEnabled(COMMUNITY_POSITION_OTP_FLAG)}
                   disabled={isSaving || isUploadingPhoto}
                   onChange={(code) => {

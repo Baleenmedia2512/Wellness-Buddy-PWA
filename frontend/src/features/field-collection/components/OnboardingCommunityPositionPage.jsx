@@ -9,6 +9,7 @@ import { saveProfile } from '../../user/services/profileService';
 import { EVENT_LEVEL_OPTIONS } from '../../user/domain/eventProfilePrefs';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
+  filterSelectableCommunityPositions,
   rememberConfirmedCommunityPosition,
 } from '../../user/domain/communityPosition';
 import { EMAIL_OTP_LENGTH } from '../../user/domain/otpLength';
@@ -56,7 +57,7 @@ export default function OnboardingCommunityPositionPage({ user, onComplete }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when a new approval arrives
   }, [pending?.id, pending?.positionCode]);
 
-  const optionList = options.map((item) => (
+  const optionList = filterSelectableCommunityPositions(options).map((item) => (
     typeof item === 'string' ? { code: item, label: item } : item
   ));
 

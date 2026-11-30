@@ -83,4 +83,27 @@ describe('profileChange.rules', () => {
   it('documents min app version for legacy dual-path', () => {
     assert.equal(PROFILE_CHANGE_OTP_MIN_APP_VERSION, '3.5.8');
   });
+
+  it('treats GUEST as unlocked default and first move to a real role as first_fill', () => {
+    const stayGuest = classifyProfileGatedChanges({
+      existing: { eventLevel: null },
+      incoming: { eventLevel: 'GUEST' },
+    });
+    assert.equal(stayGuest.needsOtp, false);
+    assert.equal(Object.keys(stayGuest.firstFills).length, 0);
+
+    const firstRole = classifyProfileGatedChanges({
+      existing: { eventLevel: 'GUEST' },
+      incoming: { eventLevel: 'PC' },
+    });
+    assert.equal(firstRole.needsOtp, false);
+    assert.equal(firstRole.firstFills.eventLevel, 'PC');
+
+    const laterChange = classifyProfileGatedChanges({
+      existing: { eventLevel: 'PC' },
+      incoming: { eventLevel: 'SV' },
+    });
+    assert.equal(laterChange.needsOtp, true);
+    assert.deepEqual(laterChange.changedKeys, ['eventLevel']);
+  });
 });

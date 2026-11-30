@@ -26,7 +26,13 @@ import {
   labelsForChangedKeys,
   maskEmailForDisplay,
 } from './domain/profileChange.rules.js';
+import { getMysqlClient } from '../../utils/mysqlClient.js';
+import { resolveLeadSeatForUser } from '../../utils/coachTeamSeats.js';
 import { buildProfileChangeOtpEmail } from './domain/profileChangeOtpEmail.rules.js';
+import {
+  hasVerifiedCommunityIdValue,
+  validateCommunityPositionChange,
+} from './domain/communityPosition.rules.js';
 
 function featureDisabled() {
   throw new ValidationError(404, 'Profile change verification is not available.');
@@ -43,6 +49,7 @@ async function loadUser({ email, userId }) {
     '"Height"',
     '"CoachId"',
     '"CommunityId"',
+    '"TeamId"',
     '"EventLevel"',
     '"EventTranslation"',
     '"ProfileImage"',
@@ -56,6 +63,7 @@ async function loadUser({ email, userId }) {
     '"Height"',
     '"CoachId"',
     '"CommunityId"',
+    '"TeamId"',
     '"ProfileImage"',
   ].join(', ');
 
@@ -168,6 +176,26 @@ export async function requestProfileChangeOtp(input = {}) {
     hasProfileImage: Boolean(user.ProfileImage),
   });
   const incoming = extractGatedIncoming(pendingProfile);
+  if (incoming.eventLevel !== undefined) {
+    const leadSeat = await resolveLeadSeatForUser(
+      getMysqlClient(),
+      user.UserId,
+      user.CommunityId || user.TeamId || null,
+    );
+    const hasVerifiedCommunityId = hasVerifiedCommunityIdValue({
+      teamSeat: leadSeat?.seat,
+      communityId: user.CommunityId || incoming.communityId,
+      teamId: user.TeamId,
+    });
+    const positionCheck = validateCommunityPositionChange({
+      existingCode: user.EventLevel,
+      requestedCode: incoming.eventLevel,
+      hasVerifiedCommunityId,
+    });
+    if (!positionCheck.ok) {
+      throw new ValidationError(400, positionCheck.message);
+    }
+  }
   const classified = classifyProfileGatedChanges({ existing, incoming });
 
   if (!classified.needsOtp) {

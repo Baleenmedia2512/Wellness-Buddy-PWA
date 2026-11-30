@@ -229,7 +229,10 @@ const Header = ({
     return colors[(userName || userEmail || "").length % colors.length];
   };
 
-  const displayCommunityPosition = (savedCommunityPosition || '').trim() || 'Guest';
+  const rawPosition = (savedCommunityPosition || '').trim();
+  const displayCommunityPosition = (!rawPosition || rawPosition.toUpperCase() === 'GUEST')
+    ? 'Guest'
+    : rawPosition;
 
   const avatarNode = headerAvatarSrc ? (
     <img

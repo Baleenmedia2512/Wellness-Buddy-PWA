@@ -5,6 +5,7 @@
 import { APP_VERSION } from '../../../config/version.js';
 import { isFlagEnabled } from '../../../config/featureFlags.js';
 import { isHeightLocked, parseHeightCm, heightsDiffer } from './heightChange.js';
+import { isGuestCommunityPosition } from './communityPosition.js';
 
 export const PROFILE_CHANGE_OTP_FLAG = 'ff.profile-change-sponsor-otp';
 export const PROFILE_CHANGE_OTP_MIN_APP_VERSION = '3.5.8';
@@ -98,6 +99,9 @@ function normalizeJoinedOn(value) {
 
 export function isProfileFieldLocked(key, existingValue) {
   if (key === 'height') return isHeightLocked(existingValue);
+  if (key === 'eventLevel') {
+    return !isProfileFieldEmpty(existingValue) && !isGuestCommunityPosition(existingValue);
+  }
   if (key === 'profileImage') {
     if (existingValue === true) return true;
     return !isProfileFieldEmpty(existingValue);
@@ -116,6 +120,16 @@ export function profileFieldValuesDiffer(key, existingValue, incomingValue) {
   }
   if (key === 'communityId') {
     return normalizeCommunityId(existingValue) !== normalizeCommunityId(incomingValue);
+  }
+  if (key === 'eventLevel') {
+    const existingCode = normalizeText(existingValue).replace(/\s+/g, ' ').toUpperCase();
+    const incomingCode = normalizeText(incomingValue).replace(/\s+/g, ' ').toUpperCase();
+    const existingEffective = existingCode || 'GUEST';
+    const incomingEffective = incomingCode || 'GUEST';
+    if (isGuestCommunityPosition(existingEffective) && isGuestCommunityPosition(incomingEffective)) {
+      return false;
+    }
+    return existingCode !== incomingCode;
   }
   if (key === 'recoveredHealthIssues') {
     return !issuesEqual(existingValue, incomingValue);

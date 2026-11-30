@@ -13,6 +13,9 @@ import * as userRepo from './user.repository.js';
 import * as repo from './communityPosition.repository.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
 import { APPROVAL_TYPE_COMMUNITY_POSITION } from '../approvals/workflows/userApprovals.workflow.js';
+import { buildCommunityPositionOtpEmail } from './domain/communityPositionOtpEmail.rules.js';
+import { getMysqlClient } from '../../utils/mysqlClient.js';
+import { resolveLeadSeatForUser } from '../../utils/coachTeamSeats.js';
 import {
   COMMUNITY_POSITION_OTP_BCRYPT_COST,
   COMMUNITY_POSITION_OTP_FLAG,
@@ -26,13 +29,15 @@ import {
   canAttemptCommunityPositionOtp,
   classifyCommunityPositionRequest,
   communityPositionOtpExpiresAt,
+  hasVerifiedCommunityIdValue,
   isCommunityPositionOtpExpired,
+  isGuestPositionCode,
   normalizePositionCode,
   toPublicCommunityPosition,
   toPublicCommunityPositionRequest,
 } from './domain/communityPosition.rules.js';
 
-const IDENTITY_COLS = '"UserId", "UserName", "Email", "CoachId"';
+const IDENTITY_COLS = '"UserId", "UserName", "Email", "CoachId", "CommunityId", "TeamId"';
 
 function featureDisabled() {
   throw new ValidationError(404, 'Community Position approval is not available.');
@@ -107,13 +112,15 @@ export async function listActivePositionCodes() {
   return catalog.positions.filter((row) => row.active).map((row) => row.code);
 }
 
-export async function listCommunityPositions() {
+export async function listCommunityPositions({ includeGuest = false } = {}) {
   const catalog = await loadActiveCatalog();
   return {
     httpStatus: 200,
     body: {
       success: true,
-      positions: catalog.positions.filter((row) => row.active !== false),
+      positions: catalog.positions.filter(
+        (row) => row.active !== false && (includeGuest || !isGuestPositionCode(row.code)),
+      ),
       source: catalog.source,
     },
   };
@@ -199,10 +206,21 @@ export async function requestCommunityPositionApproval({
 
   const catalog = await loadActiveCatalog();
   const confirmed = await loadConfirmedCode(user.UserId);
+  const leadSeat = await resolveLeadSeatForUser(
+    getMysqlClient(),
+    user.UserId,
+    user.CommunityId || user.TeamId || null,
+  );
+  const hasVerifiedCommunityId = hasVerifiedCommunityIdValue({
+    teamSeat: leadSeat?.seat,
+    communityId: user.CommunityId,
+    teamId: user.TeamId,
+  });
   const classified = classifyCommunityPositionRequest({
     requestedCode: positionCode,
     confirmedCode: confirmed,
     activeCodes: catalog.positions.map((row) => row.code),
+    hasVerifiedCommunityId,
   });
 
   if (!classified.ok && classified.status === POSITION_ALREADY_HELD) {
@@ -293,7 +311,7 @@ export async function requestCommunityPositionApproval({
       },
     });
   } catch (error) {
-    await repo.cancelPendingByRequesterId(user.UserId).catch(() => {});
+    await repo.cancelPendingByRequesterId(user.UserId).catch(() => { });
     throw new ValidationError(502, 'Could not email the approval request to your coach. Please try again.');
   }
 

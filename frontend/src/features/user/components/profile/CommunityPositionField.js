@@ -5,7 +5,15 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { EMAIL_OTP_LENGTH } from '../../domain/otpLength';
-import { communityPositionDraftAfterSync, positionUsageLine, readHeldCommunityPosition, rememberConfirmedCommunityPosition } from '../../domain/communityPosition';
+import {
+  DEFAULT_COMMUNITY_POSITION_CODE,
+  communityPositionDraftAfterSync,
+  filterSelectableCommunityPositions,
+  isGuestCommunityPosition,
+  positionUsageLine,
+  readHeldCommunityPosition,
+  rememberConfirmedCommunityPosition,
+} from '../../domain/communityPosition';
 import useOtpInput from '../../hooks/useOtpInput';
 import OtpInputCells from '../../../../shared/components/OtpInputCells.jsx';
 import {
@@ -22,6 +30,7 @@ export default function CommunityPositionField({
   email = '',
   confirmedCode = '',
   pendingRequest = null,
+  hasVerifiedCommunityId = false,
   otpEnabled = false,
   disabled = false,
   onChange,
@@ -84,14 +93,42 @@ export default function CommunityPositionField({
     });
   };
 
-  const selected = positions.find((row) => row.code === draft) || null;
-  const usage = positionUsageLine(selected);
+  const confirmedIsGuest = !String(confirmedCode || '').trim() || isGuestCommunityPosition(confirmedCode);
+  const selectablePositions = filterSelectableCommunityPositions(positions);
+  const options = [...selectablePositions];
+  [confirmedCode, pending?.positionCode, draft].forEach((code) => {
+    if (
+      code
+      && !isGuestCommunityPosition(code)
+      && !options.some((row) => row.code === code)
+    ) {
+      options.push({ code, label: code, featureKey: '', usageNote: '' });
+    }
+  });
+  const selectValue = !hasVerifiedCommunityId
+    ? (confirmedIsGuest ? DEFAULT_COMMUNITY_POSITION_CODE : String(confirmedCode || '').trim())
+    : (isGuestCommunityPosition(draft) ? '' : (draft || ''));
+  const selected = options.find((row) => row.code === selectValue) || null;
+  const usage = (!hasVerifiedCommunityId && confirmedIsGuest)
+    ? ''
+    : positionUsageLine(selected);
   const pendingForDraft = Boolean(
-    otpEnabled && pending && pending.status === 'pending' && pending.positionCode === draft,
+    hasVerifiedCommunityId
+    && otpEnabled
+    && pending
+    && pending.status === 'pending'
+    && !isGuestCommunityPosition(draft)
+    && pending.positionCode === draft,
   );
   const heldCode = readHeldCommunityPosition(userId);
   const needsSend = Boolean(
-    otpEnabled && draft && draft !== (confirmedCode || '') && draft !== heldCode && !pendingForDraft,
+    hasVerifiedCommunityId
+    && otpEnabled
+    && draft
+    && !isGuestCommunityPosition(draft)
+    && draft !== (confirmedCode || '')
+    && draft !== heldCode
+    && !pendingForDraft,
   );
   const options = [...positions];
   [confirmedCode, pending?.positionCode, draft, 'GUEST'].forEach((code) => {
@@ -151,7 +188,7 @@ export default function CommunityPositionField({
         otp,
       });
       const saved = data.positionCode || draft;
-        rememberConfirmedCommunityPosition(userId, saved);
+      rememberConfirmedCommunityPosition(userId, saved);
       choosingRef.current = false;
       settledCodeRef.current = saved;
       setPending(null);
@@ -175,11 +212,17 @@ export default function CommunityPositionField({
       </label>
       <select
         id="profile-community-position"
-        value={draft || ''}
-        disabled={disabled || busy || (positions.length === 0 && !confirmedCode)}
+        value={selectValue}
+        disabled={
+          disabled
+          || busy
+          || !hasVerifiedCommunityId
+          || (selectablePositions.length === 0 && !confirmedCode)
+        }
         onChange={(event) => {
+          if (!hasVerifiedCommunityId) return;
           const next = event.target.value;
-          if (!next) {
+          if (!next || isGuestCommunityPosition(next)) {
             setDraft(pending?.positionCode || confirmedCode || '');
             return;
           }
@@ -194,22 +237,40 @@ export default function CommunityPositionField({
         className={selectClass}
         style={{ fontSize: '16px' }}
       >
-        <option value="">Choose community position</option>
-        {options.map((option) => (
-          <option key={option.code} value={option.code}>
-            {option.label || option.code}
+        {!hasVerifiedCommunityId ? (
+          <option value={confirmedIsGuest ? DEFAULT_COMMUNITY_POSITION_CODE : selectValue}>
+            {confirmedIsGuest ? 'Guest' : selectValue}
           </option>
-        ))}
+        ) : (
+          <>
+            <option value="">Choose community position</option>
+            {options.map((option) => (
+              <option key={option.code} value={option.code}>
+                {option.label || option.code}
+              </option>
+            ))}
+          </>
+        )}
       </select>
       {usage && (
         <p className="text-xs text-gray-500 mt-1">{usage}</p>
       )}
-      {needsSend && confirmedCode && (
-        <p className="text-xs text-gray-500 mt-1">
-          Current position: {confirmedCode}. Send a verification code to request {draft}.
+      {!hasVerifiedCommunityId && (
+        <p className="text-xs text-amber-700 mt-1">
+          Verify your Community ID above to change your community position.
         </p>
       )}
-      {otpEnabled && !draft && (
+      {hasVerifiedCommunityId && confirmedIsGuest && !needsSend && !pendingForDraft && (
+        <p className="text-xs text-gray-500 mt-1">
+          Current position: Guest. Choose your new community position (Guest cannot be selected again).
+        </p>
+      )}
+      {needsSend && confirmedCode && (
+        <p className="text-xs text-gray-500 mt-1">
+          Current position: {confirmedIsGuest ? 'Guest' : confirmedCode}. Send a verification code to request {draft}.
+        </p>
+      )}
+      {hasVerifiedCommunityId && otpEnabled && (!draft || isGuestCommunityPosition(draft)) && (
         <p className="text-xs text-gray-400 mt-1">
           Choose a role, then send a verification code to your coach.
         </p>
@@ -224,7 +285,7 @@ export default function CommunityPositionField({
           {busy ? 'Sending…' : 'Send verification code'}
         </button>
       )}
-      {!otpEnabled && (
+      {hasVerifiedCommunityId && !otpEnabled && (
         <p className="text-xs text-gray-400 mt-1">
           Saved with your profile. Each role is used by the feature named on it.
         </p>

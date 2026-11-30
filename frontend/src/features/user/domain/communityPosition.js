@@ -5,6 +5,18 @@
 import { rememberProfileOtpConfirmation } from './profileOtpHold.js';
 
 export const COMMUNITY_POSITION_OTP_FLAG = 'ff.community-position-otp';
+export const DEFAULT_COMMUNITY_POSITION_CODE = 'GUEST';
+
+export function isGuestCommunityPosition(code) {
+  return String(code || '').trim().replace(/\s+/g, ' ').toUpperCase() === DEFAULT_COMMUNITY_POSITION_CODE;
+}
+
+export function filterSelectableCommunityPositions(positions = []) {
+  return (Array.isArray(positions) ? positions : []).filter((item) => {
+    const code = typeof item === 'string' ? item : item?.code;
+    return !isGuestCommunityPosition(code);
+  });
+}
 
 export function communityPositionStorageKey(userId) {
   if (userId == null || String(userId).trim() === '') return '';

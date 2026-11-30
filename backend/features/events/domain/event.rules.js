@@ -376,6 +376,7 @@ const FOOD_TYPE_OPTIONS = Object.freeze([
  * New roles are added in that catalog, not in this list.
  */
 const LEVEL_OPTIONS = Object.freeze([
+  'GUEST',
   'PC',
   'ASSOCIATE',
   'SV',
