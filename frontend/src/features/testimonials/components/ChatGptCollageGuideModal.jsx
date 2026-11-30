@@ -17,6 +17,7 @@ export default function ChatGptCollageGuideModal({
   memberName = '',
   beforeWeightKg,
   afterWeightKg,
+  nowWeightKg,
   durationText = '',
   promptCopied = false,
   onPromptCopiedChange,
@@ -27,6 +28,7 @@ export default function ChatGptCollageGuideModal({
     memberName,
     beforeWeightKg,
     afterWeightKg,
+    nowWeightKg,
     durationText,
   });
 

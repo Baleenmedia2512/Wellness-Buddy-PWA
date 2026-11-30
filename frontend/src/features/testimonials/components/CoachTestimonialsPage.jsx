@@ -859,6 +859,7 @@ function MemberCard({
   const [chatGptModalOpen, setChatGptModalOpen] = useState(false);
   /** True only after user Saves the Transformation details form this session. */
   const [collageMetaSaved, setCollageMetaSaved] = useState(false);
+  const [freshCurrentWeightKg, setFreshCurrentWeightKg] = useState(null);
   const collageGalRef = useRef(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingCollage, setDeletingCollage] = useState(false);
@@ -873,6 +874,9 @@ function MemberCard({
   useEffect(() => {
     setUnifiedOtpDismissed(false);
   }, [userId, testimonial?.id]);
+  useEffect(() => {
+    setFreshCurrentWeightKg(null);
+  }, [user?.latestWeightKg]);
   const shareCardRef = useRef(null);
   const compressBusyRef = useRef(false);
   const cropSlotRef = useRef('before');
@@ -944,6 +948,11 @@ function MemberCard({
     ?? testimonial?.afterWeightKg
     ?? shownBeforeKg;
   const displayAfterKg = Number(shownAfterKg ?? 0);
+  const shownNowKg = useMemo(() => {
+    const raw = freshCurrentWeightKg ?? (editable ? user?.latestWeightKg : null);
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }, [editable, freshCurrentWeightKg, user?.latestWeightKg]);
   const displayDuration = draftBefore?.durationText ?? testimonial?.durationText;
   const usableDuration = isUsableDurationText(displayDuration);
   const liveDiff = liveWeightDiffKg(displayBeforeKg, displayAfterKg);
@@ -1094,9 +1103,26 @@ function MemberCard({
     closeDurationEdit();
   }, [closeDurationEdit, durationUnitDraft, durationValueText, testimonial?.beforeWeightKg, testimonial?.goalType]);
 
+  const refreshCurrentWeight = useCallback(async () => {
+    if (!editable || !userId) return shownNowKg;
+    try {
+      const profileResult = await getProfile({ userId, cacheBust: true });
+      const latest = profileResult?.success && profileResult?.data?.latestWeight != null
+        ? Number(profileResult.data.latestWeight)
+        : NaN;
+      if (Number.isFinite(latest) && latest > 0) {
+        setFreshCurrentWeightKg(latest);
+        return latest;
+      }
+    } catch {
+      // Fall back to existing current weight if profile fetch fails.
+    }
+    return shownNowKg;
+  }, [editable, shownNowKg, userId]);
+
   const openCollageMetaForm = useCallback(({ forChatGpt = false } = {}) => {
     setCollageMetaError(null);
-    const rawBefore = draftBefore?.weightKg ?? testimonial?.beforeWeightKg ?? user?.latestWeightKg;
+    const rawBefore = draftBefore?.weightKg ?? testimonial?.beforeWeightKg ?? shownNowKg ?? user?.latestWeightKg;
     const rawAfter = draftAfter?.weightKg ?? testimonial?.afterWeightKg;
     setBeforeWeightText(Number(rawBefore) > 0 ? String(rawBefore) : '');
     setAfterWeightText(Number(rawAfter) > 0 ? String(rawAfter) : '');
@@ -1107,10 +1133,13 @@ function MemberCard({
     setCollageGuideOpen(false);
     setCollageMetaOpen(true);
     setPickerSlot(null);
+    void refreshCurrentWeight();
   }, [
     draftAfter?.weightKg,
     draftBefore?.durationText,
     draftBefore?.weightKg,
+    refreshCurrentWeight,
+    shownNowKg,
     testimonial?.afterWeightKg,
     testimonial?.beforeWeightKg,
     testimonial?.durationText,
@@ -1151,6 +1180,7 @@ function MemberCard({
     }
     const durationText = formatDurationText(durationUnitDraft, durationValueText);
     const goalType = beforeKg >= afterKg ? 'loss' : 'gain';
+    const openGuide = chatGptFlowActive || !hasCollageImage;
     setDraftBefore((prev) => {
       const { cleared: _cleared, ...rest } = prev || {};
       return {
@@ -1173,7 +1203,12 @@ function MemberCard({
     setCollageImageBroken(false);
     setCollageMetaSaved(true);
     setPromptCopied(false);
-    setCollageGuideOpen(chatGptFlowActive || !hasCollageImage);
+    if (openGuide) {
+      await refreshCurrentWeight();
+    } else {
+      void refreshCurrentWeight();
+    }
+    setCollageGuideOpen(openGuide);
     setChatGptFlowActive(false);
     setPickerSlot(null);
   }, [
@@ -1184,6 +1219,7 @@ function MemberCard({
     durationValueText,
     hasCollageImage,
     parseWeightInput,
+    refreshCurrentWeight,
   ]);
 
   const clearCollageSlot = useCallback(async () => {
@@ -2066,6 +2102,7 @@ function MemberCard({
                         memberName: shareCardUserName || '',
                         beforeWeightKg: shownBeforeKg,
                         afterWeightKg: shownAfterKg,
+                        nowWeightKg: shownNowKg,
                         durationText: usableDuration ? displayDuration : '',
                       });
                       const ok = await copyTransformCollagePrompt(prompt);
@@ -2091,7 +2128,7 @@ function MemberCard({
             )}
 
             {hasCollageMeta && (
-              <div className="px-3 pb-3 flex items-center justify-center gap-4 text-center">
+              <div className="px-3 pb-3 flex items-center justify-center gap-3 flex-wrap text-center">
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Before</p>
                   <p className="text-base font-bold text-gray-900">
@@ -2107,6 +2144,18 @@ function MemberCard({
                     <span className="text-xs font-normal text-gray-400"> kg</span>
                   </p>
                 </div>
+                {shownNowKg > 0 && (
+                  <>
+                    <div className="text-gray-300 text-lg font-light" aria-hidden="true">→</div>
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Now</p>
+                      <p className="text-base font-bold text-gray-900">
+                        {Number(shownNowKg).toFixed(1)}
+                        <span className="text-xs font-normal text-gray-400"> kg</span>
+                      </p>
+                    </div>
+                  </>
+                )}
                 {usableDuration && (
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">In</p>
@@ -2205,6 +2254,7 @@ function MemberCard({
                 </div>
                 <p className="text-[11px] text-emerald-800">
                   Prompt uses your saved details: Before {shownBeforeKg} kg → After {shownAfterKg} kg
+                  {shownNowKg > 0 ? ` → Now ${shownNowKg} kg` : ''}
                   {usableDuration ? ` (${displayDuration})` : ''}.
                 </p>
                 <button
@@ -2214,6 +2264,7 @@ function MemberCard({
                       memberName: shareCardUserName || '',
                       beforeWeightKg: shownBeforeKg,
                       afterWeightKg: shownAfterKg,
+                      nowWeightKg: shownNowKg,
                       durationText: usableDuration ? displayDuration : '',
                     });
                     let copied = false;
@@ -2241,6 +2292,7 @@ function MemberCard({
               memberName={shareCardUserName || ''}
               beforeWeightKg={shownBeforeKg}
               afterWeightKg={shownAfterKg}
+              nowWeightKg={shownNowKg}
               durationText={usableDuration ? displayDuration : ''}
               promptCopied={promptCopied}
               onPromptCopiedChange={setPromptCopied}
