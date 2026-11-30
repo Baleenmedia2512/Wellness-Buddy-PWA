@@ -399,15 +399,6 @@ registerFlag({
 });
 
 registerFlag({
-  name:           'ff.go-premium',
-  owner:          '@principal-eng',
-  createdAt:      '2026-10-28',
-  removeBy:       '2027-04-28',
-  description:    'Profile Go Premium (native → website checkout; web modal). Kill switch hides the row and create-order API.',
-  defaultEnabled: true,
-});
-
-registerFlag({
   name:           'ff.create-event',
   owner:          '@principal-eng',
   createdAt:      '2026-10-30',
@@ -466,7 +457,7 @@ registerFlag({
   owner:          '@principal-eng',
   createdAt:      '2026-11-05',
   removeBy:       '2027-05-05',
-  description:    'Reports stay open. Unpaid detail is hidden until a 14-day trial or Premium. Kill switch. Version routing: app 3.5.5+ is gated; older or missing versions keep the full report.',
+  description:    'Reports stay open. Unpaid detail is hidden until a 14-day free trial. Kill switch. Version routing: app 3.5.5+ is gated; older or missing versions keep the full report.',
   defaultEnabled: true,
 });
 

@@ -1,5 +1,5 @@
 /**
- * Run: node --test frontend/src/features/payments/domain/nativePremiumCheckout.rules.test.js
+ * Run: node --test frontend/src/features/payments/domain/nativeCashfreeCheckout.rules.test.js
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import {
   nativeCheckoutResultForJs,
   shouldFallbackToJsCheckout,
   shouldUseNativeUpiCheckout,
-} from './nativePremiumCheckout.rules.js';
+} from './nativeCashfreeCheckout.rules.js';
 
 describe('shouldUseNativeUpiCheckout', () => {
   it('uses native only on Android APK', () => {
@@ -51,10 +51,10 @@ describe('memberCheckoutErrorMessage', () => {
 });
 
 describe('nativeCheckoutResultForJs', () => {
-  it('maps verify to paymentDetails so Premium confirm still retries', () => {
+  it('maps verify to paymentDetails', () => {
     assert.deepEqual(
-      nativeCheckoutResultForJs({ status: 'verify', orderId: 'premium_1' }),
-      { paymentDetails: { orderId: 'premium_1' } },
+      nativeCheckoutResultForJs({ status: 'verify', orderId: 'site_1' }),
+      { paymentDetails: { orderId: 'site_1' } },
     );
   });
 

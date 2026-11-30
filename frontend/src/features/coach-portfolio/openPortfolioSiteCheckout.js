@@ -9,7 +9,7 @@ import {
   nativeCheckoutResultForJs,
   shouldFallbackToJsCheckout,
   shouldUseNativeUpiCheckout,
-} from '../payments/domain/nativePremiumCheckout.rules.js';
+} from '../payments/domain/nativeCashfreeCheckout.rules.js';
 
 const SDK_SRC = 'https://sdk.cashfree.com/js/v3/cashfree.js';
 
