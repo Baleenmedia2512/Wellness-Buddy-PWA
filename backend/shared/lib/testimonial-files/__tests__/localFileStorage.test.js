@@ -7,6 +7,7 @@ import {
   createLocalFileStorage,
   verifyTestimonialFileRequest,
   testimonialFileUrl,
+  testimonialFileBaseUrl,
 } from '../localFileStorage.js';
 
 describe('local testimonial files', () => {
@@ -30,6 +31,21 @@ describe('local testimonial files', () => {
     assert.equal(
       verifyTestimonialFileRequest('339/before_1.jpg', Number(url.searchParams.get('exp')), url.searchParams.get('sig'), env),
       true,
+    );
+  });
+
+  it('falls back to configured public/approval/production base URLs before localhost', () => {
+    assert.equal(
+      testimonialFileBaseUrl({ APPROVAL_ACTION_BASE_URL: 'https://test.wellnessvalley.in/' }),
+      'https://test.wellnessvalley.in',
+    );
+    assert.equal(
+      testimonialFileBaseUrl({ NODE_ENV: 'production' }),
+      'https://wellnessvalley.in',
+    );
+    assert.equal(
+      testimonialFileBaseUrl({ TESTIMONIAL_FILE_BASE_URL: 'https://cdn.example.com/', APPROVAL_ACTION_BASE_URL: 'https://other.example.com' }),
+      'https://cdn.example.com',
     );
   });
 });

@@ -17,7 +17,14 @@ export function testimonialFileRoot(env = process.env) {
 }
 
 export function testimonialFileBaseUrl(env = process.env) {
-  const configured = String(env.TESTIMONIAL_FILE_BASE_URL || '').trim().replace(/\/+$/, '');
+  const configured = String(
+    env.TESTIMONIAL_FILE_BASE_URL
+    || env.PUBLIC_API_BASE_URL
+    || env.APPROVAL_ACTION_BASE_URL
+    || env.NEXT_PUBLIC_API_BASE_URL
+    || env.API_BASE_URL
+    || (env.NODE_ENV === 'production' ? 'https://wellnessvalley.in' : ''),
+  ).trim().replace(/\/+$/, '');
   return configured || 'http://localhost:3000';
 }
 

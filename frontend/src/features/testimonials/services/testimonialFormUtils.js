@@ -249,6 +249,21 @@ export function resolveTestimonialShareAsCollage({
   return Boolean(beforeImageSrc && afterImageSrc && beforeImageSrc === afterImageSrc);
 }
 
+/**
+ * Determine the initial Transformation upload mode ('collage' or 'normal') from a testimonial row.
+ * Stored 2-photo Before/After pairs open in 'normal'; new/empty or ChatGPT collages open in 'collage'.
+ */
+export function resolveInitialTransformationUploadMode(testimonial) {
+  if (!testimonial) return 'collage';
+  if (isProfileSeededTransformation(testimonial) && !hasStoredTransformationBefore(testimonial)) {
+    return 'collage';
+  }
+  if (!hasStoredTransformationBefore(testimonial) && !hasDistinctTransformationAfter(testimonial)) {
+    return 'collage';
+  }
+  return resolveTestimonialShareAsCollage({ testimonial }) ? 'collage' : 'normal';
+}
+
 /** CSS class for portrait testimonial thumbnails — cover fills the frame; top-anchored so faces stay visible. */
 export const PORTRAIT_IMAGE_CLASS =
   'w-full aspect-[9/16] object-cover object-top overflow-hidden rounded-2xl border-2';
