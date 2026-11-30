@@ -1072,6 +1072,7 @@ function WellnessValleyApp() {
   // Register nutrition center state (for coaches)
   const [showRegisterCenter, setShowRegisterCenter] = useState(false);
   const [editCenterData, setEditCenterData] = useState(null); // centre to pre-load for editing
+  const [forceCompleteClub, setForceCompleteClub] = useState(false);
   const [clubMineFocusKey, setClubMineFocusKey] = useState(0);
   const [savedClub, setSavedClub] = useState(null);
 
@@ -1275,6 +1276,7 @@ function WellnessValleyApp() {
     }
     setShowRegisterCenter(false);
     setEditCenterData(null);
+    setForceCompleteClub(false);
     setShowNutritionCentersMap(true);
     setActiveOverlayPage('physical-club');
   }, [bumpTabVisitKey]);
@@ -8260,6 +8262,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={null}>
@@ -8316,6 +8323,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={null}>
@@ -8364,6 +8376,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={null}>
@@ -8416,6 +8433,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={null}>
@@ -8457,6 +8479,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={null}>
@@ -8507,6 +8534,11 @@ function WellnessValleyApp() {
             onShowReports={() => navigateTo('reports')}
             onOpenProfile={() => navigateTo('profile')}
             profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
           />
           <div className="ios-scroll-body">
             <Suspense fallback={<LoadingSpinner message="Loading nutrition centers map..." />}>
@@ -8519,10 +8551,17 @@ function WellnessValleyApp() {
                 onSavedCenterConsumed={() => setSavedClub(null)}
                 onBack={() => navigateTo('home')}
                 onEditCenter={(center) => {
+                  setForceCompleteClub(false);
+                  setEditCenterData(center);
+                  setShowRegisterCenter(true);
+                }}
+                onForceCompleteCenter={(center) => {
+                  setForceCompleteClub(true);
                   setEditCenterData(center);
                   setShowRegisterCenter(true);
                 }}
                 onRegisterCenter={() => {
+                  setForceCompleteClub(false);
                   setEditCenterData(null);
                   setShowRegisterCenter(true);
                 }}
@@ -8534,10 +8573,13 @@ function WellnessValleyApp() {
             <NutritionCenterRegistration
               user={user}
               initialCenter={editCenterData}
+              forceComplete={forceCompleteClub}
               onSaved={returnToMyClubs}
               onBack={() => {
+                if (forceCompleteClub) return;
                 setShowRegisterCenter(false);
                 setEditCenterData(null);
+                setForceCompleteClub(false);
               }}
             />
           </Suspense>
@@ -8575,6 +8617,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading testimonials�" />}>
@@ -8628,6 +8675,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <EventsPage user={user} initialTab={eventsInitialTab} allowedPages={navAccessPages} />
@@ -8665,6 +8717,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading BroadCast..." />}>
@@ -8704,6 +8761,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading Create Event..." />}>
@@ -8741,6 +8803,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading Paid Feature..." />}>
@@ -8783,6 +8850,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading Google Map Business..." />}>
@@ -8984,6 +9056,11 @@ function WellnessValleyApp() {
           onShowReports={() => navigateTo('reports')}
           onOpenProfile={() => navigateTo('profile')}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
         />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading reports…" />}>
@@ -9342,6 +9419,11 @@ function WellnessValleyApp() {
             navigateTo('profile');
           }}
           profileKey={headerProfileKey}
+          isIdealWeight={
+            (lastWeight && idealWeight)
+              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+              : undefined
+          }
           // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED
           // onToggleManualMode={toggleManualMode}  // AI TOGGLE DISABLED
           onProfileSaved={(profileData) => {
@@ -10383,10 +10465,13 @@ function WellnessValleyApp() {
             <NutritionCenterRegistration
               user={user}
               initialCenter={editCenterData}
+              forceComplete={forceCompleteClub}
               onSaved={returnToMyClubs}
               onBack={() => {
+                if (forceCompleteClub) return;
                 setShowRegisterCenter(false);
                 setEditCenterData(null);
+                setForceCompleteClub(false);
                 setShowNutritionCentersMap(true);
                 setActiveOverlayPage('physical-club');
               }}
