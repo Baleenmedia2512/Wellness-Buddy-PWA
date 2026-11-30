@@ -1,6 +1,6 @@
 /**
- * Shared Premium answer per member, so the Home header and My Profile do not
- * each ask the server on every screen change. Pure: loader and clock are injected.
+ * Shared trial / report entitlement per member.
+ * Pure: loader and clock are injected.
  */
 import {
   applyEntitlementFreshness,
@@ -9,66 +9,18 @@ import {
   snapshotFromStored,
 } from './entitlementSnapshot.js';
 
-export const PREMIUM_STATUS_TTL_MS = 5 * 60 * 1000;
-
-/** @typedef {{
- *   premium: boolean,
- *   daysLeft: number|null,
- *   expiresAt: string|null,
- *   expiresAtDisplay: string|null,
- *   showExpiryWarning: boolean,
- * }} PremiumMembershipStatus */
-
-export const INACTIVE_PREMIUM_STATUS = Object.freeze({
-  premium: false,
-  daysLeft: null,
-  expiresAt: null,
-  expiresAtDisplay: null,
-  showExpiryWarning: false,
-});
-
-/**
- * @param {unknown} raw
- * @returns {PremiumMembershipStatus}
- */
-export function normalizePremiumMembershipStatus(raw) {
-  if (raw === true) {
-    return {
-      premium: true,
-      daysLeft: null,
-      expiresAt: null,
-      expiresAtDisplay: null,
-      showExpiryWarning: false,
-    };
-  }
-  if (!raw || typeof raw !== 'object') return { ...INACTIVE_PREMIUM_STATUS };
-  return {
-    premium: raw.premium === true,
-    daysLeft: Number.isFinite(Number(raw.daysLeft)) ? Number(raw.daysLeft) : null,
-    expiresAt: typeof raw.expiresAt === 'string' && raw.expiresAt.trim()
-      ? raw.expiresAt.trim()
-      : null,
-    expiresAtDisplay: typeof raw.expiresAtDisplay === 'string' && raw.expiresAtDisplay.trim()
-      ? raw.expiresAtDisplay.trim()
-      : null,
-    showExpiryWarning: raw.showExpiryWarning === true,
-  };
-}
+export const ENTITLEMENT_TTL_MS = 5 * 60 * 1000;
 
 /**
  * @param {{
- *   loadStatus: (userId: string) => Promise<PremiumMembershipStatus|boolean|null>,
- *   hasPending?: (userId: string) => boolean,
+ *   loadStatus: (userId: string) => Promise<object|null>,
  *   now?: () => number,
- *   recall?: (userId: string) => PremiumMembershipStatus|null,
- *   remember?: (userId: string, status: PremiumMembershipStatus) => void,
- * }} deps loadStatus answers membership, true/false, or null when unreachable.
- * recall/remember keep the last answer across app restarts so the first paint
- * is not the non-premium theme.
+ *   recall?: (userId: string) => object|null,
+ *   remember?: (userId: string, status: object) => void,
+ * }} deps
  */
-export function createPremiumStatusStore({
+export function createEntitlementStore({
   loadStatus,
-  hasPending = () => false,
   now = Date.now,
   recall = () => null,
   remember = () => {},
@@ -104,10 +56,6 @@ export function createPremiumStatusStore({
     return applyEntitlementFreshness(storedStatus(key), now());
   }
 
-  function get(userId) {
-    return getStatus(userId).premium === true;
-  }
-
   function subscribe(userId, listener) {
     const key = keyOf(userId);
     if (!key) return () => {};
@@ -118,25 +66,17 @@ export function createPremiumStatusStore({
 
   /**
    * @param {string|number|null} userId
-   * @param {{ force?: boolean }} [options] force skips the saved answer
-   * @returns {Promise<boolean>}
+   * @param {{ force?: boolean }} [options]
+   * @returns {Promise<object>}
    */
   function load(userId, { force = false } = {}) {
     const key = keyOf(userId);
-    if (!key) return Promise.resolve(false);
+    if (!key) return Promise.resolve(blankEntitlement());
 
     const entry = entries.get(key);
-    const fresh = entry && now() - entry.checkedAt < PREMIUM_STATUS_TTL_MS;
-    const shown = entry ? applyEntitlementFreshness(entry.status, now()) : null;
-    if (
-      !force
-      && fresh
-      && !hasPending(key)
-      && entry.status.reportLoaded === true
-      && shown
-      && shown.premium === entry.status.premium
-    ) {
-      return Promise.resolve(shown.premium === true);
+    const fresh = entry && now() - entry.checkedAt < ENTITLEMENT_TTL_MS;
+    if (!force && fresh && entry.status.reportLoaded === true) {
+      return Promise.resolve(getStatus(key));
     }
 
     const execute = () => (async () => {
@@ -146,21 +86,19 @@ export function createPremiumStatusStore({
         const reduced = reduceEntitlement(prior, answer);
         if (!reduced.write) {
           emit(key, prior);
-          return applyEntitlementFreshness(prior, now()).premium === true;
+          return applyEntitlementFreshness(prior, now());
         }
         const status = { ...reduced.status, confirmedAt: now() };
         entries.set(key, { status, checkedAt: now() });
         try { remember(key, status); } catch { /* storage full or blocked */ }
         emit(key, status);
-        return applyEntitlementFreshness(status, now()).premium === true;
+        return applyEntitlementFreshness(status, now());
       } catch {
         emit(key, prior);
-        return applyEntitlementFreshness(prior, now()).premium === true;
+        return applyEntitlementFreshness(prior, now());
       }
     })();
 
-    // One check per member at a time. A payment refresh waits for the
-    // check already in flight, then reads the server again.
     let promise;
     if (inflight.has(key)) {
       if (!force) return inflight.get(key);
@@ -181,7 +119,6 @@ export function createPremiumStatusStore({
     if (!key || !report) return getStatus(userId);
     const reduced = reduceEntitlement(storedStatus(key), {
       entitlementPacket: true,
-      premiumConfirmed: false,
       reportConfirmed: true,
       report,
     });
@@ -193,5 +130,5 @@ export function createPremiumStatusStore({
     return getStatus(key);
   }
 
-  return { get, getStatus, subscribe, load, applyReport };
+  return { getStatus, subscribe, load, applyReport };
 }

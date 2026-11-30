@@ -16,9 +16,6 @@ import {
 import { isFlagEnabled } from "../../config/featureFlags";
 import { canAccessReportsModule } from "../../features/reports/domain/reportsAccess.rules.js";
 import { hasValidProfileName } from "../../features/user/domain/profileCompleteness";
-import { PremiumAvatarRing, PremiumCrownMark } from "../../features/payments/components/PremiumBadge";
-import PremiumExpiryBanner from "../../features/payments/components/PremiumExpiryBanner";
-import usePremiumStatus from "../../features/payments/hooks/usePremiumStatus";
 import * as Session from "../services/sessionStorage";
 import { shareAppInvite } from "../../features/user/services/appInviteShare.service";
 import {
@@ -98,8 +95,7 @@ const Header = ({
   });
   const prevProfileKeyRef = useRef(profileKey);
 
-  // Premium members get a light blue header. Tab-only bars use the same check.
-  const premiumUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const headerUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
 
   useEffect(() => {
     const fromUser = user?.communityPosition?.code
@@ -109,24 +105,16 @@ const Header = ({
       || '';
     if (fromUser) {
       setSavedCommunityPosition(String(fromUser).trim());
-    } else if (premiumUserId) {
-      const fromSaved = readSavedCommunityPosition(premiumUserId);
+    } else if (headerUserId) {
+      const fromSaved = readSavedCommunityPosition(headerUserId);
       if (fromSaved) setSavedCommunityPosition(fromSaved);
     }
-  }, [user?.communityPosition, user?.eventLevel, user?.EventLevel, premiumUserId]);
+  }, [user?.communityPosition, user?.eventLevel, user?.EventLevel, headerUserId]);
 
   useEffect(() => subscribeAvatarDisplayVersion(setAvatarVersion), []);
   useEffect(() => {
     setAvatarFailed(false);
-  }, [avatarVersion, premiumUserId, savedProfileImage, user?.profileImage, user?.ProfileImage, user?.photoURL]);
-  const {
-    premium: isPremiumMember,
-    daysLeft: premiumDaysLeft,
-    expiresAtDisplay: premiumExpiresAtDisplay,
-    showExpiryWarning,
-    refresh: refreshPremium,
-  } = usePremiumStatus(premiumUserId);
-
+  }, [avatarVersion, headerUserId, savedProfileImage, user?.profileImage, user?.ProfileImage, user?.photoURL]);
   // Reports: common module for every signed-in user when the flag is on.
   const reportsEnabled = isFlagEnabled('ff.reports-module')
     && canAccessReportsModule(userRole);
@@ -208,7 +196,7 @@ const Header = ({
   // Same-origin /api/user/avatar — raw Google/R2 URLs fail on iOS Safari (no-referrer).
   const headerAvatarSrc = resolveClientAvatarSrc({
     apiBaseUrl: getApiBaseUrl(),
-    userId: premiumUserId,
+    userId: headerUserId,
     version: avatarVersion,
     optimisticSrc: savedProfileImage
       || user?.profileImage
@@ -239,7 +227,7 @@ const Header = ({
       key={headerAvatarSrc}
       src={headerAvatarSrc}
       alt="User Avatar"
-      className={`block h-9 w-9 sm:h-10 sm:w-10 aspect-square rounded-full object-cover pointer-events-none ${isPremiumMember ? '' : 'border border-gray-300 shadow-sm'}`}
+      className="block h-9 w-9 sm:h-10 sm:w-10 aspect-square rounded-full object-cover pointer-events-none border border-gray-300 shadow-sm"
       loading="eager"
       decoding="async"
       draggable="false"
@@ -339,17 +327,17 @@ const Header = ({
               }}
             />
             <div className="flex-1 min-w-0 -ml-0.5">
-              <h1 className={`text-[13.5px] xs:text-[15px] sm:text-xl font-extrabold truncate flex items-baseline gap-1 ${isPremiumMember ? 'text-sky-800' : 'text-green-700'}`}>
+              <h1 className="text-[13.5px] xs:text-[15px] sm:text-xl font-extrabold truncate flex items-baseline gap-1 text-green-700">
                 Wellness Valley
                 <span className="inline-flex items-center justify-center px-1 py-0 rounded-2xl border border-gray-200 text-[8.5px] xs:text-[9.5px] font-medium text-gray-500 bg-transparent relative top-[0.5px] h-3.5 shrink-0 whitespace-nowrap">
                   <span className="text-gray-500">V{APP_VERSION.VERSION.split(".")[0]}</span>
                   <span className="text-gray-400">.</span>
-                  <span className={isPremiumMember ? 'text-sky-600' : 'text-green-600'}>{APP_VERSION.VERSION.split(".")[1]}</span>
+                  <span className="text-green-600">{APP_VERSION.VERSION.split(".")[1]}</span>
                   <span className="text-gray-400">.</span>
-                  <span className={isPremiumMember ? 'text-sky-600' : 'text-green-600'}>{APP_VERSION.VERSION.split('.')[2]}</span>
+                  <span className="text-green-600">{APP_VERSION.VERSION.split('.')[2]}</span>
                 </span>
               </h1>
-              <p className={`text-[10px] xs:text-[11px] sm:text-xs truncate ${isPremiumMember ? 'text-sky-600' : 'text-green-600'}`}>Tracking Wellness with Ease</p>
+              <p className="text-[10px] xs:text-[11px] sm:text-xs truncate text-green-600">Tracking Wellness with Ease</p>
             </div>
           </div>
         </div>
@@ -380,10 +368,7 @@ const Header = ({
             type="button"
             onClick={handleShareInvite}
             disabled={isSharingInvite}
-            className={`inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full border transition-all active:scale-95 disabled:opacity-60 ${isPremiumMember
-                ? 'border-sky-200 text-sky-700 bg-sky-50 hover:bg-sky-100'
-                : 'border-green-200 text-green-700 bg-green-50 hover:bg-green-100'
-              }`}
+            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full border transition-all active:scale-95 disabled:opacity-60 border-green-200 text-green-700 bg-green-50 hover:bg-green-100"
             title="Share on WhatsApp"
             ariaLabel="Share on WhatsApp"
             data-testid="header-share-button"
@@ -393,25 +378,21 @@ const Header = ({
 
           <div className="relative flex flex-col items-center">
             <span className="relative inline-flex">
-              <PremiumAvatarRing enabled={isPremiumMember}>
-                <TouchFeedbackButton
-                  type="button"
-                  onClick={(e) => {
-                    if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                    if (typeof onOpenProfile === 'function') onOpenProfile();
-                  }}
-                  className="block aspect-square h-9 w-9 sm:h-10 sm:w-10 shrink-0 overflow-hidden rounded-full p-0 leading-none focus:outline-none"
-                  title="My Profile"
-                  ariaLabel="My Profile"
-                >
-                  {avatarNode}
-                </TouchFeedbackButton>
-              </PremiumAvatarRing>
-              {isPremiumMember ? <PremiumCrownMark /> : null}
+              <TouchFeedbackButton
+                type="button"
+                onClick={(e) => {
+                  if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                  if (typeof onOpenProfile === 'function') onOpenProfile();
+                }}
+                className="block aspect-square h-9 w-9 sm:h-10 sm:w-10 shrink-0 overflow-hidden rounded-full p-0 leading-none focus:outline-none"
+                title="My Profile"
+                ariaLabel="My Profile"
+              >
+                {avatarNode}
+              </TouchFeedbackButton>
             </span>
             <span
-              className={`absolute -bottom-3 text-[8.5px] xs:text-[9px] font-bold text-center whitespace-nowrap leading-none select-none tracking-tight max-w-[64px] truncate cursor-pointer ${isPremiumMember ? 'text-sky-700' : 'text-green-700'
-                }`}
+              className="absolute -bottom-3 text-[8.5px] xs:text-[9px] font-bold text-center whitespace-nowrap leading-none select-none tracking-tight max-w-[64px] truncate cursor-pointer text-green-700"
               title={`Community Position: ${displayCommunityPosition}`}
               aria-label={`Community Position: ${displayCommunityPosition}`}
               data-testid="header-community-position"
@@ -425,16 +406,6 @@ const Header = ({
           </div>
         </div>
       </div>
-
-      {activePage === 'home' && showExpiryWarning ? (
-        <PremiumExpiryBanner
-          daysLeft={premiumDaysLeft}
-          expiresAtDisplay={premiumExpiresAtDisplay}
-          userId={premiumUserId}
-          onPremiumCheck={refreshPremium}
-          allowedPages={allowedPages}
-        />
-      ) : null}
 
       {/* ── Row 2: App top navigation bar — always 6 tabs, always uniform ── */}
       <nav aria-label="App navigation" className="border-t border-green-100 bg-white safe-left safe-right">

@@ -17,7 +17,6 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'event-check-in',
   'paid-features',
   'map-business',
-  'go-premium',
 ]);
 
 /**
@@ -48,7 +47,6 @@ const CUSTOMER_DEFAULT = Object.freeze({
   'event-check-in': false,
   'paid-features': true,
   'map-business': true,
-  'go-premium': false,
 });
 
 /** Sponsor keeps every existing page. Check-in stays off until an admin turns it on. */
