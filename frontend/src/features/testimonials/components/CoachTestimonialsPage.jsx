@@ -2191,7 +2191,7 @@ function MemberCard({
                     onClick={() => { void submitCollageMetaForm(); }}
                     className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold"
                   >
-                    Save
+                    Submit
                   </button>
                 </div>
               </div>
