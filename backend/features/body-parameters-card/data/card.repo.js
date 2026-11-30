@@ -97,23 +97,23 @@ export async function insertCard(payload) {
     token: randomUUID(),
   });
   const row = {
-    created_by:    payload.createdBy,
-    user_id:       payload.userId ?? null,
+    created_by: payload.createdBy,
+    user_id: payload.userId ?? null,
     public_share_token: share.publicShareToken,
     share_expires_at: share.shareExpiresAt,
-    name:          payload.name,
-    age:           payload.age ,
-    gender:        payload.gender ,
-    height_cm:     payload.heightCm ,
-    weight_kg:     payload.weightKg ,
-    bmi:           payload.bmi ,
-    fat_percent:   payload.fatPercent ,
-    bmr:           payload.bmr ,
-    body_age:      payload.bodyAge ,
-    visceral_fat:  payload.visceralFat ,
-    chest_cm:      payload.chestCm ,
-    waist_cm:      payload.waistCm ,
-    hip_cm:        payload.hipCm ,
+    name: payload.name,
+    age: payload.age,
+    gender: payload.gender,
+    height_cm: payload.heightCm,
+    weight_kg: payload.weightKg,
+    bmi: payload.bmi,
+    fat_percent: payload.fatPercent,
+    bmr: payload.bmr,
+    body_age: payload.bodyAge,
+    visceral_fat: payload.visceralFat,
+    chest_cm: payload.chestCm,
+    waist_cm: payload.waistCm,
+    hip_cm: payload.hipCm,
     location_name: locationName,
     appointment_date: asDbDate(payload.appointmentDate),
 
@@ -637,7 +637,7 @@ export async function createTeamMemberFromPhone({
         previousCoachId: existingMember.CoachId,
       });
     }
-    
+
     if (Object.keys(updatePatch).length > 0) {
       try {
         await mysql().team_table.update({
@@ -651,7 +651,7 @@ export async function createTeamMemberFromPhone({
         });
       }
     }
-    
+
     logger.info('[body-params-card] phone exists in team_table, updated and reusing', {
       userId: existingUserId, updated: Object.keys(updatePatch).length > 0
     });
@@ -678,26 +678,22 @@ export async function createTeamMemberFromPhone({
     ...(memberFields.Bmr != null ? { Bmr: memberFields.Bmr } : {}),
   };
 
-  const created = await mysql().$transaction(async (tx) => {
-    const max = await tx.team_table.aggregate({ _max: { UserId: true } });
-    const UserId = Number(max._max.UserId || 0) + 1;
-    const row = await tx.team_table.create({
-      data: { ...insertPayload, UserId },
-      select: { UserId: true },
-    });
-    // Keep team_userid_counter in sync so new signups never hit duplicate UserId collisions
-    await tx.$executeRawUnsafe(
-      'UPDATE `team_userid_counter` SET `next_val` = ? WHERE `id` = 1 AND `next_val` <= ?',
-      UserId + 1,
-      UserId,
-    );
-    return row;
-  });
+  const { data: created, error: insertError } = await getMysqlClient()
+      .from('team_table')
+      .insert(insertPayload)
+      .select('UserId')
+      .single();
+    if (insertError) {
+      throw Object.assign(
+        new Error(insertError.message || 'Failed to create team_table member'),
+        insertError,
+      );
+}
 
-  await enforceBpcLeadNoCoachUntilOnboarding(created.UserId);
+await enforceBpcLeadNoCoachUntilOnboarding(created.UserId);
 
-  logger.info('[body-params-card] created new team_table member', { userId: created.UserId });
-  return { userId: created.UserId, isNew: true };
+logger.info('[body-params-card] created new team_table member', { userId: created.UserId });
+return { userId: created.UserId, isNew: true };
 }
 
 /** @deprecated Use createTeamMemberFromPhone */
@@ -732,13 +728,13 @@ export async function ensureCardLinkedToUser(card, linkPayload = {}) {
   if (!phoneNumber || !card?.id) return null;
 
   const { userId } = await createTeamMemberFromPhone({
-    name:          linkPayload.name ?? card.name,
+    name: linkPayload.name ?? card.name,
     phoneNumber,
-    counsellorId:  linkPayload.counsellorId ?? card.created_by ?? null,
-    heightCm:      linkPayload.heightCm ?? card.height_cm,
-    bmr:           linkPayload.bmr ?? card.bmr,
-    weightKg:      linkPayload.weightKg ?? card.weight_kg,
-    fatPercent:    linkPayload.fatPercent ?? card.fat_percent,
+    counsellorId: linkPayload.counsellorId ?? card.created_by ?? null,
+    heightCm: linkPayload.heightCm ?? card.height_cm,
+    bmr: linkPayload.bmr ?? card.bmr,
+    weightKg: linkPayload.weightKg ?? card.weight_kg,
+    fatPercent: linkPayload.fatPercent ?? card.fat_percent,
   });
   await linkCardToUser(card.id, userId);
   logger.info('[body-params-card] linked card to team member', { cardId: card.id, userId });
@@ -889,21 +885,21 @@ export async function searchTeamPhonesByPrefix({ prefix, coachId }) {
     if (!phone || seen.has(phone)) continue;
     seen.add(phone);
     results.push({
-      userId:      row.UserId,
-      userName:    row.UserName || '',
+      userId: row.UserId,
+      userName: row.UserName || '',
       phoneNumber: phone,
-      heightCm:    row.Height ?? null,
-      bmr:         row.Bmr    ?? null,
-      gender:      row.Gender ?? null,
-      age:         num(row.Age),
+      heightCm: row.Height ?? null,
+      bmr: row.Bmr ?? null,
+      gender: row.Gender ?? null,
+      age: num(row.Age),
       visceralFat: num(row.VisceralFat),
-      bodyAge:     num(row.BodyAge),
-      chestCm:     num(row.ChestCm),
-      waistCm:     num(row.WaistCm),
-      hipCm:       num(row.HipCm),
-      weightKg:    null,
-      fatPercent:  null,
-      bmi:         null,
+      bodyAge: num(row.BodyAge),
+      chestCm: num(row.ChestCm),
+      waistCm: num(row.WaistCm),
+      hipCm: num(row.HipCm),
+      weightKg: null,
+      fatPercent: null,
+      bmi: null,
     });
   }
 
@@ -1079,14 +1075,14 @@ export async function findPreviousCardByUserId(userId, excludeCardId) {
   if (!row) return null;
 
   return {
-    id:           row.id,
-    weightKg:     row.weight_kg     ?? null,
-    bmi:          row.bmi           ?? null,
-    fatPercent:   row.fat_percent   ?? null,
-    bodyAge:      row.body_age      ?? null,
-    chestCm:      row.chest_cm      ?? null,
-    waistCm:      row.waist_cm      ?? null,
-    hipCm:        row.hip_cm        ?? null,
+    id: row.id,
+    weightKg: row.weight_kg ?? null,
+    bmi: row.bmi ?? null,
+    fatPercent: row.fat_percent ?? null,
+    bodyAge: row.body_age ?? null,
+    chestCm: row.chest_cm ?? null,
+    waistCm: row.waist_cm ?? null,
+    hipCm: row.hip_cm ?? null,
     recordedDate: row.recorded_date ?? null,
   };
 }
