@@ -130,12 +130,6 @@ export default function CommunityPositionField({
     && draft !== heldCode
     && !pendingForDraft,
   );
-  const options = [...positions];
-  [confirmedCode, pending?.positionCode, draft, 'GUEST'].forEach((code) => {
-    if (code && !options.some((row) => row.code === code)) {
-      options.push({ code, label: code === 'GUEST' ? 'Guest' : code, featureKey: 'guest', usageNote: '' });
-    }
-  });
 
   const sendRequest = async (code, { force = false } = {}) => {
     if (!otpEnabled) {
