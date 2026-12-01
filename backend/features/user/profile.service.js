@@ -662,9 +662,18 @@ export async function updateProfile(input) {
     } catch {
       leadSeat = null;
     }
+    // Prefer the Community ID being saved in this same request (coach-approved
+    // first fill / change). Old ID first blocked co-applying position + new ID.
+    const communityIdForPosition = (
+      appliedCommunityId !== undefined
+      && appliedCommunityId != null
+      && String(appliedCommunityId).trim() !== ''
+    )
+      ? appliedCommunityId
+      : user.CommunityId;
     const hasVerifiedCommunityId = hasVerifiedCommunityIdValue({
       teamSeat: leadSeat?.seat,
-      communityId: user.CommunityId || appliedCommunityId,
+      communityId: communityIdForPosition,
       teamId: teamCodeFields?.TeamId,
     });
     const positionCheck = validateCommunityPositionChange({

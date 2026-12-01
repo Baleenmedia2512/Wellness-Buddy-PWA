@@ -87,8 +87,10 @@ import { HEIGHT_CHANGE_OTP_FLAG, isHeightLocked, validateHeightCm } from '../dom
 import {
   classifyProfileGatedChanges,
   extractGatedFromPayload,
+  flattenPendingProfilePatch,
   gatedSnapshotFromProfile,
   labelsForChangedKeys,
+  stripGatedChangesFromInput,
   usesFirstFillProfileOtp,
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
@@ -605,10 +607,10 @@ const UserProfilePage = ({
         if (classified.needsOtp) {
           // Hold gated first fills (3.5.9+) and later changes for one coach OTP;
           // save non-gated (and free first fills on 3.5.8) immediately.
-          const immediatePayload = { ...payload };
-          for (const key of classified.changedKeys) {
-            delete immediatePayload[key];
-          }
+          const immediatePayload = stripGatedChangesFromInput(
+            { ...payload },
+            classified.changedKeys,
+          );
           const data = await saveProfile(immediatePayload);
           const otpRes = await requestProfileChangeOtp({
             userId: user?.id || undefined,
@@ -692,9 +694,10 @@ const UserProfilePage = ({
         });
         if (cancelled || !result?.data) return;
         const existing = gatedSnapshotFromProfile(result.data);
+        const incoming = flattenPendingProfilePatch(pending);
         const stillPending = classifyProfileGatedChanges({
           existing,
-          incoming: pending,
+          incoming,
           requireOtpForFirstFill: firstFillNeedsOtp,
         });
         if (stillPending.needsOtp) return;
@@ -703,7 +706,7 @@ const UserProfilePage = ({
         setProfileChangeOtpMeta(null);
         setProfileChangeOtpError('');
         setSuccessMessage('Coach approved. Your profile updates are saved.');
-        await loadProfile({ cacheBust: true });
+        await loadProfile({ cacheBust: true, preserveDraft: false });
       } catch {
         // Keep waiting — coach may not have approved yet / network blip.
       }

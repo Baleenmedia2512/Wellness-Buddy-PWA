@@ -539,14 +539,65 @@ export function createApprovalService({
 
     const workflow = await loadWorkflow(request.approvalType);
     const workflowLabel = workflow?.label || request.approvalType;
+    // Only retry apply for workflows that may leave domain work unfinished
+    // after the claim (profile / height / community gates). Leave tests expect
+    // a single onApprove execution for other types.
+    const retryApplyTypes = new Set([
+      'profile_change',
+      'height_change',
+      'community_id',
+      'community_position',
+    ]);
 
-    // Duplicate-action prevention & terminal state handling
+    // Duplicate-action prevention & terminal state handling.
+    // If Approve already claimed the workflow row but applying the profile
+    // patch failed, retry onApprove so a second email click can finish saving.
     if (request.status === APPROVAL_STATUSES.APPROVED) {
+      let recoveryDetail = '';
+      let recoveryName = request.requesterName || '';
+      const retryApprove = payload.action === APPROVAL_ACTIONS.APPROVE
+        && workflow?.onApprove
+        && retryApplyTypes.has(String(request.approvalType || ''));
+      if (retryApprove) {
+        try {
+          const recovered = (await workflow.onApprove({
+            request,
+            actor: {
+              userId: request.approverUserId ?? payload.approverUserId ?? null,
+              email: request.approverEmail ?? payload.approverEmail ?? null,
+              name: request.approverName ?? null,
+            },
+            metadata: request.metadata || {},
+            requestDetails: request.requestDetails || {},
+            decisionReason: null,
+          })) || {};
+          recoveryDetail = recovered.detail || '';
+          recoveryName = recovered.memberName || recoveryName;
+        } catch (err) {
+          logger.warn('[approvals] already_approved recovery apply failed', {
+            approvalType: request.approvalType,
+            entityId: request.entityId,
+            message: err?.message || String(err),
+          });
+          recoveryDetail = err?.message || 'Approval was recorded earlier, but the profile update could not be completed.';
+          return {
+            httpStatus: 500,
+            resultStatus: 'error',
+            workflowLabel,
+            memberName: recoveryName,
+            detail: recoveryDetail,
+            approvalType: request.approvalType,
+            entityId: request.entityId,
+            decidedAt: request.decidedAt,
+          };
+        }
+      }
       return {
         httpStatus: 200,
         resultStatus: 'already_approved',
         workflowLabel,
-        memberName: request.requesterName || '',
+        memberName: recoveryName,
+        detail: recoveryDetail,
         approvalType: request.approvalType,
         entityId: request.entityId,
         decidedAt: request.decidedAt,
@@ -719,11 +770,54 @@ export function createApprovalService({
             : current?.status === APPROVAL_STATUSES.EXPIRED
               ? 'expired'
               : 'invalid';
+      // Losing the race after another Approve claim: still try onApprove so a
+      // failed first apply (claim succeeded, handler threw) can finish saving.
+      let raceDetail = '';
+      let raceName = current?.requesterName || request.requesterName || '';
+      if (
+        fallbackStatus === 'already_approved'
+        && payload.action === APPROVAL_ACTIONS.APPROVE
+        && workflow?.onApprove
+        && retryApplyTypes.has(String(request.approvalType || ''))
+      ) {
+        try {
+          const recovered = (await workflow.onApprove({
+            request: current || request,
+            actor: {
+              userId: current?.approverUserId ?? request.approverUserId ?? payload.approverUserId ?? null,
+              email: current?.approverEmail ?? request.approverEmail ?? payload.approverEmail ?? null,
+              name: current?.approverName ?? request.approverName ?? null,
+            },
+            metadata: (current || request).metadata || request.metadata || {},
+            requestDetails: (current || request).requestDetails || request.requestDetails || {},
+            decisionReason: null,
+          })) || {};
+          raceDetail = recovered.detail || '';
+          raceName = recovered.memberName || raceName;
+        } catch (err) {
+          logger.warn('[approvals] claim-race recovery apply failed', {
+            approvalType: request.approvalType,
+            entityId: request.entityId,
+            message: err?.message || String(err),
+          });
+          return {
+            httpStatus: 500,
+            resultStatus: 'error',
+            workflowLabel,
+            memberName: raceName,
+            detail: err?.message || 'Approval was recorded, but the profile update could not be completed.',
+            approvalType: request.approvalType,
+            entityId: request.entityId,
+            decidedAt: current?.decidedAt || null,
+          };
+        }
+      }
       return {
         httpStatus: fallbackStatus === 'cancelled' ? 409 : fallbackStatus === 'expired' ? 410 : 200,
         resultStatus: fallbackStatus,
         workflowLabel,
-        memberName: current?.requesterName || request.requesterName || '',
+        memberName: raceName,
+        detail: raceDetail,
         approvalType: request.approvalType,
         entityId: request.entityId,
         decidedAt: current?.decidedAt || null,
@@ -732,22 +826,40 @@ export function createApprovalService({
 
     const decidedRequest = claim.request || { ...request, status: nextStatus, decidedAt: decidedAt.toISOString() };
     let handlerResult = {};
-    if (isApprove && workflow?.onApprove) {
-      handlerResult = (await workflow.onApprove({
-        request: decidedRequest,
-        actor,
-        metadata: request.metadata || {},
-        requestDetails: request.requestDetails || {},
-        decisionReason,
-      })) || {};
-    } else if (!isApprove && workflow?.onReject) {
-      handlerResult = (await workflow.onReject({
-        request: decidedRequest,
-        actor,
-        metadata: request.metadata || {},
-        requestDetails: request.requestDetails || {},
-        decisionReason,
-      })) || {};
+    try {
+      if (isApprove && workflow?.onApprove) {
+        handlerResult = (await workflow.onApprove({
+          request: decidedRequest,
+          actor,
+          metadata: request.metadata || {},
+          requestDetails: request.requestDetails || {},
+          decisionReason,
+        })) || {};
+      } else if (!isApprove && workflow?.onReject) {
+        handlerResult = (await workflow.onReject({
+          request: decidedRequest,
+          actor,
+          metadata: request.metadata || {},
+          requestDetails: request.requestDetails || {},
+          decisionReason,
+        })) || {};
+      }
+    } catch (err) {
+      logger.error('[approvals] onApprove/onReject failed after claim', {
+        approvalType: request.approvalType,
+        entityId: request.entityId,
+        message: err?.message || String(err),
+      });
+      return {
+        httpStatus: Number(err?.status) || 500,
+        resultStatus: 'error',
+        workflowLabel,
+        memberName: request.requesterName || '',
+        detail: err?.message || 'Could not apply the approved changes.',
+        approvalType: request.approvalType,
+        entityId: request.entityId,
+        decidedAt: decidedAt.toISOString(),
+      };
     }
 
     await safeAppendHistory({
@@ -894,11 +1006,20 @@ export function createApprovalService({
       logger.error('[approvals] action processing error', {
         message: err?.message || String(err),
       });
+      const detail = String(err?.message || '').trim();
+      const statusCode = Number(err?.status) || 500;
       return {
-        httpStatus: 500,
+        httpStatus: statusCode >= 400 && statusCode < 600 ? statusCode : 500,
         wantsJson,
-        body: { success: false, status: 'error', message: 'Could not process approval decision' },
-        html: renderApprovalResultHtml({ resultStatus: 'error' }),
+        body: {
+          success: false,
+          status: 'error',
+          message: detail || 'Could not process approval decision',
+        },
+        html: renderApprovalResultHtml({
+          resultStatus: 'error',
+          detail: detail || undefined,
+        }),
       };
     }
 

@@ -18,6 +18,9 @@ import {
   PROFILE_CHANGE_OTP_FLAG,
   PROFILE_CHANGE_OTP_HOURS,
   PROFILE_CHANGE_OTP_MAX_ATTEMPTS,
+  PROFILE_CHANGE_STATUS_APPROVED,
+  PROFILE_CHANGE_STATUS_CANCELLED,
+  PROFILE_CHANGE_STATUS_EXPIRED,
   PROFILE_CHANGE_STATUS_PENDING,
   buildProfileChangeEmailDetailRows,
   classifyProfileGatedChanges,
@@ -189,9 +192,12 @@ export async function requestProfileChangeOtp(input = {}) {
       user.UserId,
       user.CommunityId || user.TeamId || null,
     );
+    const incomingCommunityId = incoming.communityId != null && String(incoming.communityId).trim() !== ''
+      ? incoming.communityId
+      : null;
     const hasVerifiedCommunityId = hasVerifiedCommunityIdValue({
       teamSeat: leadSeat?.seat,
-      communityId: user.CommunityId || incoming.communityId,
+      communityId: incomingCommunityId || user.CommunityId,
       teamId: user.TeamId,
     });
     const positionCheck = validateCommunityPositionChange({
@@ -258,6 +264,9 @@ export async function requestProfileChangeOtp(input = {}) {
       metadata: {
         legacyRequestId: inserted?.Id ?? null,
         appVersion,
+        // Backup if the legacy row is later hard to resolve; keep JSON-serializable.
+        pendingPayload: pendingPatch,
+        changedKeys: classified.changedKeys,
       },
       emailContent: {
         subject: `${memberName} - profile change approval`,
@@ -321,24 +330,91 @@ export async function requestProfileChangeOtp(input = {}) {
 /**
  * Shared application logic executed when coach clicks Approve in email
  * (or legacy OTP verification succeeds). Zero duplication.
+ *
+ * Loads the specific profile_change row by id when possible so a superseded
+ * email (cancelled) fails clearly, and a retry after a partial failure can
+ * still apply a row that remained `pending` while the approval was marked done.
  */
 export async function applyApprovedProfileChange({
   requesterId,
   requestRowId = null,
   email = null,
   appVersion = null,
+  pendingPayloadFallback = null,
 } = {}) {
   const user = await loadUser({ email, userId: requesterId });
   if (!user) throw new ValidationError(404, 'User not found');
 
-  const pending = await profileChangeRepo.findPendingByRequesterId(user.UserId);
-  if (!pending || (requestRowId != null && Number(pending.Id) !== Number(requestRowId))) {
+  let pending = null;
+  if (requestRowId != null && String(requestRowId).trim() !== '') {
+    pending = await profileChangeRepo.findById(requestRowId);
+  }
+  if (!pending) {
+    pending = await profileChangeRepo.findPendingByRequesterId(user.UserId);
+  }
+  if (!pending) {
     throw new ValidationError(404, 'No active profile change request found');
   }
+  if (Number(pending.RequesterId) !== Number(user.UserId)) {
+    throw new ValidationError(403, 'Profile change request does not belong to this member.');
+  }
 
-  const patch = pending.PendingPayload && typeof pending.PendingPayload === 'object'
+  const status = String(pending.Status || '').toLowerCase();
+  if (status === PROFILE_CHANGE_STATUS_CANCELLED || status === PROFILE_CHANGE_STATUS_EXPIRED) {
+    throw new ValidationError(
+      409,
+      'This approval email is outdated. Ask the member to Save again so a new approval email is sent.',
+    );
+  }
+  if (status !== PROFILE_CHANGE_STATUS_PENDING && status !== PROFILE_CHANGE_STATUS_APPROVED) {
+    throw new ValidationError(409, `Profile change request is ${status || 'unavailable'}.`);
+  }
+
+  const patchFromRow = pending.PendingPayload && typeof pending.PendingPayload === 'object'
     ? pending.PendingPayload
     : {};
+  const patchFallback = pendingPayloadFallback && typeof pendingPayloadFallback === 'object'
+    ? pendingPayloadFallback
+    : {};
+  const patch = Object.keys(patchFromRow).length > 0 ? patchFromRow : patchFallback;
+  if (!patch || Object.keys(patch).length === 0) {
+    throw new ValidationError(400, 'Approval payload was empty. Ask the member to Save again.');
+  }
+
+  // Already marked approved: only skip work when the payload is already on the profile.
+  // If claim-then-apply left the row approved but fields missing, re-apply.
+  if (status === PROFILE_CHANGE_STATUS_APPROVED) {
+    const freshUser = await loadUser({ email: email || user.Email, userId: user.UserId }) || user;
+    let existingIntro = {};
+    try {
+      existingIntro = await userRepo.getProfileIntro(freshUser.UserId);
+    } catch {
+      existingIntro = {};
+    }
+    const existing = existingSnapshotFromUser(freshUser, {
+      profileIntro: existingIntro,
+      hasProfileImage: Boolean(freshUser.ProfileImage),
+    });
+    const incoming = extractGatedIncoming(patch);
+    const stillMissing = classifyProfileGatedChanges({
+      existing,
+      incoming,
+      requireOtpForFirstFill: true,
+    });
+    if (!stillMissing.needsOtp) {
+      return {
+        memberName: freshUser.UserName || user.UserName || 'Member',
+        detail: `Already applied: ${labelsForChangedKeys(pending.ChangedKeys || []).join(', ') || 'profile details'}.`,
+        alreadyApplied: true,
+        changedKeys: pending.ChangedKeys || [],
+      };
+    }
+    logger.warn('[profile-change] approved row missing profile fields; re-applying', {
+      userId: freshUser.UserId,
+      requestRowId: pending.Id,
+      missingKeys: stillMissing.changedKeys,
+    });
+  }
 
   const { updateProfile } = await import('./profile.service.js');
   const result = await updateProfile({
@@ -349,19 +425,30 @@ export async function applyApprovedProfileChange({
     skipOtp: true,
   });
 
-  await profileChangeRepo.markApproved(pending.Id);
+  if (!result || Number(result.httpStatus) >= 400 || result.body?.success === false) {
+    throw new ValidationError(
+      result?.httpStatus || 500,
+      result?.body?.message || 'Could not apply approved profile changes.',
+    );
+  }
+
+  if (status === PROFILE_CHANGE_STATUS_PENDING) {
+    await profileChangeRepo.markApproved(pending.Id);
+  }
   clearUserProfileCache({ email: email || user.Email, userId: user.UserId });
 
   logger.info('[profile-change] approved and applied', {
     userId: user.UserId,
     changedKeys: pending.ChangedKeys,
+    requestRowId: pending.Id,
+    reapplied: status === PROFILE_CHANGE_STATUS_APPROVED,
   });
 
   return {
-    result,
-    pending,
     memberName: user.UserName || 'Member',
     detail: `Updated: ${labelsForChangedKeys(pending.ChangedKeys || []).join(', ') || 'profile details'}.`,
+    changedKeys: pending.ChangedKeys || [],
+    reapplied: status === PROFILE_CHANGE_STATUS_APPROVED,
   };
 }
 
@@ -436,10 +523,10 @@ export async function verifyProfileChangeOtp({
   }
 
   return {
-    httpStatus: applied.result?.httpStatus || 200,
+    httpStatus: 200,
     body: {
-      ...(applied.result?.body || { success: true }),
-      message: applied.result?.body?.message || 'Profile changes saved after coach approval.',
+      success: true,
+      message: applied.detail || 'Profile changes saved after coach approval.',
       changedFields: labelsForChangedKeys(pending.ChangedKeys || []),
       changedKeys: pending.ChangedKeys || [],
     },

@@ -87,9 +87,21 @@ function normalizeCommunityId(value) {
   return normalizeText(value).toUpperCase();
 }
 
+function coerceIssuesList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* ignore non-JSON strings */
+    }
+  }
+  return [];
+}
+
 function normalizeIssues(value) {
-  if (!Array.isArray(value)) return [];
-  return value
+  return coerceIssuesList(value)
     .map((item) => normalizeText(item))
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
@@ -102,11 +114,17 @@ function issuesEqual(a, b) {
   return left.every((item, index) => item === right[index]);
 }
 
+/** Canonical YYYY-MM-DD so dd/mm/yyyy and ISO compare equal after approve. */
 function normalizeJoinedOn(value) {
   const raw = normalizeText(value);
   if (!raw) return '';
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
-  return match ? match[1] : raw;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return raw;
 }
 
 export function isProfileFieldLocked(key, existingValue) {
@@ -170,9 +188,7 @@ export function gatedSnapshotFromProfile(profile = {}) {
   return {
     phoneNumber: profile.phoneNumber ?? profile.phone ?? null,
     height: profile.height ?? null,
-    recoveredHealthIssues: Array.isArray(profile.recoveredHealthIssues)
-      ? profile.recoveredHealthIssues
-      : [],
+    recoveredHealthIssues: coerceIssuesList(profile.recoveredHealthIssues),
     email: profile.email ?? null,
     communityId: profile.communityId ?? null,
     eventLevel: profile.eventLevel ?? null,
@@ -188,6 +204,49 @@ export function gatedSnapshotFromProfile(profile = {}) {
       || profile.AvatarKey,
     ),
   };
+}
+
+/**
+ * Flatten a pending patch that may nest intro fields under `profileIntro`
+ * (backend storage shape) into the flat gated snapshot used by classify/poll.
+ */
+export function flattenPendingProfilePatch(pending = {}) {
+  if (!pending || typeof pending !== 'object') return {};
+  const intro = pending.profileIntro && typeof pending.profileIntro === 'object'
+    ? pending.profileIntro
+    : {};
+  const out = { ...pending };
+  delete out.profileIntro;
+  for (const key of ['professionalTitle', 'herbalifeJoinedOn', 'aboutMe', 'qualification']) {
+    if (out[key] === undefined && intro[key] !== undefined) {
+      out[key] = intro[key];
+    }
+  }
+  return out;
+}
+
+/**
+ * Remove gated OTP keys from a Save payload (top-level intro keys + nested profileIntro).
+ */
+export function stripGatedChangesFromInput(input, changeKeys = []) {
+  if (!input || !Array.isArray(changeKeys) || changeKeys.length === 0) return input;
+  const next = { ...input };
+  const intro = next.profileIntro && typeof next.profileIntro === 'object'
+    ? { ...next.profileIntro }
+    : null;
+
+  for (const key of changeKeys) {
+    if (key === 'professionalTitle' || key === 'herbalifeJoinedOn'
+      || key === 'aboutMe' || key === 'qualification') {
+      delete next[key];
+      if (intro) delete intro[key];
+      continue;
+    }
+    delete next[key];
+  }
+
+  if (intro) next.profileIntro = intro;
+  return next;
 }
 
 export function extractGatedFromPayload(payload = {}) {
