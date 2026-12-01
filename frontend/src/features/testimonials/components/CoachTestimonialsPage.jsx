@@ -15,14 +15,13 @@ import { createPortal } from 'react-dom';
 import {
   AlertCircle, ArrowLeft, CheckCircle, CircleDot, Clock, Crop,
   Images, Mail, Pencil, Plus, RefreshCw, Save, Share2, ShieldCheck, Trash2,
-  Upload, Users, Video, X, TrendingDown, TrendingUp,
+  Upload, Users, Video, X,
 } from 'lucide-react';
 import CustomAlertModal from '../../../shared/components/CustomAlertModal';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import ProfilePhotoThumbnail from '../../../shared/components/ProfilePhotoThumbnail.jsx';
 import FullscreenProfilePhotoViewer from '../../../shared/components/FullscreenProfilePhotoViewer.jsx';
 import { TeamMemberProfileModal } from '../../../shared/components/TeamMemberProfileModal';
-import NativeInput from '../../../shared/components/NativeInput.jsx';
 import LoadingSpinner from '../../../shared/components/LoadingSpinner';
 import {
   listForCoach, getMyTestimonial, getMyVideoTestimonial, getTeamTestimonialReport,
@@ -70,8 +69,6 @@ import {
   validateWeightKg,
   validateDurationFields,
   isUsableDurationText,
-  liveWeightDiffKg,
-  isTransformationWeightLoss,
   canShareTransformationPhoto,
 
 
@@ -238,7 +235,7 @@ function VisibleTransformationCard({ testimonial, userName }) {
     };
   }, [isCollageCard, testimonial]);
 
-  const effectiveHeight = isCollageCard ? contentHeight : CARD_H;
+  const effectiveHeight = contentHeight || CARD_H;
 
   return (
     <div
@@ -254,7 +251,7 @@ function VisibleTransformationCard({ testimonial, userName }) {
         ref={innerRef}
         style={{
           width: CARD_W,
-          height: isCollageCard ? 'auto' : CARD_H,
+          height: 'auto',
           transform: scale > 0 ? `scale(${scale})` : undefined,
           transformOrigin: 'top left',
         }}
@@ -671,56 +668,6 @@ function afterWeightDiffers(beforeKg, afterKg) {
   return before !== after;
 }
 
-function DurationEditor({
-  valueText,
-  unit,
-  onValueChange,
-  onUnitChange,
-  onCommit,
-  onCancel,
-}) {
-  return (
-    <div className="flex items-center gap-1.5 flex-wrap">
-      <NativeInput
-        inputMode="numeric"
-        pattern="[0-9]*"
-        autoComplete="off"
-        autoFocus
-        placeholder="e.g. 3"
-        value={valueText ?? ''}
-        onChange={(e) => onValueChange(sanitizeDurationDigits(e.target.value))}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            onCommit();
-          }
-          if (e.key === 'Escape') onCancel();
-        }}
-        className="w-16 border border-gray-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-green-400"
-      />
-      <select
-        value={unit}
-        onChange={(e) => onUnitChange(e.target.value)}
-        className="border border-gray-300 rounded-lg px-1.5 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-green-400"
-      >
-        <option value="days">days</option>
-        <option value="months">months</option>
-      </select>
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={onCommit}
-        className="text-green-600 hover:text-green-800 text-[11px] font-bold"
-      >
-        Save
-      </button>
-      <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-600">
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  );
-}
-
 function MemberCard({
   row,
   teamStats,
@@ -955,9 +902,6 @@ function MemberCard({
   }, [editable, freshCurrentWeightKg, user?.latestWeightKg]);
   const displayDuration = draftBefore?.durationText ?? testimonial?.durationText;
   const usableDuration = isUsableDurationText(displayDuration);
-  const liveDiff = liveWeightDiffKg(displayBeforeKg, displayAfterKg);
-  const diff = liveDiff;
-  const weightIsLoss = isTransformationWeightLoss(displayBeforeKg, displayAfterKg);
   const collageClearedLocally = draftBefore?.cleared === true || draftAfter?.cleared === true;
   const hasAfterWeightKg = Number(draftAfter?.weightKg ?? testimonial?.afterWeightKg) > 0;
   const hasCollageMeta = !collageClearedLocally
@@ -1064,44 +1008,6 @@ function MemberCard({
       return next;
     });
   }, []);
-
-  const openDurationEdit = useCallback(() => {
-    const parsed = parseDurationText(draftBefore?.durationText ?? testimonial?.durationText);
-    setDurationValueText(parsed.durationValue);
-    setDurationUnitDraft(parsed.durationUnit);
-    setExpandedSlots((prev) => {
-      const next = new Set(prev);
-      next.add('duration');
-      return next;
-    });
-  }, [draftBefore?.durationText, testimonial?.durationText]);
-
-  const closeDurationEdit = useCallback(() => {
-    setDurationValueText(null);
-    setExpandedSlots((prev) => {
-      const next = new Set(prev);
-      next.delete('duration');
-      return next;
-    });
-  }, []);
-
-  const commitDurationEdit = useCallback(() => {
-    const err = validateDurationFields(durationUnitDraft, durationValueText);
-    if (err) {
-      setSubmitError(err);
-      return;
-    }
-    const text = formatDurationText(durationUnitDraft, durationValueText);
-    setDraftBefore((prev) => ({
-      ...(prev || {
-        weightKg: testimonial?.beforeWeightKg,
-        goalType: testimonial?.goalType || 'loss',
-      }),
-      durationText: text,
-    }));
-    setSubmitError(null);
-    closeDurationEdit();
-  }, [closeDurationEdit, durationUnitDraft, durationValueText, testimonial?.beforeWeightKg, testimonial?.goalType]);
 
   const refreshCurrentWeight = useCallback(async () => {
     if (!editable || !userId) return shownNowKg;
@@ -2126,44 +2032,6 @@ function MemberCard({
               </div>
             )}
 
-            {hasCollageMeta && (
-              <div className="px-3 pb-3 flex items-center justify-center gap-3 flex-wrap text-center">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Before</p>
-                  <p className="text-base font-bold text-gray-900">
-                    {Number(draftBefore?.weightKg ?? testimonial?.beforeWeightKg).toFixed(1)}
-                    <span className="text-xs font-normal text-gray-400"> kg</span>
-                  </p>
-                </div>
-                <div className="text-gray-300 text-lg font-light" aria-hidden="true">→</div>
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">After</p>
-                  <p className="text-base font-bold text-gray-900">
-                    {Number(draftAfter?.weightKg ?? testimonial?.afterWeightKg).toFixed(1)}
-                    <span className="text-xs font-normal text-gray-400"> kg</span>
-                  </p>
-                </div>
-                {shownNowKg > 0 && (
-                  <>
-                    <div className="text-gray-300 text-lg font-light" aria-hidden="true">→</div>
-                    <div>
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Now</p>
-                      <p className="text-base font-bold text-gray-900">
-                        {Number(shownNowKg).toFixed(1)}
-                        <span className="text-xs font-normal text-gray-400"> kg</span>
-                      </p>
-                    </div>
-                  </>
-                )}
-                {usableDuration && (
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">In</p>
-                    <p className="text-sm font-bold text-gray-700">{displayDuration}</p>
-                  </div>
-                )}
-              </div>
-            )}
-
             {editable && collageMetaOpen && (
               <div className="mx-3 mb-3 rounded-2xl border border-green-200 bg-green-50/70 p-3 space-y-2.5 text-left">
                 <p className="text-xs font-bold text-green-900">Transformation details</p>
@@ -2332,76 +2200,6 @@ function MemberCard({
             <p className="text-xs text-red-700 leading-relaxed">
               Your sponsor did not accept this transformation update. Please update your photo or details and submit again for approval.
             </p>
-          </div>
-        )}
-
-        {/* Stats — Mine always; team only when branded card is not shown (redundant with card) */}
-        {testimonial && (editable || !showBrandedCard) && (
-          <div className="space-y-1.5">
-            {/* "Lost X kgs in Y duration" — uses live draft weights, not persisted hasAfter */}
-            {diff && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border ${weightIsLoss ? 'bg-green-50 text-green-700 border-green-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                  {weightIsLoss
-                    ? <TrendingDown className="h-3 w-3 shrink-0" />
-                    : <TrendingUp className="h-3 w-3 shrink-0" />
-                  }
-                  {weightIsLoss ? 'Lost' : 'Gained'} {diff} kgs
-                  {usableDuration ? ` in ${displayDuration}` : ''}
-                </span>
-                {editable && (
-                  expandedSlots.has('duration') ? (
-                    <DurationEditor
-                      valueText={durationValueText}
-                      unit={durationUnitDraft}
-                      onValueChange={setDurationValueText}
-                      onUnitChange={setDurationUnitDraft}
-                      onCommit={commitDurationEdit}
-                      onCancel={closeDurationEdit}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={openDurationEdit}
-                      className="p-1 rounded-full border border-gray-200 text-gray-400 hover:text-green-700 hover:border-green-300 transition-colors"
-                      aria-label="Edit duration"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                  )
-                )}
-              </div>
-            )}
-            {/* No diff yet — show before weight or add prompt + duration */}
-            {!diff && displayBeforeKg > 0 && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-full px-3 py-1 text-[11px] text-gray-600 font-medium">
-                  {displayBeforeKg} kg → ?
-                  {usableDuration ? ` · ${displayDuration}` : ''}
-                </span>
-                {editable && (
-                  expandedSlots.has('duration') ? (
-                    <DurationEditor
-                      valueText={durationValueText}
-                      unit={durationUnitDraft}
-                      onValueChange={setDurationValueText}
-                      onUnitChange={setDurationUnitDraft}
-                      onCommit={commitDurationEdit}
-                      onCancel={closeDurationEdit}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={openDurationEdit}
-                      className="p-1 rounded-full border border-gray-200 text-gray-400 hover:text-green-700 hover:border-green-300 transition-colors"
-                      aria-label={usableDuration ? 'Edit duration' : 'Add duration'}
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                  )
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -2743,7 +2541,7 @@ function MemberCard({
               left: -10000,
               top: 0,
               width: CARD_W,
-              height: shareCardTestimonial?.shareAsCollage ? 'auto' : CARD_H,
+              height: 'auto',
               opacity: 0,
               pointerEvents: 'none',
               zIndex: -1,

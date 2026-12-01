@@ -9,10 +9,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import opentype from 'opentype.js';
 import sharp from 'sharp';
-import { shareCardResultPillLabel } from './transformationWeightDirection.js';
 
 const CARD_W = 540;
-const CARD_H = 960;
 const HEADER_H = 62;
 const NAME_H = 52;
 const PHOTO_TOP = HEADER_H + NAME_H;
@@ -21,8 +19,6 @@ const PHOTO_SIDE_PAD = 12;
 const PHOTO_W = Math.floor((CARD_W - PHOTO_SIDE_PAD * 2 - PHOTO_GAP) / 2);
 /** Standard portrait photo height (keeps photos in proportion without elongation). */
 const PHOTO_H = 460;
-const META_H = 52;
-const DISCLAIMER_H = 110;
 const MAX_VISIBLE_ISSUES = 10;
 /** Match frontend share card — 14px issue chip labels. */
 const ISSUE_CHIP_FONT = 14;
@@ -507,18 +503,6 @@ export async function composeTransformationShareCardJpeg(opts) {
 
   loadCardFonts();
   const name = String(opts.memberName || 'Customer').trim() || 'Customer';
-  const beforeKg = formatKg(opts.beforeWeightKg);
-  const afterKg = formatKg(opts.afterWeightKg);
-  const pillLabel = shareCardResultPillLabel(
-    opts.beforeWeightKg,
-    opts.afterWeightKg,
-    opts.durationText,
-  );
-  const pillPadX = 18;
-  const pillW = pillLabel
-    ? Math.min(CARD_W - 48, Math.max(140, Math.ceil(measureTextWidth(pillLabel, 15, true)) + pillPadX * 2))
-    : 0;
-  const pillH = 30;
   const issues = normalizeIssueList(opts.recoveredHealthIssues);
   const collagePhotoW = CARD_W;
   const manualPhotoW = CARD_W - PHOTO_SIDE_PAD * 2;
@@ -553,7 +537,6 @@ export async function composeTransformationShareCardJpeg(opts) {
     ? null
     : await coverTopJpeg(afterBuffer, PHOTO_W, photoH);
 
-  const pillX = pillW ? Math.round((CARD_W - pillW) / 2) : 0;
   const version = String(opts.appVersionLabel || defaultAppVersionLabel() || '').trim();
   const headerTitle = version ? `Wellness Valley (${version})` : 'Wellness Valley';
   const logoUri = cardLogoDataUri();
@@ -562,40 +545,25 @@ export async function composeTransformationShareCardJpeg(opts) {
   const beforeX = PHOTO_SIDE_PAD;
   const afterX = PHOTO_SIDE_PAD + PHOTO_W + PHOTO_GAP;
   const metaY = photoTop + photoH + 8;
-  const metaBlockH = shareAsCollage ? 0 : META_H;
-  const pillY = metaY + metaBlockH + 8;
   const footerTop = photoTop + photoH;
-  const showResultPill = !shareAsCollage && Boolean(pillLabel);
+  const hasTwoPhotoLabels = !shareAsCollage && !singleManualPhoto;
+  const metaBottom = hasTwoPhotoLabels ? metaY + 24 : footerTop + 12;
   const issuesTop = shareAsCollage
-      ? photoTop + photoH + 12
-      : (showResultPill ? pillY + pillH + 12 : metaY + metaBlockH + 10);
+    ? footerTop + 12
+    : metaBottom;
   const { markup: issuesMarkup, height: issuesHeight } = buildHealthIssuesSvg(issues, issuesTop);
 
-  // Disclaimer sits on the bottom edge for non-ChatGPT cards; ChatGPT posters include their own.
-  const discY = issuesMarkup
+  const cardH = issuesMarkup
     ? issuesTop + issuesHeight + 12
-    : (showResultPill ? pillY + pillH + 14 : metaY + metaBlockH + 14);
-  const discH = DISCLAIMER_H - 14;
-  const discTextX = 16;
-  const cardH = shareAsCollage
-      ? (issuesMarkup ? issuesTop + issuesHeight + 12 : photoTop + photoH)
-      : discY + discH;
+    : (shareAsCollage ? footerTop : metaBottom);
 
-  const burstY = pillY + 3;
-  const burstLeftX = Math.max(8, pillX - 40);
-  const burstRightX = Math.min(CARD_W - 40, pillX + pillW + 8);
-
-  const photoMetaMarkup = shareAsCollage
+  const photoMetaMarkup = !hasTwoPhotoLabels
     ? ''
     : `
-      ${singleManualPhoto ? '' : `
       ${buildBrushBadgeSvg({ label: 'Before', containerX: beforeX + 18, containerY: photoTop + photoH - 16 - 92, side: 'left' })}
       ${buildBrushBadgeSvg({ label: 'After', containerX: afterX + 18, containerY: photoTop + photoH - 16 - 92, side: 'right' })}
-      `}
       ${svgTextPath({ text: 'BEFORE', x: beforeX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
-      ${svgTextPath({ text: `${beforeKg} kg`, x: beforeX + PHOTO_W / 2, y: metaY + 36, size: 17, fill: '#111827', bold: true, anchor: 'middle' })}
       ${svgTextPath({ text: 'AFTER', x: afterX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
-      ${svgTextPath({ text: `${afterKg} kg`, x: afterX + PHOTO_W / 2, y: metaY + 36, size: 17, fill: '#111827', bold: true, anchor: 'middle' })}
       `;
 
   // Overlay uses glyph paths only — no <text> (avoids tofu on serverless).
@@ -614,20 +582,7 @@ export async function composeTransformationShareCardJpeg(opts) {
       `}
       ${cardH > footerTop ? `<rect x="0" y="${footerTop}" width="${CARD_W}" height="${cardH - footerTop}" fill="#ffffff"/>` : ''}
       ${photoMetaMarkup}
-      ${showResultPill ? `
-      <path d="M${burstLeftX + 34} ${burstY + 12}H${burstLeftX + 14}M${burstLeftX + 26} ${burstY + 4}L${burstLeftX + 8} ${burstY}M${burstLeftX + 26} ${burstY + 20}L${burstLeftX + 8} ${burstY + 24}" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round"/>
-      <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="15" ry="15" fill="#dbeafe"/>
-      ${svgTextPath({ text: pillLabel, x: pillX + pillW / 2, y: pillY + 20, size: 15, fill: '#2563eb', bold: true, anchor: 'middle' })}
-      <path d="M${burstRightX} ${burstY + 12}h20M${burstRightX + 8} ${burstY + 4}l18 -4M${burstRightX + 8} ${burstY + 20}l18 4" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round"/>
-      ` : ''}
       ${issuesMarkup}
-      ${shareAsCollage ? '' : `
-      <rect x="0" y="${discY}" width="${CARD_W}" height="${discH}" fill="#FFF2A6" stroke="#E52525" stroke-width="2"/>
-      ${svgTextPath({ text: 'DISCLAIMER', x: CARD_W / 2, y: discY + 24, size: 13, fill: '#E52525', bold: true, anchor: 'middle' })}
-      <line x1="16" y1="${discY + 32}" x2="${CARD_W - 16}" y2="${discY + 32}" stroke="#E52525" stroke-width="1.2"/>
-      ${svgTextPath({ text: 'The views expressed are those of individuals.', x: discTextX, y: discY + 54, size: 12, fill: '#171717', bold: true, anchor: 'start' })}
-      ${svgTextPath({ text: 'These products are not intended to diagnose, treat or cure any disease.', x: discTextX, y: discY + 74, size: 12, fill: '#171717', bold: true, anchor: 'start' })}
-      `}
     </svg>
   `);
 

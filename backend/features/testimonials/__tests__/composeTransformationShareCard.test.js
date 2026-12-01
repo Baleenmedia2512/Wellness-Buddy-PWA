@@ -73,7 +73,7 @@ describe('composeTransformationShareCardJpeg', () => {
     const meta = await sharp(jpeg).metadata();
     assert.equal(meta.format, 'jpeg');
     assert.equal(meta.width, 540);
-    assert.equal(meta.height, 782);
+    assert.equal(meta.height, 606);
 
     // Sample centre of Before slot (must not be white — overlay used to hide photos).
     const { data, info } = await sharp(jpeg)
@@ -98,19 +98,6 @@ describe('composeTransformationShareCardJpeg', () => {
       }
     }
     assert.ok(darkText > 30, 'Member name text should render with embedded font');
-
-    // Red DISCLAIMER border must be fully inside the card (not clipped).
-    const discBand = await sharp(jpeg)
-      .extract({ left: 0, top: 684, width: 8, height: 8 })
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    let redBorder = 0;
-    for (let i = 0; i < discBand.data.length; i += discBand.info.channels) {
-      if (discBand.data[i] > 160 && discBand.data[i + 1] < 100 && discBand.data[i + 2] < 100) {
-        redBorder += 1;
-      }
-    }
-    assert.ok(redBorder > 10, 'Disclaimer red border should be visible near the card bottom');
     assert.equal(await shareCardJpegHasReadableText(jpeg), true);
   });
 
@@ -128,10 +115,10 @@ describe('composeTransformationShareCardJpeg', () => {
     });
     const meta = await sharp(jpeg).metadata();
     assert.equal(meta.width, 540);
-    assert.equal(meta.height, 896);
-    // Pink issues box sits above the disclaimer — sample a mid-card band for pink fill.
+    assert.equal(meta.height, 722);
+    // Pink issues box sits below the photo labels — sample the issues band for pink fill.
     const issuesBand = await sharp(jpeg)
-      .extract({ left: 40, top: 700, width: 40, height: 40 })
+      .extract({ left: 40, top: 615, width: 40, height: 40 })
       .raw()
       .toBuffer({ resolveWithObject: true });
     let pinkish = 0;
@@ -140,11 +127,11 @@ describe('composeTransformationShareCardJpeg', () => {
         pinkish += 1;
       }
     }
-    assert.ok(pinkish > 10, 'Health issues pink box should paint above the disclaimer');
+    assert.ok(pinkish > 10, 'Health issues pink box should paint below the photos');
     assert.equal(await shareCardJpegHasReadableText(jpeg), true);
   });
 
-  it('keeps a duration pill when before and after weight are the same', async () => {
+  it('keeps consistent card height regardless of duration when weights and pill are omitted', async () => {
     const beforeBuffer = await solidJpeg(200, 300, { r: 200, g: 80, b: 80 });
     const afterBuffer = await solidJpeg(200, 300, { r: 80, g: 160, b: 80 });
     const withDuration = await composeTransformationShareCardJpeg({
@@ -165,7 +152,7 @@ describe('composeTransformationShareCardJpeg', () => {
     });
     const withMeta = await sharp(withDuration).metadata();
     const withoutMeta = await sharp(withoutDuration).metadata();
-    assert.ok(withMeta.height > withoutMeta.height, 'duration pill should add height when weight is unchanged');
+    assert.equal(withMeta.height, withoutMeta.height);
   });
 
   it('rejects missing photo buffers', async () => {
@@ -232,7 +219,7 @@ describe('composeTransformationShareCardJpeg', () => {
     assert.equal(await shareCardJpegHasReadableText(jpeg), true);
   });
 
-    it('builds manual single-photo card as one intact image without Before/After sprays, with weights and disclaimer', async () => {
+    it('builds manual single-photo card as one intact image without Before/After sprays, weights, or disclaimer', async () => {
       const manualPhoto = await solidJpeg(400, 600, { r: 40, g: 120, b: 200 });
       const jpeg = await composeTransformationShareCardJpeg({
         beforeBuffer: manualPhoto,
@@ -248,8 +235,8 @@ describe('composeTransformationShareCardJpeg', () => {
       const meta = await sharp(jpeg).metadata();
       assert.equal(meta.format, 'jpeg');
       assert.equal(meta.width, 540);
-      // In-app card includes Header + Name + Photo + Weights + Pill + Disclaimer footer (> 700px).
-      assert.ok(meta.height > 700, `Expected full in-app card height with weights & disclaimer, got ${meta.height}`);
+      // Card includes Header (62) + Name (52) + Photo (460) + bottom pad (12) = 586 (no weights, pill, or disclaimer).
+      assert.equal(meta.height, 586);
       // Photo spans continuously across the middle gap (x=265..275) — not split into two separate boxes.
       const centerGap = await sharp(jpeg)
         .extract({ left: 265, top: 200, width: 10, height: 40 })

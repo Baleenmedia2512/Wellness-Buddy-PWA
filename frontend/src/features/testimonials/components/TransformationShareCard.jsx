@@ -31,7 +31,6 @@ import {
   CARD_W,
   shareCardPhotoHeight,
 } from '../utils/shareCardLayout.js';
-import { isTransformationWeightLoss } from '../services/testimonialFormUtils.js';
 import {
   corsReloadUrl,
   isCanvasTaintError,
@@ -49,8 +48,6 @@ const CARD_FONT = "'Poppins', Arial, Helvetica, sans-serif";
 const SCRIPT_FONT = "'Pacifico', 'Segoe Script', 'Comic Sans MS', cursive";
 const BEFORE_BRUSH = '#e11d72';
 const AFTER_BRUSH = '#16a34a';
-const PILL_BLUE = '#2563eb';
-const PILL_BG = '#dbeafe';
 
 function ensureShareCardFonts() {
   if (typeof document === 'undefined') return;
@@ -70,69 +67,6 @@ const CHECK_MARK_SRC =
     + '<path d="M20 6L9 17l-5-5" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
     + '</svg>',
   );
-
-function svgDataUri(markup) {
-  return `data:image/svg+xml,${encodeURIComponent(markup)}`;
-}
-
-const RESULT_BURST_LEFT_SRC = svgDataUri(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="32" viewBox="0 0 44 32">'
-  + '<path d="M39 16H18M31 7L12 2M31 25L12 30" fill="none" stroke="#059669" stroke-width="4" stroke-linecap="round"/>'
-  + '</svg>',
-);
-
-const RESULT_BURST_RIGHT_SRC = svgDataUri(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="32" viewBox="0 0 44 32">'
-  + '<path d="M5 16h21M13 7l19-5M13 25l19 5" fill="none" stroke="#059669" stroke-width="4" stroke-linecap="round"/>'
-  + '</svg>',
-);
-
-function escapeSvgText(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-/**
- * Result pill as SVG so html2canvas centers the label (DOM span padding was
- * left-shifted — font metrics made the blue box wider than the glyphs).
- */
-function buildResultPillSrc(label) {
-  const text = String(label || '').replace(/\s+/g, ' ').trim();
-  if (!text) return '';
-  const padX = 18;
-  // Bold 15px Arial advance ≈ 0.62em; keep a small safety margin.
-  const textW = Math.ceil(text.length * 9.2);
-  const w = Math.max(120, textW + padX * 2);
-  const h = 30;
-  const midY = 20;
-  return svgDataUri(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`
-    + `<rect x="0" y="0" width="${w}" height="${h}" rx="15" ry="15" fill="${PILL_BG}"/>`
-    + `<text x="${w / 2}" y="${midY}" text-anchor="middle" `
-    + 'font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="800" '
-    + `fill="${PILL_BLUE}">${escapeSvgText(text)}</text>`
-    + '</svg>',
-  );
-}
-
-/**
- * Compact disclaimer footer as one SVG so html2canvas always paints the text
- * (nested DOM text inside yellow inline-block was blank in the share bitmap).
- * Height must stay in sync with DISCLAIMER_H in shareCardLayout.js.
- */
-const DISCLAIMER_FOOTER_SRC = svgDataUri(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="88" viewBox="0 0 420 88">' +
-  '<rect x="8" y="4" width="404" height="80" rx="12" ry="12" fill="#fff" stroke="#dc2626" stroke-width="3"/>' +
-  '<text x="210" y="24" text-anchor="middle" font-family="Arial Black, Arial, Helvetica, sans-serif" font-size="14" font-weight="900" fill="#dc2626">DISCLAIMER</text>' +
-  '<line x1="45" y1="30" x2="375" y2="30" stroke="#dc2626" stroke-width="1.5"/>' +
-  '<text x="210" y="50" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#000000">The views expressed are that of individuals.</text>' +
-  '<text x="210" y="68" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="600" fill="#000000">These products are not intended to diagnose, treat or cure any disease.</text>' +
-  '</svg>'
-);
 
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -730,7 +664,7 @@ function BrushLabel({ label, side }) {
   );
 }
 
-function PhotoCell({ src, label, scriptLabel, weightKg, isVerified, side, photoH }) {
+function PhotoCell({ src, label, scriptLabel, isVerified, side, photoH }) {
   return (
     <td
       style={{
@@ -782,21 +716,6 @@ function PhotoCell({ src, label, scriptLabel, weightKg, isVerified, side, photoH
         >
           {label}
         </p>
-        {weightKg > 0 && (
-          <p style={{
-            margin: '3px 0 6px',
-            textAlign: 'center',
-            fontSize: 17,
-            fontWeight: 800,
-            color: '#111827',
-            lineHeight: '22px',
-            fontFamily: CARD_FONT,
-            overflow: 'visible',
-          }}
-          >
-            {weightKg} kg
-          </p>
-        )}
       </div>
     </td>
   );
@@ -810,8 +729,6 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
   { testimonial, userName },
   ref,
 ) {
-  const bw = Number(testimonial?.beforeWeightKg ?? 0);
-  const aw = Number(testimonial?.afterWeightKg ?? 0);
   const beforeSrc = testimonial?.beforeImageUrl || null;
   const afterSrc = testimonial?.afterImageUrl || null;
   const beforePathStr = String(testimonial?.beforeImagePath || '');
@@ -826,24 +743,13 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
     collageSrc
     && (isCollageCard || isManualSinglePath || testimonial?.singlePhoto === true || !afterSrc || beforeSrc === afterSrc),
   );
-  const showPhotoRow = Boolean(beforeSrc || afterSrc || bw > 0 || aw > 0);
-  const isLoss = isTransformationWeightLoss(bw, aw);
-  const diff = isLoss == null ? null : Math.abs(aw - bw).toFixed(1);
+  const showPhotoRow = Boolean(beforeSrc || afterSrc);
   const isVerified = testimonial?.status === 'verified';
-  const verb = isLoss === false ? 'Gained' : 'Lost';
-  const durationRaw = String(testimonial?.durationText || '').trim();
-  const durationText = durationRaw && durationRaw !== '—' && durationRaw !== '-' ? durationRaw : '';
   const displayName = String(userName || 'Customer').trim() || 'Customer';
-  // Single trimmed label — SVG pill keeps it optically centered in the capture.
-  // Equal before/after has no lost/gained line, so show duration on its own.
-  const resultPillLabel = diff
-    ? [verb, `${diff} kgs`, durationText ? `in ${durationText}` : null].filter(Boolean).join(' ')
-    : durationText;
   const photoH = shareCardPhotoHeight({
     issueCount: 0,
-    hasResultPill: Boolean(resultPillLabel),
+    hasResultPill: false,
   });
-  const resultPillSrc = resultPillLabel ? buildResultPillSrc(resultPillLabel) : '';
 
   return (
     <div
@@ -852,7 +758,8 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
       style={{
         position: 'relative',
         width: CARD_W,
-        height: isCollageCard || isSinglePhoto ? 'auto' : CARD_H,
+        height: 'auto',
+        paddingBottom: isCollageCard ? 0 : 14,
         background: '#ffffff',
         overflow: 'hidden',
         fontFamily: CARD_FONT,
@@ -977,38 +884,6 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                   </span>
                 ) : null}
               </div>
-              {!isCollageCard && (bw > 0 || aw > 0) && (
-                <table
-                  style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}
-                  cellPadding={0}
-                  cellSpacing={0}
-                >
-                  <tbody>
-                    <tr>
-                      {bw > 0 && (
-                        <td style={{ textAlign: 'center', width: aw > 0 ? '50%' : '100%' }}>
-                          <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#9ca3af', letterSpacing: '1.2px', textTransform: 'uppercase', lineHeight: '14px', fontFamily: CARD_FONT }}>
-                            BEFORE
-                          </p>
-                          <p style={{ margin: '2px 0 4px', fontSize: 17, fontWeight: 800, color: '#111827', lineHeight: '22px', fontFamily: CARD_FONT }}>
-                            {bw} kg
-                          </p>
-                        </td>
-                      )}
-                      {aw > 0 && (
-                        <td style={{ textAlign: 'center', width: bw > 0 ? '50%' : '100%' }}>
-                          <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: '#9ca3af', letterSpacing: '1.2px', textTransform: 'uppercase', lineHeight: '14px', fontFamily: CARD_FONT }}>
-                            AFTER
-                          </p>
-                          <p style={{ margin: '2px 0 4px', fontSize: 17, fontWeight: 800, color: '#111827', lineHeight: '22px', fontFamily: CARD_FONT }}>
-                            {aw} kg
-                          </p>
-                        </td>
-                      )}
-                    </tr>
-                  </tbody>
-                </table>
-              )}
             </div>
           ) : (
             <table
@@ -1022,7 +897,6 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                     src={beforeSrc}
                     label="BEFORE"
                     scriptLabel="Before"
-                    weightKg={bw}
                     isVerified={isVerified}
                     side="left"
                     photoH={photoH}
@@ -1031,7 +905,6 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
                     src={afterSrc}
                     label="AFTER"
                     scriptLabel="After"
-                    weightKg={aw}
                     isVerified={isVerified}
                     side="right"
                     photoH={photoH}
@@ -1040,141 +913,6 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
               </tbody>
             </table>
           )}
-        </div>
-      )}
-
-      {!isCollageCard && (
-        <table
-          style={{ width: '100%', borderCollapse: 'collapse' }}
-          cellPadding={0}
-          cellSpacing={0}
-        >
-          <tbody>
-            {resultPillSrc ? (
-              <tr>
-                <td
-                  align="center"
-                  style={{
-                    padding: '8px 0 2px',
-                    verticalAlign: 'top',
-                    textAlign: 'center',
-                    fontSize: 0,
-                  }}
-                >
-                  <img
-                    src={RESULT_BURST_LEFT_SRC}
-                    alt=""
-                    aria-hidden="true"
-                    width={32}
-                    height={24}
-                    style={{
-                      display: 'inline-block',
-                      width: 32,
-                      height: 24,
-                      marginRight: 6,
-                      verticalAlign: 'middle',
-                    }}
-                  />
-                  <img
-                    src={resultPillSrc}
-                    alt={resultPillLabel}
-                    style={{
-                      display: 'inline-block',
-                      height: 30,
-                      width: 'auto',
-                      verticalAlign: 'middle',
-                    }}
-                  />
-                  <img
-                    src={RESULT_BURST_RIGHT_SRC}
-                    alt=""
-                    aria-hidden="true"
-                    width={32}
-                    height={24}
-                    style={{
-                      display: 'inline-block',
-                      width: 32,
-                      height: 24,
-                      marginLeft: 6,
-                      verticalAlign: 'middle',
-                    }}
-                  />
-                </td>
-              </tr>
-            ) : null}
-            <tr>
-              <td style={{ padding: '0 0 2px' }} />
-            </tr>
-          </tbody>
-        </table>
-      )}
-
-      {!isCollageCard && (
-        <div
-          style={{
-            position: isSinglePhoto ? 'static' : 'absolute',
-            left: isSinglePhoto ? undefined : 0,
-            right: isSinglePhoto ? undefined : 0,
-            bottom: isSinglePhoto ? undefined : 0,
-            marginTop: isSinglePhoto ? 12 : 0,
-            width: '100%',
-            boxSizing: 'border-box',
-            marginLeft: 0,
-            marginRight: 0,
-            marginBottom: 0,
-            padding: '10px 16px 12px',
-            backgroundColor: '#FFF2A6',
-            borderTop: '2px solid #E52525',
-            borderLeft: '2px solid #E52525',
-            borderRight: '2px solid #E52525',
-            borderBottom: '2px solid #E52525',
-            textAlign: 'left',
-          }}
-        >
-          <div
-            style={{
-              margin: 0,
-              color: '#E52525',
-              fontSize: 12,
-              fontWeight: 800,
-              lineHeight: '16px',
-              letterSpacing: '0.5px',
-              textAlign: 'center',
-            }}
-          >
-            DISCLAIMER
-          </div>
-          <div
-            style={{
-              height: 1,
-              margin: '6px 0 8px',
-              backgroundColor: '#E52525',
-            }}
-          />
-          <p
-            style={{
-              margin: 0,
-              color: '#171717',
-              fontSize: 12,
-              fontWeight: 700,
-              lineHeight: '18px',
-              textAlign: 'left',
-            }}
-          >
-            The views expressed are those of individuals.
-          </p>
-          <p
-            style={{
-              margin: '2px 0 0',
-              color: '#171717',
-              fontSize: 12,
-              fontWeight: 700,
-              lineHeight: '18px',
-              textAlign: 'left',
-            }}
-          >
-            These products are not intended to diagnose, treat or cure any disease.
-          </p>
         </div>
       )}
 
