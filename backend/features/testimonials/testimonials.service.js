@@ -2294,9 +2294,7 @@ export async function submitAllEdits(rawBody) {
       const hasBefore = Boolean(existing && hasRealBeforePhoto(existing));
       throw new ValidationError(
         422,
-        hasBefore
-          ? 'Add a different After photo (not the same as Before) before submitting for coach approval.'
-          : 'Add before and after photos before submitting for coach approval.',
+        'Please upload transformation image.',
       );
     }
   }
@@ -2457,9 +2455,7 @@ export async function submitAllEdits(rawBody) {
     if (payload.submitForApproval) {
       throw new ValidationError(
         422,
-        hasRealBeforePhoto(existing)
-          ? 'Add a different After photo (not the same as Before) before submitting for coach approval.'
-          : 'Add before and after photos before submitting for coach approval.',
+        'Please upload transformation image.',
       );
     }
     if (hasPhotoDirty && !isComplete) {

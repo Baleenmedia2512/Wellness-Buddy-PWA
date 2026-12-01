@@ -787,6 +787,7 @@ function MemberCard({
     setBeforeWeightText(null);
     setAfterWeightText(null);
     setDurationValueText(null);
+    setActiveSubmitSection(null);
     setExpandedSlots(new Set());
   }, []);
   // Local text while weight/duration fields are open — needed for Android WebView typing
@@ -802,6 +803,7 @@ function MemberCard({
   const [collageMetaError, setCollageMetaError] = useState(null);
   const [collageImageBroken, setCollageImageBroken] = useState(false);
   const [chatGptFlowActive, setChatGptFlowActive] = useState(false);
+  const [activeSubmitSection, setActiveSubmitSection] = useState(null);
   /** True only after user Saves the Transformation details form this session. */
   const [collageMetaSaved, setCollageMetaSaved] = useState(false);
   const [freshCurrentWeightKg, setFreshCurrentWeightKg] = useState(null);
@@ -857,6 +859,7 @@ function MemberCard({
           };
         });
       }
+      setActiveSubmitSection('transformation');
     },
     onError: (msg) => setSubmitError(msg || 'Could not read that photo. Please try another.'),
   });
@@ -1120,6 +1123,7 @@ function MemberCard({
     setCollageImageBroken(false);
     setCollageMetaSaved(true);
     setChatGptFlowActive(true);
+    setActiveSubmitSection('transformation');
     setPickerSlot(null);
     void refreshCurrentWeight();
   }, [
@@ -1312,6 +1316,7 @@ function MemberCard({
         };
       });
       setCollageMetaOpen(false);
+      setActiveSubmitSection('transformation');
     } catch (err) {
       setSubmitError(err?.message || 'Could not read that image. Please try another photo.');
       setDraftBefore((prev) => (prev ? { ...prev, compressing: false } : null));
@@ -1361,10 +1366,12 @@ function MemberCard({
       setDraftHealthPreview((prev) => { revokeBlobUrl(prev); return localUrl; });
       setDraftHealthPath(null);
       setUploadingHealth(true);
+      setActiveSubmitSection('health');
     } else {
       setDraftBusinessPreview((prev) => { revokeBlobUrl(prev); return localUrl; });
       setDraftBusinessPath(null);
       setUploadingBusiness(true);
+      setActiveSubmitSection('business');
     }
     try {
       const normalized = await normalizeVideoUploadFile(file);
@@ -1533,10 +1540,22 @@ function MemberCard({
       }
     }
 
+    const hasDraftPhotoBytes = Boolean(draftBefore?.imageBase64 || draftAfter?.imageBase64);
+    const hasVideoDraft = Boolean(
+      draftHealthPath || draftBusinessPath || draftHealthPreview || draftBusinessPreview,
+    );
+    const hasTransformationDraftWithoutPhoto = !hasCollageImage
+      && ((draftBefore && draftBefore.cleared !== true) || (draftAfter && draftAfter.cleared !== true))
+      && !hasDraftPhotoBytes;
+    if (hasTransformationDraftWithoutPhoto || (!isSilentSave && !hasCollageImage && !hasVideoDraft)) {
+      setSubmitError('Please upload transformation image.');
+      return;
+    }
+
     const approvalReadyBefore = hasApprovalReadyBeforePhoto({ testimonial, draftBefore });
     // New users / profile-seeded cards must upload Transformation Before so OTP can start.
     if (!isSilentSave && !approvalReadyBefore) {
-      setSubmitError('Add a Before photo on this Transformation card, then submit for approval.');
+      setSubmitError('Please upload transformation image.');
       return;
     }
 
@@ -1615,15 +1634,13 @@ function MemberCard({
             : patched;
           clearDrafts();
           void reloadMine(cleared);
-          setSubmitError(
-            'Add a different After photo (change the right photo), then tap Submit for Approval again.',
-          );
+          setSubmitError('Please upload transformation image.');
           return;
         }
         const hasDuration = Boolean(usableDurationForSubmit);
         setSubmitError(
           hasDuration
-            ? 'Coach approval did not start. Change the After photo (right side), then tap Submit again.'
+            ? 'Please upload transformation image.'
             : 'Coach approval did not start. Add a duration in days or months, then submit again.',
         );
         return;
@@ -1667,7 +1684,7 @@ function MemberCard({
         setIsSubmitting(false);
         setCaptureFlowBusy(false);
       });
-  }, [userId, dirtySlots, draftBefore, draftAfter, draftHealthPath, draftBusinessPath, onMineRefresh, hasAfter, displayBeforeKg, coverCrop.isPreparing, testimonial?.id, testimonial?.beforeImageUrl, testimonial?.afterImageUrl, testimonial?.beforeImagePath, testimonial?.afterImagePath, testimonial?.beforeWeightKg, testimonial?.afterWeightKg, testimonial?.goalType, testimonial?.durationText, testimonial?.healthVideoPath, testimonial?.businessVideoPath, testimonial?.healthVideoUrl, testimonial?.businessVideoUrl]);
+  }, [userId, dirtySlots, draftBefore, draftAfter, draftHealthPath, draftBusinessPath, draftHealthPreview, draftBusinessPreview, hasCollageImage, onMineRefresh, hasAfter, displayBeforeKg, coverCrop.isPreparing, testimonial?.id, testimonial?.beforeImageUrl, testimonial?.afterImageUrl, testimonial?.beforeImagePath, testimonial?.afterImagePath, testimonial?.beforeWeightKg, testimonial?.afterWeightKg, testimonial?.goalType, testimonial?.durationText, testimonial?.healthVideoPath, testimonial?.businessVideoPath, testimonial?.healthVideoUrl, testimonial?.businessVideoUrl]);
 
   const anyPhotoCompressing = Boolean(
     draftBefore?.compressing || draftAfter?.compressing || coverCrop.isPreparing,
@@ -1838,6 +1855,63 @@ function MemberCard({
     testimonial?.videoStatus === 'verified'
     && Boolean(resultVideoUrl || testimonial?.healthVideoPath || testimonial?.businessVideoPath)
   );
+
+  const hasTransformationDirty = Boolean(
+    (draftBefore && draftBefore.cleared !== true)
+    || (draftAfter && draftAfter.cleared !== true),
+  );
+  const hasHealthVideoDirty = Boolean(draftHealthPreview || draftHealthPath);
+  const hasBusinessVideoDirty = Boolean(draftBusinessPreview || draftBusinessPath);
+
+  const submitPlacement = !editable || !hasDirtySlots || submitDone
+    ? null
+    : activeSubmitSection === 'transformation' && hasTransformationDirty
+      ? 'transformation'
+      : activeSubmitSection === 'health' && hasHealthVideoDirty
+        ? 'health'
+        : activeSubmitSection === 'business' && hasBusinessVideoDirty
+          ? 'business'
+          : hasTransformationDirty
+            ? 'transformation'
+            : hasHealthVideoDirty
+              ? 'health'
+              : 'business';
+
+  const renderSubmitControls = (section) => {
+    if (!editable) return null;
+    const showHere = submitPlacement === section;
+    const showErrorHere = Boolean(submitError) && (showHere || (!submitPlacement && section === 'transformation'));
+    if (!showHere && !showErrorHere) return null;
+    return (
+      <div className="space-y-2 pt-1">
+        {showErrorHere && (
+          <p className="text-xs text-red-600 text-center bg-red-50 rounded-xl px-3 py-2">{submitError}</p>
+        )}
+        {showHere && (
+          <>
+            <button
+              type="button"
+              onClick={handleSubmitAll}
+              disabled={isSubmitting || anyVideoUploading || anyPhotoCompressing}
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold shadow-sm disabled:opacity-60 transition-colors"
+            >
+              {anyPhotoCompressing
+                ? <><div className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Preparing photo…</>
+                : isSubmitting
+                  ? <><div className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Submitting…</>
+                  : anyVideoUploading
+                    ? <><Upload className="h-4 w-4 animate-bounce" /> Uploading video…</>
+                    : <><Save className="h-4 w-4" /> Submit for Approval</>
+              }
+            </button>
+            <p className="text-[10px] text-gray-400 text-center">
+              {changedCount} item{changedCount === 1 ? '' : 's'} changed — your sponsor will receive an Approve / Reject email
+            </p>
+          </>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className={`rounded-3xl border ${borderCls} ${bgCls} shadow-md overflow-visible`}>
@@ -2120,6 +2194,8 @@ function MemberCard({
           </div>
         )}
 
+        {renderSubmitControls('transformation')}
+
         {/* Coach approval status — after submit, or when pending coach decision */}
         {showUnifiedOtp && (
           <UnifiedOtpInline
@@ -2223,6 +2299,7 @@ function MemberCard({
                     onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
                   />
                 )}
+                {renderSubmitControls('health')}
               </div>
               <div className="space-y-1">
                 <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Result</p>
@@ -2275,6 +2352,7 @@ function MemberCard({
                     onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
                   />
                 )}
+                {renderSubmitControls('business')}
               </div>
             </div>
             {testimonial?.videoStatus === 'verified' && (
@@ -2313,33 +2391,6 @@ function MemberCard({
                 <AlertCircle className="h-3 w-3 shrink-0" /> Videos rejected — not accepted by coach
               </p>
             )}
-          </div>
-        )}
-
-        {/* ── Submit for Approval (Mine, dirty edits) — above Transformation card so it is not buried under the preview ── */}
-        {editable && submitError && (
-          <p className="text-xs text-red-600 text-center bg-red-50 rounded-xl px-3 py-2">{submitError}</p>
-        )}
-        {editable && hasDirtySlots && !submitDone && (
-          <div className="space-y-2 pt-1">
-            <button
-              type="button"
-              onClick={handleSubmitAll}
-              disabled={isSubmitting || anyVideoUploading || anyPhotoCompressing}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold shadow-sm disabled:opacity-60 transition-colors"
-            >
-              {anyPhotoCompressing
-                ? <><div className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Preparing photo…</>
-                : isSubmitting
-                  ? <><div className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Submitting…</>
-                  : anyVideoUploading
-                    ? <><Upload className="h-4 w-4 animate-bounce" /> Uploading video…</>
-                    : <><Save className="h-4 w-4" /> Submit for Approval</>
-              }
-            </button>
-            <p className="text-[10px] text-gray-400 text-center">
-              {changedCount} item{changedCount === 1 ? '' : 's'} changed — your sponsor will receive an Approve / Reject email
-            </p>
           </div>
         )}
 
