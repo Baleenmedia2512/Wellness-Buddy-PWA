@@ -1,6 +1,6 @@
 /**
- * Unified profile-change sponsor OTP — one coach code for all gated field
- * changes on Save (ADR-0018). First fill stays free on profile POST.
+ * Unified profile-change sponsor OTP — one coach code for gated field
+ * first fills (3.5.9+) and later changes on Save (ADR-0018).
  */
 import bcrypt from 'bcryptjs';
 import logger from '../../shared/lib/logger.js';
@@ -23,6 +23,7 @@ import {
   classifyProfileGatedChanges,
   existingSnapshotFromUser,
   extractGatedIncoming,
+  isFirstFillProfileOtpActive,
   isProfileChangeOtpExpired,
   isUnifiedProfileChangeOtpActive,
   labelsForChangedKeys,
@@ -178,6 +179,10 @@ export async function requestProfileChangeOtp(input = {}) {
     hasProfileImage: Boolean(user.ProfileImage),
   });
   const incoming = extractGatedIncoming(pendingProfile);
+  const requireOtpForFirstFill = isFirstFillProfileOtpActive({
+    flagEnabled: true,
+    appVersion,
+  });
   if (incoming.eventLevel !== undefined) {
     const leadSeat = await resolveLeadSeatForUser(
       getMysqlClient(),
@@ -198,12 +203,16 @@ export async function requestProfileChangeOtp(input = {}) {
       throw new ValidationError(400, positionCheck.message);
     }
   }
-  const classified = classifyProfileGatedChanges({ existing, incoming });
+  const classified = classifyProfileGatedChanges({
+    existing,
+    incoming,
+    requireOtpForFirstFill,
+  });
 
   if (!classified.needsOtp) {
     throw new ValidationError(
       400,
-      'No locked profile fields changed. Save your profile without an approval code.',
+      'No gated profile fields need approval. Save your profile without an approval code.',
     );
   }
 
@@ -277,7 +286,7 @@ export async function requestProfileChangeOtp(input = {}) {
       coachUserId: coach.userId,
       message: String(error?.message || error || ''),
     });
-    await profileChangeRepo.cancelPendingByRequesterId(user.UserId).catch(() => {});
+    await profileChangeRepo.cancelPendingByRequesterId(user.UserId).catch(() => { });
     throwApprovalDispatchError(error, {
       fallbackMessage: 'Could not email the approval request to your coach. Please try again.',
     });

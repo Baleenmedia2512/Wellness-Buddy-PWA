@@ -87,6 +87,7 @@ import {
 import {
   PROFILE_CHANGE_OTP_FLAG,
   classifyProfileGatedChanges,
+  isFirstFillProfileOtpActive,
   existingSnapshotFromUser,
   extractGatedIncoming,
   isUnifiedProfileChangeOtpActive,
@@ -703,7 +704,15 @@ export async function updateProfile(input) {
       aboutMe: profileIntro?.aboutMe,
       qualification: profileIntro?.qualification,
     });
-    const classified = classifyProfileGatedChanges({ existing, incoming });
+    const requireOtpForFirstFill = isFirstFillProfileOtpActive({
+      flagEnabled: true,
+      appVersion,
+    });
+    const classified = classifyProfileGatedChanges({
+      existing,
+      incoming,
+      requireOtpForFirstFill,
+    });
     deferredGatedChangeKeys = classified.changedKeys;
     if (classified.needsOtp) {
       const stripped = stripGatedChangesFromInput({
@@ -733,6 +742,7 @@ export async function updateProfile(input) {
       logger.info('[profile/update] deferred gated profile changes to unified OTP', {
         userId,
         changedKeys: classified.changedKeys,
+        requireOtpForFirstFill,
       });
     } else {
       appliedCommunityId = communityId;
@@ -1238,7 +1248,7 @@ export async function updateProfile(input) {
   const responseBody = {
     success: true,
     message: deferredGatedChangeKeys.length > 0
-      ? 'Some profile fields need coach approval before they can change.'
+      ? 'Some profile fields need coach approval before they can be saved.'
       : 'User profile updated successfully',
     data: {
       email,

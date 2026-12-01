@@ -1,6 +1,9 @@
 /**
- * Unified profile-change sponsor OTP — first fill free; later changes need
- * one coach approval code on Save (mirrors backend profileChange.rules).
+ * Unified profile-change sponsor OTP — one coach approval code on Save
+ * (mirrors backend profileChange.rules / ADR-0018).
+ *
+ * 3.5.8+: unified Save OTP (first fill free on 3.5.8).
+ * 3.5.9+: first fill and later changes both need coach OTP.
  */
 import { APP_VERSION } from '../../../config/version.js';
 import { isFlagEnabled } from '../../../config/featureFlags.js';
@@ -9,6 +12,7 @@ import { isGuestCommunityPosition } from './communityPosition.js';
 
 export const PROFILE_CHANGE_OTP_FLAG = 'ff.profile-change-sponsor-otp';
 export const PROFILE_CHANGE_OTP_MIN_APP_VERSION = '3.5.8';
+export const PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION = '3.5.9';
 
 export const PROFILE_CHANGE_FIELD_LABELS = {
   phoneNumber: 'Phone number',
@@ -53,6 +57,14 @@ export function usesUnifiedProfileChangeOtp({
 } = {}) {
   if (!flagEnabled) return false;
   return isAtLeastVersion(appVersion, PROFILE_CHANGE_OTP_MIN_APP_VERSION);
+}
+
+export function usesFirstFillProfileOtp({
+  flagEnabled = isFlagEnabled(PROFILE_CHANGE_OTP_FLAG),
+  appVersion = APP_VERSION.VERSION,
+} = {}) {
+  if (!usesUnifiedProfileChangeOtp({ flagEnabled, appVersion })) return false;
+  return isAtLeastVersion(appVersion, PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION);
 }
 
 export function isProfileFieldEmpty(value) {
@@ -196,7 +208,11 @@ export function extractGatedFromPayload(payload = {}) {
   return out;
 }
 
-export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {}) {
+export function classifyProfileGatedChanges({
+  existing = {},
+  incoming = {},
+  requireOtpForFirstFill = false,
+} = {}) {
   const firstFills = {};
   const changes = {};
   const changedKeys = [];
@@ -206,6 +222,10 @@ export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {
     const kind = classifyGatedField(key, existing[key], incoming[key]);
     if (kind === 'first_fill') {
       firstFills[key] = incoming[key];
+      if (requireOtpForFirstFill) {
+        changes[key] = incoming[key];
+        changedKeys.push(key);
+      }
     } else if (kind === 'change') {
       changes[key] = incoming[key];
       changedKeys.push(key);

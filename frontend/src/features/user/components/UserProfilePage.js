@@ -89,6 +89,7 @@ import {
   extractGatedFromPayload,
   gatedSnapshotFromProfile,
   labelsForChangedKeys,
+  usesFirstFillProfileOtp,
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
 import { looksLikeEmail } from '../domain/onboardingEmail';
@@ -167,6 +168,7 @@ const UserProfilePage = ({
   const [heightOtpDestination, setHeightOtpDestination] = useState('');
   const [pendingHeightCm, setPendingHeightCm] = useState(null);
   const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
+  const firstFillNeedsOtp = usesFirstFillProfileOtp();
   const gatedBaselineRef = useRef({});
   const [profileChangeOtpOpen, setProfileChangeOtpOpen] = useState(false);
   const [profileChangeOtpBusy, setProfileChangeOtpBusy] = useState(false);
@@ -271,11 +273,11 @@ const UserProfilePage = ({
   const sessionUserId = user?.id || user?.UserId || user?.userId || null;
 
   const loadProfile = useCallback(async ({
-  userId: forceUserId = null,
-  email: forceEmail = null,
-  cacheBust = false,
-  preserveDraft = false,
-} = {}) => {
+    userId: forceUserId = null,
+    email: forceEmail = null,
+    cacheBust = false,
+    preserveDraft = false,
+  } = {}) => {
     const emailKey = forceEmail || sessionEmail;
     const uid = forceUserId || sessionUserId;
     if (!emailKey && !uid) {
@@ -409,7 +411,7 @@ const UserProfilePage = ({
       setCommunityIdPair(data?.communityIdPair || null);
       setCommunityIdError('');
       transformationPhotos.loadFromProfile(data?.transformationPhotos);
-      
+
       const savedProfileImage =
         typeof data?.profileImage === 'string' && data.profileImage.trim()
           ? data.profileImage
@@ -492,7 +494,7 @@ const UserProfilePage = ({
       setError(e.message || 'Failed to load profile.');
       setIsLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: avoid re-fetch loops from form identity
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: avoid re-fetch loops from form identity
   }, [sessionEmail, sessionUserId]);
 
   useLayoutEffect(() => {
@@ -552,13 +554,13 @@ const UserProfilePage = ({
       communityId: form.communityId || null,
       teamSearchRefresh: true,
     });
-    if (user?.id) getUserContext(user.id).catch(() => {});
-      clearDraftHealthIssues(user?.id || sessionUserId);
+    if (user?.id) getUserContext(user.id).catch(() => { });
+    clearDraftHealthIssues(user?.id || sessionUserId);
     await loadProfile({ cacheBust: true });
     transformationPhotos.clearPending();
     setSuccessMessage(data.message || 'Profile saved successfully!');
     setHasSaved(true);
-    loadProfile({ cacheBust: true }).catch(() => {});
+    loadProfile({ cacheBust: true }).catch(() => { });
     return true;
   }, [
     form,
@@ -598,9 +600,11 @@ const UserProfilePage = ({
         const classified = classifyProfileGatedChanges({
           existing: gatedBaselineRef.current,
           incoming,
+          requireOtpForFirstFill: firstFillNeedsOtp,
         });
         if (classified.needsOtp) {
-          // Save first fills + non-gated fields now; hold changes for one coach OTP.
+          // Hold gated first fills (3.5.9+) and later changes for one coach OTP;
+          // save non-gated (and free first fills on 3.5.8) immediately.
           const immediatePayload = { ...payload };
           for (const key of classified.changedKeys) {
             delete immediatePayload[key];
@@ -642,6 +646,7 @@ const UserProfilePage = ({
     lockedHeight,
     transformationPhotos,
     unifiedSaveOtp,
+    firstFillNeedsOtp,
     finishSaveSuccess,
   ]);
 
@@ -937,11 +942,11 @@ const UserProfilePage = ({
           userId: user?.id || undefined,
           cacheBust: true,
         });
-        
-      if (data?.success && data?.data?.profileImage) {
-        serverImage = data.data.profileImage;
-        setProfileImagePreview(serverImage);
-      }
+
+        if (data?.success && data?.data?.profileImage) {
+          serverImage = data.data.profileImage;
+          setProfileImagePreview(serverImage);
+        }
 
       } catch {
         // Non-fatal — optimistic preview already applied.
@@ -1071,11 +1076,10 @@ const UserProfilePage = ({
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               {planStatus?.daysLabel ? (
                 <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
-                    planStatus.urgent
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${planStatus.urgent
                       ? 'bg-red-50 border-red-300 text-red-700'
                       : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                  }`}
+                    }`}
                   title={planStatus.endsOn || undefined}
                   data-testid="profile-plan-days"
                 >
@@ -1343,7 +1347,7 @@ const UserProfilePage = ({
           </TouchFeedbackButton>
         )}
 
-      
+
 
         {/* Settings Card */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden">

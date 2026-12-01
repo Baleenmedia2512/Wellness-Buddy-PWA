@@ -212,7 +212,8 @@ const REGISTRY = Object.freeze({
     description: 'Profile height lock after first save; OTP to change.',
   },
 
-  // ADR-0018 — one coach OTP on Profile Save for later gated field changes.
+  // ADR-0018 — one coach OTP on Profile Save for gated fields.
+  // 3.5.8: later changes only. 3.5.9+: first fill + changes.
   // Default ON. Set REACT_APP_FF_PROFILE_CHANGE_SPONSOR_OTP=false or
   // localStorage 'ff.profile-change-sponsor-otp'='false' to restore legacy per-field OTP.
   'ff.profile-change-sponsor-otp': {
