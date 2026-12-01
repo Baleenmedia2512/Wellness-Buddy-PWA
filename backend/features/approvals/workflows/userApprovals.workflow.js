@@ -21,7 +21,9 @@ export function registerUserApprovalWorkflows() {
       return applyApprovedProfileChange({
         requesterId: request.requesterUserId,
         requestRowId: metadata?.legacyRequestId ?? request.entityId ?? null,
+        email: request.requesterEmail || null,
         appVersion: metadata?.appVersion ?? null,
+        pendingPayloadFallback: metadata?.pendingPayload || null,
       });
     },
     async onReject({ request, metadata }) {

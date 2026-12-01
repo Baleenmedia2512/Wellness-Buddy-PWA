@@ -99,9 +99,21 @@ function normalizeCommunityId(value) {
   return normalizeText(value).toUpperCase();
 }
 
+function coerceIssuesList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* ignore non-JSON strings */
+    }
+  }
+  return [];
+}
+
 function normalizeIssues(value) {
-  if (!Array.isArray(value)) return [];
-  return value
+  return coerceIssuesList(value)
     .map((item) => normalizeText(item))
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
@@ -114,12 +126,20 @@ function issuesEqual(a, b) {
   return left.every((item, index) => item === right[index]);
 }
 
+/**
+ * Canonical YYYY-MM-DD for join-date compares (dd/mm/yyyy ↔ ISO).
+ * Poll/apply must treat both wire formats as equal.
+ */
 function normalizeJoinedOn(value) {
   const raw = normalizeText(value);
   if (!raw) return '';
-  // Accept YYYY-MM-DD or ISO; compare date part only.
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
-  return match ? match[1] : raw;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return raw;
 }
 
 /**
@@ -203,7 +223,9 @@ export function existingSnapshotFromUser(user, extras = {}) {
   return {
     phoneNumber: user?.PhoneNumber ?? null,
     height: user?.Height ?? null,
-    recoveredHealthIssues: user?.recovered_health_issues ?? user?.RecoveredHealthIssues ?? [],
+    recoveredHealthIssues: coerceIssuesList(
+      user?.recovered_health_issues ?? user?.RecoveredHealthIssues ?? [],
+    ),
     email: user?.Email ?? null,
     communityId: user?.CommunityId ?? null,
     eventLevel: user?.EventLevel ?? null,

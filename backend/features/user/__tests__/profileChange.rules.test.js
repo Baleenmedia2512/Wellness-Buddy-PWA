@@ -163,4 +163,27 @@ describe('profileChange.rules', () => {
     assert.equal(laterChange.needsOtp, true);
     assert.deepEqual(laterChange.changedKeys, ['eventLevel']);
   });
+
+  it('treats dd/mm/yyyy and YYYY-MM-DD join dates as equal after approve', () => {
+    const same = classifyProfileGatedChanges({
+      existing: { herbalifeJoinedOn: '2026-11-30' },
+      incoming: { herbalifeJoinedOn: '30/11/2026' },
+      requireOtpForFirstFill: true,
+    });
+    assert.equal(same.needsOtp, false);
+    assert.deepEqual(same.changedKeys, []);
+  });
+
+  it('parses recovered_health_issues JSON strings in snapshots', () => {
+    const change = classifyProfileGatedChanges({
+      existing: {
+        recoveredHealthIssues: '["None","Diabetes Type 1"]',
+      },
+      incoming: {
+        recoveredHealthIssues: ['None', 'Diabetes Type 1'],
+      },
+      requireOtpForFirstFill: true,
+    });
+    assert.equal(change.needsOtp, false);
+  });
 });
