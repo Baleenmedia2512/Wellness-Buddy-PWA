@@ -219,7 +219,7 @@
             android:foregroundServiceType="dataSync|location"
             android:stopWithTask="false" />
 
-        <!-- Restarts GalleryMonitorService after device reboot -->
+        <!-- After reboot: schedule WorkManager heartbeat only (do not start FGS from boot) -->
         <receiver
             android:name=".services.BootCompletedReceiver"
             android:exported="false">

@@ -81,11 +81,11 @@ export const APP_VERSION = {
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 90,
+  VERSION_CODE: 91,
   
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store submitted build (3.5.6 build 87 rejected for 5.1.1(iv)).
-  IOS_BUILD_NUMBER: 92,
+  // App Store Transporter target: 3.5.6 (90).
+  IOS_BUILD_NUMBER: 90,
   
   // Release name (for Play Store / App Store)
   RELEASE_NAME: 'Version  3.5.8',
@@ -95,16 +95,22 @@ export const APP_VERSION = {
   
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 90, versionName: '3.5.8' },
-    IOS: { buildNumber: 92, versionName: '3.5.6' },
+    ANDROID: { versionCode: 91, versionName: '3.5.8' },
+    IOS: { buildNumber: 90, versionName: '3.5.6' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
  *
- * Version 3.5.8 (Code 90 / iOS build 92) - 2026-12-01
+ * Version 3.5.8 (Code 91) - 2026-12-01 [Play Console]
+ *   🤖 Android 15: do not start GalleryMonitorService from BOOT_COMPLETED (restricted FGS)
+ *
+ * Version 3.5.8 (Code 90) - 2026-12-01
  *   🔐 Profile gated fields: later changes need coach OTP; first fill free (ADR-0018)
+ *
+ * Version 3.5.6 (iOS build 90) - 2026-12-01 [iOS App Store Transporter]
+ *   🍎 App Store resubmit — version 3.5.6 build 90
  *
  * Version 3.5.6 (iOS build 91) - 2026-11-25 [iOS App Store 5.1.1(iv)]
  *   🔒 Location soft like Camera — no Allow Again / Exit / GPS app block after Deny

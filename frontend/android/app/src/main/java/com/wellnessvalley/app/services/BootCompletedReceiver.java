@@ -14,10 +14,14 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * BootCompletedReceiver
- * 
- * Starts GalleryMonitorService when device boots up.
- * Also schedules the periodic heartbeat worker to ensure service stays alive.
- * 
+ *
+ * After device boot, only schedules the WorkManager heartbeat.
+ * Must NOT start GalleryMonitorService (restricted FGS types: dataSync/location)
+ * from BOOT_COMPLETED — Google Play rejects apps targeting Android 15+ that do so.
+ *
+ * The foreground service starts when the user opens the app (GalleryMonitorPlugin)
+ * or later via WorkManager when the platform allows it.
+ *
  * Listens for:
  * - ACTION_BOOT_COMPLETED (all devices)
  * - ACTION_QUICKBOOT_POWERON (HTC/other OEMs)
@@ -35,20 +39,13 @@ public class BootCompletedReceiver extends BroadcastReceiver {
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && 
              Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action))) {
             
-            Log.d(TAG, "📱 Device boot detected — starting background service silently");
-            
-            // ✅ Start GalleryMonitorService silently on boot
-            Intent serviceIntent = new Intent(context, GalleryMonitorService.class);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(serviceIntent);
-            } else {
-                context.startService(serviceIntent);
-            }
-            
-            // Schedule heartbeat system to keep service alive
+            Log.d(TAG, "📱 Device boot detected — scheduling heartbeat only (no FGS from boot)");
+
+            // Do not startForegroundService here. Android 15+ / Play policy:
+            // BOOT_COMPLETED must not launch restricted foreground service types.
             scheduleHeartbeat(context);
-            
-            Log.d(TAG, "✅ Background service started and heartbeat scheduled");
+
+            Log.d(TAG, "✅ Heartbeat scheduled after boot");
         }
     }
     
