@@ -18,6 +18,7 @@ import {
   centreRegisterNeedsCoachApproval,
 } from './domain/centreApproval.rules.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
 import { APPROVAL_TYPE_CENTRE_REGISTRATION } from '../approvals/workflows/operational.workflow.js';
 
 function requireUserId(userId) {
@@ -66,34 +67,46 @@ export async function requestCentreCoachApproval({ userId }) {
   });
 
   const memberName = String(user.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
-  await requestApproval({
-    approvalType: APPROVAL_TYPE_CENTRE_REGISTRATION,
-    entityId: recipient,
-    requesterUserId: id,
-    requesterName: user.UserName,
-    approverUserId: coach.userId,
-    approverEmail: coach.email,
-    approverName: coach.name,
-    expiresInMs: CENTRE_APPROVAL_TTL_MINUTES * 60 * 1000,
-    requestDetails: {
-      memberName,
-      actionSummary: 'Register a Wellness Valley Nutrition Centre',
-    },
-    emailContent: {
-      subject: `${memberName} - Wellness Centre registration approval`,
-      title: 'Nutrition Centre Registration Approval',
+  try {
+    await requestApproval({
+      approvalType: APPROVAL_TYPE_CENTRE_REGISTRATION,
+      entityId: recipient,
+      requesterUserId: id,
+      requesterName: user.UserName,
+      approverUserId: coach.userId,
+      approverEmail: coach.email,
       approverName: coach.name,
-      memberName,
-      summaryLines: [
-        `${memberName} requested approval to register a Wellness Valley Nutrition Centre.`,
-      ],
-      detailsRows: [
-        { label: 'Member', value: memberName },
-      ],
-      expiresText: `Click Approve to allow registration or Reject to decline. This request expires in ${CENTRE_APPROVAL_TTL_MINUTES} minutes.`,
-      referenceId: id,
-    },
-  });
+      expiresInMs: CENTRE_APPROVAL_TTL_MINUTES * 60 * 1000,
+      requestDetails: {
+        memberName,
+        actionSummary: 'Register a Wellness Valley Nutrition Centre',
+      },
+      emailContent: {
+        subject: `${memberName} - Wellness Centre registration approval`,
+        title: 'Nutrition Centre Registration Approval',
+        approverName: coach.name,
+        memberName,
+        summaryLines: [
+          `${memberName} requested approval to register a Wellness Valley Nutrition Centre.`,
+        ],
+        detailsRows: [
+          { label: 'Member', value: memberName },
+        ],
+        expiresText: `Click Approve to allow registration or Reject to decline. This request expires in ${CENTRE_APPROVAL_TTL_MINUTES} minutes.`,
+        referenceId: id,
+      },
+    });
+  } catch (error) {
+    logger.warn('[nutrition-centers] coach approval email failed', {
+      userId: id,
+      coachUserId: coach.userId,
+      message: String(error?.message || error || ''),
+    });
+    await authRepo.deactivateActiveOtps(recipient, CENTRE_APPROVAL_CONTACT_TYPE).catch(() => {});
+    throwApprovalDispatchError(error, {
+      fallbackMessage: 'Could not email the approval request to your coach. Please try again.',
+    });
+  }
 
   logger.info('[nutrition-centers] coach approval emailed', {
     userId: id,

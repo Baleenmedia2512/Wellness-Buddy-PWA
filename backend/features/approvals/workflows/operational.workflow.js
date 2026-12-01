@@ -52,6 +52,8 @@ export function registerOperationalApprovalWorkflows() {
     label: 'Nutrition Centre Registration',
     defaultExpiresInMs: 30 * 60 * 1000,
     allowMultiplePending: false,
+    // Coaches often have CoachId = self; legacy OTP emailed the same inbox.
+    allowSelfApproval: true,
     async onApprove({ request }) {
       const { applyApprovedCentreRegistration } = await import(
         '../../nutrition-centers/centre-approval.service.js'
