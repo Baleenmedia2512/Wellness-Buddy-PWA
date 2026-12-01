@@ -863,7 +863,7 @@ export async function updateProfile(input) {
     }
     if (eventYourCity !== undefined) {
       if (eventYourCity != null && String(eventYourCity).trim() !== '' && normalized.eventYourCity == null) {
-        throw new Error('Invalid Your City. Choose a listed city.');
+        throw new Error('Living city must be 40 characters or fewer.');
       }
       toSave.eventYourCity = normalized.eventYourCity;
     }

@@ -17,6 +17,8 @@ export const EVENT_TRANSLATION_OPTIONS = Object.freeze([
 
 export const EVENT_LEVEL_OPTIONS = ACCEPTED_COMMUNITY_POSITION_CODES;
 
+export const EVENT_YOUR_CITY_MAX_LENGTH = 40;
+
 export const EVENT_YOUR_CITY_OPTIONS = Object.freeze([
   'OTHER COUNTRY',
   'OTHER CITY',
@@ -58,12 +60,24 @@ export function normalizeEventPrefOption(value, options) {
 }
 
 /**
+ * @param {unknown} value
+ * @returns {string|null|undefined} null clears; undefined means omit
+ */
+export function normalizeEventCity(value) {
+  if (value === undefined) return undefined;
+  if (value == null || String(value).trim() === '') return null;
+  const next = cleanUpper(value);
+  if (next.length > EVENT_YOUR_CITY_MAX_LENGTH) return null;
+  return next;
+}
+
+/**
  * @param {{ eventTranslation?: unknown, eventYourCity?: unknown, eventLevel?: unknown }} input
  */
 export function normalizeEventProfilePrefs(input = {}) {
   return {
     eventTranslation: normalizeEventPrefOption(input.eventTranslation, EVENT_TRANSLATION_OPTIONS),
-    eventYourCity: normalizeEventPrefOption(input.eventYourCity, EVENT_YOUR_CITY_OPTIONS),
+    eventYourCity: normalizeEventCity(input.eventYourCity),
     eventLevel: normalizeEventPrefOption(input.eventLevel, EVENT_LEVEL_OPTIONS),
   };
 }
