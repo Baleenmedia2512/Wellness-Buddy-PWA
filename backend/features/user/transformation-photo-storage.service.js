@@ -127,7 +127,13 @@ export async function persistTransformationPhotosR2Orphan(userId, existingRaw, i
     return !withKeys[keyField];
   });
   if (missing.length) {
-    throw new Error(`Failed to upload transformation photos (${missing.join(', ')}). Please try again.`);
+    // Remote FTP/R2 can be flaky locally or mid-outage. Keep the data URIs on
+    // the profile row so onboarding/profile save still succeeds; retry upload later.
+    logger.warn('[transformation-photo-storage] remote upload incomplete — keeping photos on profile row', {
+      userId,
+      missing,
+    });
+    return forUpload;
   }
   return finalizeTransformationPhotosOrphanSlots(existingRaw, withKeys);
 }
