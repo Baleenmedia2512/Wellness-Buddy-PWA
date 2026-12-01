@@ -86,7 +86,14 @@ export async function searchCities(
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&accept-language=en&featuretype=settlement&q=${encodeURIComponent(trimmed)}`;
 
   try {
-    const response = await fetchImpl(url, { signal });
+    const response = await fetchImpl(url, {
+      signal,
+      headers: {
+        'User-Agent': 'WellnessBuddy/1.0',
+        Accept: 'application/json',
+        'Accept-Language': 'en',
+      },
+    });
     if (!response?.ok) return [];
     const rows = await response.json();
     if (!Array.isArray(rows)) return [];
