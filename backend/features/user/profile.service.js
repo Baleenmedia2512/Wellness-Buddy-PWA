@@ -87,7 +87,6 @@ import {
 import {
   PROFILE_CHANGE_OTP_FLAG,
   classifyProfileGatedChanges,
-  isFirstFillProfileOtpActive,
   existingSnapshotFromUser,
   extractGatedIncoming,
   isUnifiedProfileChangeOtpActive,
@@ -704,14 +703,13 @@ export async function updateProfile(input) {
       aboutMe: profileIntro?.aboutMe,
       qualification: profileIntro?.qualification,
     });
-    const requireOtpForFirstFill = isFirstFillProfileOtpActive({
-      flagEnabled: true,
-      appVersion,
-    });
+    // While-entering / first fills save immediately on this POST.
+    // Profile UI still batches first fills + later changes into coach approval
+    // (request-otp). Only locked-field *changes* are stripped here.
     const classified = classifyProfileGatedChanges({
       existing,
       incoming,
-      requireOtpForFirstFill,
+      requireOtpForFirstFill: false,
     });
     deferredGatedChangeKeys = classified.changedKeys;
     if (classified.needsOtp) {
@@ -742,7 +740,6 @@ export async function updateProfile(input) {
       logger.info('[profile/update] deferred gated profile changes to unified OTP', {
         userId,
         changedKeys: classified.changedKeys,
-        requireOtpForFirstFill,
       });
     } else {
       appliedCommunityId = communityId;

@@ -9,10 +9,11 @@
 
 Profile already had separate coach/sponsor OTP flows for height, Community ID, and Community Position (plus self email KYC). Product needs one approval model:
 
-1. Gated field **first fills** (empty → value) and **later changes** require coach (`CoachId`) approval from app **3.5.9+**.
-2. App **3.5.8** (unified Save OTP, before this amend): first fill still free; only later changes need OTP.
-3. OTP is requested only when the member taps **Save** (or Save Photo for an existing avatar).
-4. Multiple gated updates in one Save share **one** OTP.
+1. **Home Profile** (and profile photo): gated **first fills** and **later changes** need coach approval from app **3.5.9+**.
+2. **While-entering / field-collection** screens never ask coach OTP — first fills save immediately so onboarding is not blocked.
+3. App **3.5.8**: Profile later changes need approval; first fill free.
+4. Approval is requested only when the member taps **Save** on Profile (or Save Photo for an existing avatar).
+5. Multiple gated updates in one Profile Save share **one** coach approval.
 
 Gated fields: phone, height, health issues, community ID, community position, event translation languages, professional title, date of joining, about me, qualification, profile photo. Email remains on self-ownership KYC for now (proving the new address); sponsor gate for email can be added later without changing this ADR’s Save batch pattern.
 
