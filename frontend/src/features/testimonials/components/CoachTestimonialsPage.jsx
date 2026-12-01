@@ -93,8 +93,8 @@ import { compressImage } from '../utils/compressTestimonialImage.js';
 import {
   buildCollageChatGptPrompt,
   copyTransformCollagePrompt,
+  openChatGptCollageWindow,
 } from '../utils/transformationCollagePrompt.js';
-import ChatGptCollageGuideModal from './ChatGptCollageGuideModal.jsx';
 const COLLAGE_IMAGE_CLASS =
   'w-full h-auto max-h-[70vh] object-contain block overflow-hidden rounded-xl border border-gray-200 bg-white';
 
@@ -801,9 +801,7 @@ function MemberCard({
   const [collageMetaOpen, setCollageMetaOpen] = useState(false);
   const [collageMetaError, setCollageMetaError] = useState(null);
   const [collageImageBroken, setCollageImageBroken] = useState(false);
-  const [collageGuideOpen, setCollageGuideOpen] = useState(false);
   const [chatGptFlowActive, setChatGptFlowActive] = useState(false);
-  const [chatGptModalOpen, setChatGptModalOpen] = useState(false);
   /** True only after user Saves the Transformation details form this session. */
   const [collageMetaSaved, setCollageMetaSaved] = useState(false);
   const [freshCurrentWeightKg, setFreshCurrentWeightKg] = useState(null);
@@ -1036,7 +1034,6 @@ function MemberCard({
     setDurationValueText(parsed.durationValue);
     setDurationUnitDraft(parsed.durationUnit);
     setChatGptFlowActive(Boolean(forChatGpt));
-    setCollageGuideOpen(false);
     setCollageMetaOpen(true);
     setPickerSlot(null);
     void refreshCurrentWeight();
@@ -1086,7 +1083,21 @@ function MemberCard({
     }
     const durationText = formatDurationText(durationUnitDraft, durationValueText);
     const goalType = beforeKg >= afterKg ? 'loss' : 'gain';
-    const openGuide = chatGptFlowActive || !hasCollageImage;
+    const memberName = user?.userName || user?.displayName || user?.name || '';
+    const dynamicPrompt = buildCollageChatGptPrompt({
+      memberName,
+      beforeWeightKg: beforeKg,
+      afterWeightKg: afterKg,
+      durationText,
+    });
+    openChatGptCollageWindow(dynamicPrompt);
+    void copyTransformCollagePrompt(dynamicPrompt)
+      .then((ok) => {
+        setPromptCopied(Boolean(ok));
+      })
+      .catch(() => {
+        setPromptCopied(false);
+      });
     setDraftBefore((prev) => {
       const { cleared: _cleared, ...rest } = prev || {};
       return {
@@ -1108,24 +1119,19 @@ function MemberCard({
     setCollageMetaOpen(false);
     setCollageImageBroken(false);
     setCollageMetaSaved(true);
-    setPromptCopied(false);
-    if (openGuide) {
-      await refreshCurrentWeight();
-    } else {
-      void refreshCurrentWeight();
-    }
-    setCollageGuideOpen(openGuide);
-    setChatGptFlowActive(false);
+    setChatGptFlowActive(true);
     setPickerSlot(null);
+    void refreshCurrentWeight();
   }, [
     afterWeightText,
     beforeWeightText,
-    chatGptFlowActive,
     durationUnitDraft,
     durationValueText,
-    hasCollageImage,
     parseWeightInput,
     refreshCurrentWeight,
+    user?.displayName,
+    user?.name,
+    user?.userName,
   ]);
 
   const clearCollageSlot = useCallback(async () => {
@@ -1222,7 +1228,6 @@ function MemberCard({
     setDurationValueText(null);
     setPickerSlot(null);
     setCollageMetaOpen(false);
-    setCollageGuideOpen(false);
     setCollageImageBroken(false);
     setCollageMetaSaved(false);
     setPromptCopied(false);
@@ -1253,20 +1258,21 @@ function MemberCard({
   const handleCollageFile = useCallback(async (file) => {
     if (!file) return;
     const isFromChatGpt = Boolean(
-      chatGptFlowActive || collageGuideOpen || chatGptModalOpen || promptCopied,
+      chatGptFlowActive || promptCopied,
     );
     const uploadSource = isFromChatGpt ? 'chatgpt' : 'manual';
     setPickerSlot(null);
     setSubmitError(null);
     setCollageImageBroken(false);
-    setCollageGuideOpen(false);
     setCaptureFlowBusy(true);
     const beforeBase = {
-      weightKg: testimonial?.beforeWeightKg,
-      goalType: testimonial?.goalType,
-      durationText: testimonial?.durationText,
+      ...(Number(testimonial?.beforeWeightKg) > 0 ? { weightKg: testimonial.beforeWeightKg } : {}),
+      ...(testimonial?.goalType ? { goalType: testimonial.goalType } : {}),
+      ...(isUsableDurationText(testimonial?.durationText) ? { durationText: testimonial.durationText } : {}),
     };
-    const afterBase = { weightKg: testimonial?.afterWeightKg };
+    const afterBase = {
+      ...(Number(testimonial?.afterWeightKg) > 0 ? { weightKg: testimonial.afterWeightKg } : {}),
+    };
     setDraftBefore((prev) => {
       const { cleared: _cleared, ...rest } = prev || beforeBase;
       return { ...rest, uploadSource, compressing: true };
@@ -1305,14 +1311,7 @@ function MemberCard({
           compressing: false,
         };
       });
-      if (!isFromChatGpt) {
-        const curBefore = Number(draftBefore?.weightKg ?? testimonial?.beforeWeightKg ?? 0);
-        const curAfter = Number(draftAfter?.weightKg ?? testimonial?.afterWeightKg ?? 0);
-        const curDur = isUsableDurationText(draftBefore?.durationText ?? testimonial?.durationText);
-        if (!(curBefore > 0 && curAfter > 0 && curDur)) {
-          openCollageMetaForm({ forChatGpt: false });
-        }
-      }
+      setCollageMetaOpen(false);
     } catch (err) {
       setSubmitError(err?.message || 'Could not read that image. Please try another photo.');
       setDraftBefore((prev) => (prev ? { ...prev, compressing: false } : null));
@@ -1322,12 +1321,6 @@ function MemberCard({
     }
   }, [
     chatGptFlowActive,
-    chatGptModalOpen,
-    collageGuideOpen,
-    draftAfter?.weightKg,
-    draftBefore?.durationText,
-    draftBefore?.weightKg,
-    openCollageMetaForm,
     promptCopied,
     testimonial?.afterWeightKg,
     testimonial?.beforeWeightKg,
@@ -1500,14 +1493,14 @@ function MemberCard({
       submitForApproval: !isSilentSave,
       ...(draftBefore ? {
         ...(draftBefore.imageBase64 ? { beforeImageBase64: draftBefore.imageBase64 } : {}),
-        ...(draftBefore.weightKg !== undefined ? { beforeWeightKg: draftBefore.weightKg } : {}),
+        ...(Number(draftBefore.weightKg) > 0 ? { beforeWeightKg: Number(draftBefore.weightKg) } : {}),
         // Always send goal on drafts — UI may show "Weight Loss" without writing state
         goalType: draftBefore.goalType || testimonial?.goalType || 'loss',
         ...(usableDurationForSubmit ? { durationText: usableDurationForSubmit } : {}),
       } : {}),
       ...(draftAfter ? {
         ...(draftAfter.imageBase64 ? { afterImageBase64: draftAfter.imageBase64 } : {}),
-        ...(draftAfter.weightKg !== undefined ? { afterWeightKg: draftAfter.weightKg } : {}),
+        ...(Number(draftAfter.weightKg) > 0 ? { afterWeightKg: Number(draftAfter.weightKg) } : {}),
       } : {}),
       ...(draftHealthPath ? { healthVideoPath: draftHealthPath } : {}),
       ...(draftBusinessPath ? { businessVideoPath: draftBusinessPath } : {}),
@@ -1547,11 +1540,16 @@ function MemberCard({
       return;
     }
 
-    // Visible Before+After (stored Transformation photos or drafts) needs duration + OTP.
+    // Visible Before+After (stored Transformation photos or drafts) needs duration + OTP for ChatGPT/detail edits.
+    // Normal manual image uploads can submit directly for approval without weights or duration.
+    const existingIsManualPath = /(?:^|\/)manual_/i.test(String(testimonial?.beforeImagePath || ''))
+      || /(?:^|\/)manual_/i.test(String(testimonial?.afterImagePath || ''));
+    const isManualPhotoSubmit = uploadSource === 'manual' || (!uploadSource && existingIsManualPath);
     const willComplete =
       Boolean(draftBefore?.imageBase64 || (hasVisiblePhotoCard && testimonial?.beforeImageUrl))
       && Boolean(draftAfter?.imageBase64 || (hasVisiblePhotoCard && testimonial?.afterImageUrl) || hasAfter);
-    const submittingPhotoCard = Boolean(hasVisiblePhotoCard || willComplete || afterWeightDirty || approvalReadyBefore);
+    const submittingPhotoCard = !isManualPhotoSubmit
+      && Boolean(hasVisiblePhotoCard || willComplete || afterWeightDirty || approvalReadyBefore);
     if (submittingPhotoCard) {
       const effectiveBeforeKg = payload.beforeWeightKg ?? testimonial?.beforeWeightKg ?? displayBeforeKg;
       const beforeWeightErr = validateWeightKg(effectiveBeforeKg, 'Before weight');
@@ -1669,7 +1667,7 @@ function MemberCard({
         setIsSubmitting(false);
         setCaptureFlowBusy(false);
       });
-  }, [userId, dirtySlots, draftBefore, draftAfter, draftHealthPath, draftBusinessPath, onMineRefresh, hasAfter, displayBeforeKg, coverCrop.isPreparing, testimonial?.id, testimonial?.beforeImageUrl, testimonial?.afterImageUrl, testimonial?.beforeWeightKg, testimonial?.afterWeightKg, testimonial?.goalType, testimonial?.durationText, testimonial?.healthVideoPath, testimonial?.businessVideoPath, testimonial?.healthVideoUrl, testimonial?.businessVideoUrl]);
+  }, [userId, dirtySlots, draftBefore, draftAfter, draftHealthPath, draftBusinessPath, onMineRefresh, hasAfter, displayBeforeKg, coverCrop.isPreparing, testimonial?.id, testimonial?.beforeImageUrl, testimonial?.afterImageUrl, testimonial?.beforeImagePath, testimonial?.afterImagePath, testimonial?.beforeWeightKg, testimonial?.afterWeightKg, testimonial?.goalType, testimonial?.durationText, testimonial?.healthVideoPath, testimonial?.businessVideoPath, testimonial?.healthVideoUrl, testimonial?.businessVideoUrl]);
 
   const anyPhotoCompressing = Boolean(
     draftBefore?.compressing || draftAfter?.compressing || coverCrop.isPreparing,
@@ -2085,6 +2083,9 @@ function MemberCard({
                 {collageMetaError && (
                   <p className="text-[11px] text-red-600 font-medium">{collageMetaError}</p>
                 )}
+                <p className="text-[11px] text-emerald-800 bg-emerald-100/70 border border-emerald-200 rounded-xl px-3 py-2">
+                  Once ChatGPT is opened, upload 2 photos (<span className="font-semibold">BEFORE</span> and <span className="font-semibold">AFTER</span>).
+                </p>
                 <div className="flex gap-2 pt-0.5">
                   <button
                     type="button"
@@ -2098,69 +2099,11 @@ function MemberCard({
                     onClick={() => { void submitCollageMetaForm(); }}
                     className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold"
                   >
-                    Submit
+                    Create ChatGPT image
                   </button>
                 </div>
               </div>
             )}
-
-            {editable && collageGuideOpen && !collageMetaOpen && (
-              <div className="mx-3 mb-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3 space-y-2.5 text-left">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="text-xs font-bold text-emerald-900 leading-snug">
-                    Ready to create your 2-panel collage in ChatGPT
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setCollageGuideOpen(false)}
-                    className="text-emerald-700/70 hover:text-emerald-900 p-0.5"
-                    aria-label="Close ChatGPT prompt box"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <p className="text-[11px] text-emerald-800">
-                  Prompt uses your saved details: Before {shownBeforeKg} kg → After {shownAfterKg} kg
-                  {usableDuration ? ` (${displayDuration})` : ''}.
-                </p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const dynamicPrompt = buildCollageChatGptPrompt({
-                      memberName: shareCardUserName || '',
-                      beforeWeightKg: shownBeforeKg,
-                      afterWeightKg: shownAfterKg,
-                      durationText: usableDuration ? displayDuration : '',
-                    });
-                    let copied = false;
-                    try {
-                      copied = await copyTransformCollagePrompt(dynamicPrompt);
-                    } catch {
-                      copied = false;
-                    }
-                    setPromptCopied(Boolean(copied));
-                    setChatGptModalOpen(true);
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold transition-colors"
-                >
-                  {promptCopied ? 'Prompt & link copied — view steps' : 'Copy and open ChatGPT'}
-                </button>
-              </div>
-            )}
-            <ChatGptCollageGuideModal
-              isOpen={editable && chatGptModalOpen}
-              onClose={() => setChatGptModalOpen(false)}
-              onOpenedChatGpt={() => {
-                setChatGptModalOpen(false);
-                setCollageGuideOpen(false);
-              }}
-              memberName={shareCardUserName || ''}
-              beforeWeightKg={shownBeforeKg}
-              afterWeightKg={shownAfterKg}
-              durationText={usableDuration ? displayDuration : ''}
-              promptCopied={promptCopied}
-              onPromptCopiedChange={setPromptCopied}
-            />
 
             <input
               ref={collageGalRef}

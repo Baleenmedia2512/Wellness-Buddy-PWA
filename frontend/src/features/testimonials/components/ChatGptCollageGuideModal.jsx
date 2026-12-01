@@ -81,17 +81,10 @@ export default function ChatGptCollageGuideModal({
           </button>
         </div>
 
-        <ol className="space-y-1.5 text-xs text-gray-700 list-decimal list-inside">
-          <li>
-            Upload 2 photos in order: <span className="font-semibold text-gray-900">BEFORE</span>,{' '}
-            <span className="font-semibold text-gray-900">AFTER</span>.
-          </li>
-          <li>Paste the copied prompt and send it.</li>
-          <li>Download the collage image from ChatGPT.</li>
-          <li>
-            Upload it back in the <span className="font-semibold text-gray-900">Transformation photo box</span>.
-          </li>
-        </ol>
+        <p className="text-xs text-gray-700 leading-relaxed">
+          Once ChatGPT is opened, upload 2 photos (<span className="font-semibold text-gray-900">BEFORE</span> and{' '}
+          <span className="font-semibold text-gray-900">AFTER</span>).
+        </p>
 
         <div className="rounded-xl border border-gray-200 bg-gray-50 p-2.5 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
