@@ -117,12 +117,12 @@ Create a vertical 2-panel photo collage that fills the frame cleanly with minima
 ${nameLine}
 
 1. LEFT PANEL – BEFORE
-- Display the user's original BEFORE photograph.
+- Use the user's uploaded BEFORE photograph (after mandatory straighten below).
 - Add a rounded dark blue header at the top with the text "BEFORE".
 ${beforeWeightLine}
 
 2. RIGHT PANEL – AFTER
-- Display the user's AFTER photograph.
+- Use the user's uploaded AFTER photograph (after mandatory straighten below).
 - Add a rounded pink/magenta header at the top with the text "AFTER".
 ${afterWeightLine}
 
@@ -148,13 +148,24 @@ ${bottomSection}
 - High-resolution, sharp, realistic photography.
 - Maintain consistent spacing and alignment.
 
+**MANDATORY — STRAIGHTEN EVERY UPLOADED PHOTO (BEFORE AND AFTER):**
+- Users often upload phone photos that are tilted / crooked. Do NOT place a tilted photo into either panel as-is.
+- For BOTH the BEFORE panel and the AFTER panel, you MUST deskew / rotate / crop the full image first so the final panel shows a perfectly upright view.
+- Person must stand straight (spine upright, not leaning with the camera tilt).
+- Background must also be straight: wardrobe doors, wall edges, door frames, floor lines, and any vertical lines must be parallel to the panel edges (true vertical / true horizontal — zero remaining slant).
+- Apply this straighten step independently to each uploaded photo (especially AFTER if it is tilted).
+- Reject a tilted result: if wardrobe lines still lean inside the AFTER (or BEFORE) frame, straighten again before finishing.
+- Only after both photos are fully straightened, place them into the 2 panels.
+
 **IMPORTANT PHOTO INSTRUCTIONS:**
-- Use the exact uploaded photographs.
+- Use the exact uploaded photographs as the source (same person, same clothes, same scene) — only orientation/crop straighten is allowed.
 - Preserve the person's original face, identity, hairstyle and natural appearance.
+- Keep the face as the clear focus of each panel (sharp, centered, and recognizable).
+- While straightening: do NOT alter or regenerate the face — keep the same facial features, expression, skin tone, age, and likeness.
 - Do not replace the person with an AI-generated person.
 - Do not artificially change body shape, facial features or skin tone.
 - Preserve the original clothing and photographic details.
-- Fit each photo naturally inside its panel without stretching.
+- Fit each straightened photo naturally inside its panel without stretching or warping the face.
 - Do not create additional people.
 - Do not invent missing transformation results.
 
@@ -165,7 +176,7 @@ Do not invent or modify any numbers.
 Keep all text readable and correctly spelled.
 
 **FINAL OUTPUT:**
-A visually stunning, professional Before–After weight-loss transformation poster, closely matching the supplied design reference.`;
+A visually stunning, professional Before–After transformation poster with BOTH photo panels fully straightened (person + background upright), closely matching the supplied design reference.`;
 }
 
 export const COLLAGE_CHATGPT_PROMPT = buildCollageChatGptPrompt();

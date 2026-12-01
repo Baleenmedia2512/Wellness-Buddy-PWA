@@ -19,6 +19,13 @@ describe('collage ChatGPT prompt', () => {
     assert.match(COLLAGE_CHATGPT_PROMPT, /vertical 2-panel photo collage/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /do not invent or display any placeholder name/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /Preserve the person's original face, identity/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /MANDATORY — STRAIGHTEN EVERY UPLOADED PHOTO/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /Do NOT place a tilted photo into either panel as-is/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /Background must also be straight/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /especially AFTER if it is tilted/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /do NOT alter or regenerate the face/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /Keep the face as the clear focus/i);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /BOTH photo panels fully straightened/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /Do not invent or modify any numbers/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /DISCLAIMER/);
     assert.match(COLLAGE_CHATGPT_PROMPT, /dark green rounded pill\/bar disclaimer box/i);

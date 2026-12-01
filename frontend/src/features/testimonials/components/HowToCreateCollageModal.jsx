@@ -77,14 +77,23 @@ export default function HowToCreateCollageModal({
           ))}
         </ol>
 
-        <button
-          type="button"
-          onClick={handlePrimary}
-          className="w-full py-2.5 px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 text-center transition-colors"
-        >
-          <Images className="h-3.5 w-3.5 shrink-0" />
-          Create transformation image through ChatGPT
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={handlePrimary}
+            className="w-full py-2.5 px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 text-center transition-colors"
+          >
+            <Images className="h-3.5 w-3.5 shrink-0" />
+            Create transformation image through ChatGPT
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2.5 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-bold transition-colors"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     </div>,
     document.body,

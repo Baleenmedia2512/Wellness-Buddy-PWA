@@ -266,16 +266,39 @@ function VisibleTransformationCard({ testimonial, userName }) {
 // VideoThumbnailBtn replaced by VideoThumbnailCard (imported above)
 // â”€â”€ Upload completeness badge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-function CompletenessBadge({ level, filledCount, totalSlots }) {
-  const cfg = UPLOAD_FILTER_CFG[level] ?? UPLOAD_FILTER_CFG[UPLOAD_FILTERS.NOT_UPLOADED];
-  const { label, Icon, badgeCls } = cfg;
-  const text =
-    level === UPLOAD_FILTERS.NOT_UPLOADED ? label : `${label} (${filledCount}/${totalSlots})`;
+/**
+ * Submit-for-approval status under the member name (replaces Partial x/y slot count).
+ * Verified shows green tick + "Verified" text here — not on the photo.
+ */
+function ApprovalStatusBadge({ testimonial }) {
+  const status = String(testimonial?.status || '').toLowerCase();
+  const awaiting = status === 'pending'
+    || Boolean(testimonial?.hasPendingOtp)
+    || Boolean(testimonial?.otpPending);
+  const rejected = status === 'rejected' || Boolean(testimonial?.coachRejected);
+  const verified = status === 'verified';
+
+  let label = 'Not submitted';
+  let badgeCls = 'bg-gray-700 text-white border-gray-800 shadow-sm';
+  let Icon = AlertCircle;
+  if (verified) {
+    label = 'Verified';
+    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200';
+    Icon = CheckCircle;
+  } else if (rejected) {
+    label = 'Rejected';
+    badgeCls = 'bg-red-600 text-white border-red-700 shadow-md shadow-red-200';
+    Icon = AlertCircle;
+  } else if (awaiting) {
+    label = 'Submitted for approval';
+    badgeCls = 'bg-amber-500 text-white border-amber-600 shadow-md shadow-amber-200';
+    Icon = Clock;
+  }
 
   return (
-    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeCls}`}>
-      <Icon className="h-3 w-3 shrink-0" />
-      {text}
+    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide border ${badgeCls}`}>
+      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {label}
     </span>
   );
 }
@@ -295,18 +318,17 @@ function TeamComplianceInline({ userName, teamStats, onComplianceClick, onProfil
   if (!teamStats?.totalMembers) {
     return <p className="text-sm">{memberName}</p>;
   }
-  const scoreNum = Number(teamStats.uploadPercentage ?? 0);
-  const colorClass = teamComplianceColorClass(scoreNum);
-  const uploaded = teamStats.uploaded ?? teamStats.uploadedMembers?.length ?? 0;
+  // Team posted-person counts are no longer shown next to the name —
+  // approval status lives in ApprovalStatusBadge below.
   return (
     <p className="text-sm font-medium flex items-baseline gap-2 min-w-0 flex-wrap">
       {memberName}
       <button
         type="button"
         onClick={onComplianceClick}
-        className={`text-[11px] whitespace-nowrap flex-shrink-0 cursor-pointer underline-offset-2 hover:underline ${colorClass}`}
+        className="text-[11px] whitespace-nowrap flex-shrink-0 cursor-pointer underline-offset-2 hover:underline text-gray-500"
       >
-        Team {formatPercentage(teamStats.uploadPercentage)}% ({uploaded}/{teamStats.totalMembers})
+        Team
       </button>
     </p>
   );
@@ -683,7 +705,7 @@ function MemberCard({
   const detailInFlightRef = useRef(null);
   // Mine card: always prefer parent row after server refresh (photos + signed URLs).
   const testimonial = editable ? row.testimonial : (detailTestimonial || row.testimonial);
-  const { level, filledCount, totalSlots } = computeMemberCompleteness({
+  const { level } = computeMemberCompleteness({
     ...row,
     testimonial,
   });
@@ -1802,7 +1824,6 @@ function MemberCard({
     return full;
   }, [ensureDetail]);
 
-  const isVerified = testimonial?.status === 'verified';
   const resultVideoUrl = resolveResultVideoUrl(testimonial);
   const healthVideoThumb = getCachedVideoThumbnail(testimonial?.healthVideoUrl);
   const businessVideoThumb = getCachedVideoThumbnail(testimonial?.businessVideoUrl);
@@ -1941,7 +1962,7 @@ function MemberCard({
             onProfileClick={user?.userId != null ? () => setProfileOpen(true) : undefined}
           />
           <div className="mt-0.5">
-            <CompletenessBadge level={level} filledCount={filledCount} totalSlots={totalSlots} />
+            <ApprovalStatusBadge testimonial={testimonial} />
           </div>
         </div>
         {!editable && canSharePhoto && (
@@ -1960,46 +1981,22 @@ function MemberCard({
         {/* Transformation collage — + → weight form → ChatGPT prompt → upload */}
         {(editable || (!showBrandedCard && testimonial && (testimonial.beforeImageUrl || testimonial.afterImageUrl))) && (
           <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
-            <div className="flex items-center justify-between px-3 pt-3 pb-2 gap-2">
-              <div className="w-20 shrink-0 flex items-center justify-start">
-                {isVerified && hasCollageImage ? (
-                  <span
-                    className="h-7 w-7 rounded-full bg-green-500 text-white shadow flex items-center justify-center"
-                    aria-label="Verified"
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <path d="M20 6L9 17l-5-5" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </span>
-                ) : null}
-              </div>
-              <p className="min-w-0 text-sm font-bold text-gray-900 text-center">
-                Transformation
+            <div className="flex items-center gap-2 px-3 pt-3 pb-2">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
+                <Images className="h-3 w-3 shrink-0" />
+                Before and after picture
               </p>
-              <div className="w-20 shrink-0 flex items-center justify-end gap-1.5">
-                {editable && (hasCollageMeta || hasCollageImage) ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => openCollageMetaForm({ forChatGpt: false })}
-                      disabled={deletingCollage}
-                      className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full bg-gray-800 text-white disabled:opacity-50"
-                      aria-label="Edit transformation details"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { void clearCollageSlot(); }}
-                      disabled={deletingCollage}
-                      className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full bg-red-50 text-red-600 border border-red-100 disabled:opacity-50"
-                      aria-label="Delete transformation"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                ) : null}
-              </div>
+              {editable && (hasCollageMeta || hasCollageImage) ? (
+                <button
+                  type="button"
+                  onClick={() => { void clearCollageSlot(); }}
+                  disabled={deletingCollage}
+                  className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full bg-red-50 text-red-600 border border-red-100 disabled:opacity-50"
+                  aria-label="Delete before and after picture"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
             </div>
 
             <div className="relative px-3 pb-3">
@@ -2248,7 +2245,7 @@ function MemberCard({
                   Rejected — not accepted by coach
                 </p>
                 <p className="text-xs text-red-700 leading-relaxed">
-                  Your sponsor did not accept this transformation update. Please update your photo or details and submit again for approval.
+                  Your sponsor did not accept this transformation update. Please ask your sponsor to know the reason.
                 </p>
               </div>
             )}
@@ -2259,7 +2256,7 @@ function MemberCard({
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
-                    <Video className="h-3 w-3 shrink-0" /> Result Video
+                    <Video className="h-3 w-3 shrink-0" /> Video
                     <span className="font-normal normal-case tracking-normal">· max {MAX_HEALTH_VIDEO_MB} MB each</span>
                   </p>
                   {!showBrandedCard && canShareVideo && (
@@ -2280,7 +2277,7 @@ function MemberCard({
                 )}
                 <div className="flex flex-col gap-3">
                   <div className="space-y-1">
-                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Result</p>
+                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
                     {editable ? (
                       <div className="relative">
                         {draftHealthPreview || testimonial?.healthVideoUrl ? (
@@ -2288,7 +2285,7 @@ function MemberCard({
                             <VideoThumbnailCard
                               url={testimonial?.healthVideoUrl ?? null}
                               localPreviewUrl={draftHealthPreview}
-                              label="Health Results"
+                              label="Health Video"
                               accentColor="bg-green-600"
                               onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
                             />
@@ -2303,7 +2300,7 @@ function MemberCard({
                         ) : (
                           <button type="button" onClick={() => healthVidRef.current?.click()}
                             className="w-full flex items-center justify-center bg-gray-50 border-2 border-dashed border-green-300 rounded-xl py-8 hover:bg-green-50 transition-colors"
-                            aria-label="Add health result video">
+                            aria-label="Add health video">
                             <Plus className="h-7 w-7 text-green-400" />
                           </button>
                         )}
@@ -2325,7 +2322,7 @@ function MemberCard({
                     ) : (
                       <VideoThumbnailCard
                         url={testimonial?.healthVideoUrl ?? null}
-                        label="Health Results"
+                        label="Health Video"
                         accentColor="bg-green-600"
                         onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
                       />
@@ -2333,7 +2330,7 @@ function MemberCard({
                     {renderSubmitControls('health')}
                   </div>
                   <div className="space-y-1">
-                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Result</p>
+                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Video</p>
                     {editable ? (
                       <div className="relative">
                         {draftBusinessPreview || testimonial?.businessVideoUrl ? (
@@ -2341,7 +2338,7 @@ function MemberCard({
                             <VideoThumbnailCard
                               url={testimonial?.businessVideoUrl ?? null}
                               localPreviewUrl={draftBusinessPreview}
-                              label="Business Results"
+                              label="Business Video"
                               accentColor="bg-blue-600"
                               onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
                             />
@@ -2356,7 +2353,7 @@ function MemberCard({
                         ) : (
                           <button type="button" onClick={() => businessVidRef.current?.click()}
                             className="w-full flex items-center justify-center bg-gray-50 border-2 border-dashed border-blue-300 rounded-xl py-8 hover:bg-blue-50 transition-colors"
-                            aria-label="Add business result video">
+                            aria-label="Add business video">
                             <Plus className="h-7 w-7 text-blue-400" />
                           </button>
                         )}
@@ -2378,7 +2375,7 @@ function MemberCard({
                     ) : (
                       <VideoThumbnailCard
                         url={testimonial?.businessVideoUrl ?? null}
-                        label="Business Results"
+                        label="Business Video"
                         accentColor="bg-blue-600"
                         onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
                       />
@@ -2462,7 +2459,7 @@ function MemberCard({
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
                         <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
-                          <Video className="h-3 w-3 shrink-0" /> Result Video
+                          <Video className="h-3 w-3 shrink-0" /> Video
                         </p>
                         {canShareVideo && (
                           <TransformationShareActions
@@ -2476,21 +2473,21 @@ function MemberCard({
                       </div>
                       <div className="flex gap-3">
                         <div className="flex-1 space-y-1">
-                          <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health</p>
+                          <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
                           <VideoThumbnailCard
                             url={testimonial?.healthVideoUrl ?? null}
                             localPreviewUrl={draftHealthPreview}
-                            label="Health Results"
+                            label="Health Video"
                             accentColor="bg-green-600"
                             onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
                           />
                         </div>
                         <div className="flex-1 space-y-1">
-                          <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business</p>
+                          <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Video</p>
                           <VideoThumbnailCard
                             url={testimonial?.businessVideoUrl ?? null}
                             localPreviewUrl={draftBusinessPreview}
-                            label="Business Results"
+                            label="Business Video"
                             accentColor="bg-blue-600"
                             onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
                           />
