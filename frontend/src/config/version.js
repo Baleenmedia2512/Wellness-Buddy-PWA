@@ -76,7 +76,7 @@ export const APP_VERSION = {
   // Current version number (displayed to users)
   // App semver (X-App-Version). iOS App Store marketing string may stay on
   // rejected 3.5.6 in Info.plist while this build number increments.
-  VERSION: '3.5.9',
+  VERSION: '3.5.8',
   
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
@@ -88,14 +88,14 @@ export const APP_VERSION = {
   IOS_BUILD_NUMBER: 92,
   
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.9',
+  RELEASE_NAME: 'Version  3.5.8',
   
   // Build date
   BUILD_DATE: '2026-12-01',
   
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 90, versionName: '3.5.9' },
+    ANDROID: { versionCode: 90, versionName: '3.5.8' },
     IOS: { buildNumber: 92, versionName: '3.5.6' },
   },
 };
@@ -103,8 +103,8 @@ export const APP_VERSION = {
 /**
  * 📋 CHANGE LOG
  *
- * Version 3.5.9 (Code 90 / iOS build 92) - 2026-12-01
- *   🔐 Profile gated fields: first fill also needs coach OTP (ADR-0018 amend)
+ * Version 3.5.8 (Code 90 / iOS build 92) - 2026-12-01
+ *   🔐 Profile gated fields: later changes need coach OTP; first fill free (ADR-0018)
  *
  * Version 3.5.6 (iOS build 91) - 2026-11-25 [iOS App Store 5.1.1(iv)]
  *   🔒 Location soft like Camera — no Allow Again / Exit / GPS app block after Deny
