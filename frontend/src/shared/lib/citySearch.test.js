@@ -75,20 +75,27 @@ describe('searchCities', () => {
     assert.equal(called, false);
   });
 
-  it('parses Nominatim results and fails soft on network errors', async () => {
+  it('parses Nominatim results, passes identifying headers, and fails soft on network errors', async () => {
+    let seenHeaders = null;
     const okRes = await searchCities('Madurai', {
-      fetchImpl: async () => ({
-        ok: true,
-        json: async () => [
-          {
-            class: 'place',
-            name: 'Madurai',
-            address: { city: 'Madurai', state: 'Tamil Nadu', country: 'India' },
-          },
-        ],
-      }),
+      fetchImpl: async (_url, init) => {
+        seenHeaders = init?.headers || null;
+        return {
+          ok: true,
+          json: async () => [
+            {
+              class: 'place',
+              name: 'Madurai',
+              address: { city: 'Madurai', state: 'Tamil Nadu', country: 'India' },
+            },
+          ],
+        };
+      },
     });
     assert.deepEqual(okRes, [{ name: 'Madurai', subtitle: 'Tamil Nadu, India' }]);
+    assert.equal(seenHeaders?.['User-Agent'], 'WellnessBuddy/1.0');
+    assert.equal(seenHeaders?.Accept, 'application/json');
+    assert.equal(seenHeaders?.['Accept-Language'], 'en');
 
     const errRes = await searchCities('UnknownPlace123', {
       fetchImpl: async () => {
