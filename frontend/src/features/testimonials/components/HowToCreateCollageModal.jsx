@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Images, X } from 'lucide-react';
 
 const STEPS = [
   'Tap "Create transformation image through ChatGPT".',
@@ -12,9 +12,22 @@ const STEPS = [
 
 /**
  * Simple visual guide showing a sample collage and short steps for ChatGPT.
+ * Primary action opens the ChatGPT collage flow (replaces former "Got it").
  */
-export default function HowToCreateCollageModal({ isOpen, onClose }) {
+export default function HowToCreateCollageModal({
+  isOpen,
+  onClose,
+  onCreateChatGpt = null,
+}) {
   if (!isOpen || typeof document === 'undefined') return null;
+
+  const handlePrimary = () => {
+    if (typeof onCreateChatGpt === 'function') {
+      onCreateChatGpt();
+      return;
+    }
+    onClose?.();
+  };
 
   return createPortal(
     <div
@@ -66,10 +79,11 @@ export default function HowToCreateCollageModal({ isOpen, onClose }) {
 
         <button
           type="button"
-          onClick={onClose}
-          className="w-full py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold transition-colors"
+          onClick={handlePrimary}
+          className="w-full py-2.5 px-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 text-center transition-colors"
         >
-          Got it
+          <Images className="h-3.5 w-3.5 shrink-0" />
+          Create transformation image through ChatGPT
         </button>
       </div>
     </div>,

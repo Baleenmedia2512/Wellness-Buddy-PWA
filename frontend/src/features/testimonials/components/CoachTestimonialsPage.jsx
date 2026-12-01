@@ -870,17 +870,24 @@ function MemberCard({
   const businessVidRef = useRef(null);
 
   // dirtySlots: only include 'before'/'after' when new IMAGE was selected
-  // weight/goal/duration-only changes still trigger Submit but don't appear in email photo diff
   const dirtySlots = [
     draftBefore?.imageBase64 && 'before',
     draftAfter?.imageBase64 && 'after',
     draftHealthPath && 'health',
     draftBusinessPath && 'business',
   ].filter(Boolean);
-  // hasDirtySlots: true for ANY pending change including weight-only edits or video drafts
+  // Submit for Approval is for uploaded media only — ChatGPT before/after weight +
+  // time (weight-only drafts) must not enable the button.
+  const hasPendingPhotoUpload = Boolean(
+    draftBefore?.imageBase64
+    || draftBefore?.previewUrl
+    || draftAfter?.imageBase64
+    || draftAfter?.previewUrl,
+  );
+  const hasPendingCollageClear = draftBefore?.cleared === true || draftAfter?.cleared === true;
   const hasDirtySlots = dirtySlots.length > 0
-    || (draftBefore != null && draftBefore.cleared !== true)
-    || (draftAfter != null && draftAfter.cleared !== true)
+    || hasPendingPhotoUpload
+    || hasPendingCollageClear
     || !!draftHealthPreview
     || !!draftBusinessPreview
     || !!draftHealthPath
@@ -1125,7 +1132,8 @@ function MemberCard({
     setCollageImageBroken(false);
     setCollageMetaSaved(true);
     setChatGptFlowActive(true);
-    setActiveSubmitSection('transformation');
+    // Do not arm Submit for Approval here — weights alone are for ChatGPT;
+    // Submit enables only after a collage photo is uploaded.
     setPickerSlot(null);
     void refreshCurrentWeight();
   }, [
@@ -1859,8 +1867,10 @@ function MemberCard({
   );
 
   const hasTransformationDirty = Boolean(
-    (draftBefore && draftBefore.cleared !== true)
-    || (draftAfter && draftAfter.cleared !== true),
+    hasPendingPhotoUpload
+    || hasPendingCollageClear
+    || dirtySlots.includes('before')
+    || dirtySlots.includes('after'),
   );
   const hasHealthVideoDirty = Boolean(draftHealthPreview || draftHealthPath);
   const hasBusinessVideoDirty = Boolean(draftBusinessPreview || draftBusinessPath);
@@ -2021,7 +2031,7 @@ function MemberCard({
                     <>
                       <Plus className="h-7 w-7 text-green-400" />
                       <span className="text-[10px] font-bold text-green-700 px-2">
-                        {promptCopied ? 'Prompt copied — tap to upload collage' : 'Tap to add photo'}
+                        {promptCopied ? 'Prompt copied — tap to upload collage' : 'Tap to upload photo from gallery'}
                       </span>
                     </>
                   ) : (
@@ -2048,15 +2058,7 @@ function MemberCard({
                   className="w-full py-2 px-3 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <HelpCircle className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-                  How to create
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openCollageMetaForm({ forChatGpt: true })}
-                  className="w-full py-2.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 text-center transition-colors"
-                >
-                  <Images className="h-3.5 w-3.5 shrink-0" />
-                  Create transformation image through ChatGPT
+                  Before and after photo guide
                 </button>
               </div>
             )}
@@ -2124,7 +2126,7 @@ function MemberCard({
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900"
                       >
                         <HelpCircle className="h-3.5 w-3.5" />
-                        How to create
+                        Before and after photo guide
                       </button>
                     </div>
                     <label className="block">
@@ -2202,6 +2204,10 @@ function MemberCard({
                 <HowToCreateCollageModal
                   isOpen={editable && howToCreateOpen}
                   onClose={() => setHowToCreateOpen(false)}
+                  onCreateChatGpt={() => {
+                    setHowToCreateOpen(false);
+                    openCollageMetaForm({ forChatGpt: true });
+                  }}
                 />
 
                 <input
