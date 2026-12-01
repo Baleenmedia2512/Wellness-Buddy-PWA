@@ -125,7 +125,6 @@ export default function FieldCollectionPrompt({ user, prompt, apiBaseUrl, onDone
                     action: 'filled',
                     apiBaseUrl,
                   });
-                  if (Number(prompt.askEveryDays) === 0) deferFieldForSession(userId, prompt.key);
                   return true;
                 }
                 if (!EVENT_LEVEL_OPTIONS.includes(value)) {
@@ -180,7 +179,6 @@ export default function FieldCollectionPrompt({ user, prompt, apiBaseUrl, onDone
                 action: 'filled',
                 apiBaseUrl,
               });
-              if (Number(prompt.askEveryDays) === 0) deferFieldForSession(userId, prompt.key);
               return true;
             };
 

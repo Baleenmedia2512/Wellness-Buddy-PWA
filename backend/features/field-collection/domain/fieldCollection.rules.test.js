@@ -81,7 +81,7 @@ describe('normalizeFieldPolicy', () => {
     assert.equal(position.locked, false);
   });
 
-  it('asks again the same day when every days is 0 and the value is still empty', () => {
+  it('clamps every days of 0 to 1 and waits that many days after onboarding', () => {
     const fields = normalizeFieldPolicy([{
       key: 'currentWeight',
       phase: 'scheduled',
@@ -90,47 +90,45 @@ describe('normalizeFieldPolicy', () => {
       mustFillWithinDays: 3,
     }]);
     const weight = fields.find((field) => field.key === 'currentWeight');
-    assert.equal(weight.askEveryDays, 0);
+    assert.equal(weight.askEveryDays, 1);
 
-    const empty = planCollectionStep({
+    const onboardingDay = planCollectionStep({
       fields,
       values: { ...filledEntry, currentWeight: '', weightRecordedAt: null },
-      states: {
-        currentWeight: {
-          skipCount: 1,
-          cycleStartedAt: TODAY,
-          lastFilledAt: null,
-          lastSkippedAt: TODAY,
-        },
-      },
+      states: settledStates(),
       role: 'member',
       now: NOW,
+      onboardedAt: TODAY,
     });
-    assert.equal(empty.step, 'scheduled');
-    assert.equal(empty.scheduled.key, 'currentWeight');
-    assert.equal(empty.scheduled.mode, 'ask_skippable');
+    assert.notEqual(onboardingDay.scheduled?.key, 'currentWeight');
+
+    const dueDay = planCollectionStep({
+      fields,
+      values: { ...filledEntry, currentWeight: '', weightRecordedAt: null },
+      states: settledStates(),
+      role: 'member',
+      now: NOW,
+      onboardedAt: YESTERDAY,
+    });
+    assert.equal(dueDay.step, 'scheduled');
+    assert.equal(dueDay.scheduled.key, 'currentWeight');
+    assert.equal(dueDay.scheduled.mode, 'ask_skippable');
 
     const filled = planCollectionStep({
       fields,
       values: { ...filledEntry, currentWeight: 70, weightRecordedAt: TODAY },
-      states: {
-        currentWeight: {
-          skipCount: 1,
-          cycleStartedAt: TODAY,
-          lastFilledAt: null,
-          lastSkippedAt: TODAY,
-        },
-      },
+      states: settledStates(),
       role: 'member',
       now: NOW,
+      onboardedAt: YESTERDAY,
     });
     assert.notEqual(filled.scheduled?.key, 'currentWeight');
   });
 
-  it('moves past a same-day field after it was handled in this visit', () => {
+  it('moves past a field after it was handled in this visit', () => {
     const fields = defaultFieldPolicy().map((field) => (
       field.key === 'currentWeight'
-        ? { ...field, askEveryDays: 0, maxSkips: 2, mustFillWithinDays: 3 }
+        ? { ...field, askEveryDays: 1, maxSkips: 2, mustFillWithinDays: 3 }
         : field
     ));
     const plan = planCollectionStep({
@@ -151,10 +149,10 @@ describe('normalizeFieldPolicy', () => {
     assert.notEqual(plan.scheduled?.key, 'currentWeight');
   });
 
-  it('honors session defer after the last remaining skip when every days is 0', () => {
+  it('honors session defer after the last remaining skip', () => {
     const fields = defaultFieldPolicy().map((field) => (
       field.key === 'fatPercent'
-        ? { ...field, askEveryDays: 0, maxSkips: 1, mustFillWithinDays: 1 }
+        ? { ...field, askEveryDays: 1, maxSkips: 1, mustFillWithinDays: 1 }
         : field
     ));
     const plan = planCollectionStep({
@@ -320,7 +318,7 @@ describe('planCollectionStep', () => {
   it('does not ask community position again when the profile already has one', () => {
     const fields = defaultFieldPolicy().map((field) => (
       field.key === 'communityPosition'
-        ? { ...field, phase: 'scheduled', askEveryDays: 0, maxSkips: 2, mustFillWithinDays: 3 }
+        ? { ...field, phase: 'scheduled', askEveryDays: 1, maxSkips: 2, mustFillWithinDays: 3 }
         : field
     ));
     const plan = planCollectionStep({
@@ -334,7 +332,7 @@ describe('planCollectionStep', () => {
     assert.notEqual(plan.scheduled?.key, 'communityPosition');
   });
 
-  it('asks a later community position with a skip', () => {
+  it('does not ask a later community position on the onboarding day', () => {
     const fields = defaultFieldPolicy().map((field) => (
       field.key === 'communityPosition'
         ? { ...field, phase: 'scheduled', askEveryDays: 1, maxSkips: 2, mustFillWithinDays: 3 }
@@ -346,6 +344,24 @@ describe('planCollectionStep', () => {
       states: settledStates(),
       role: 'member',
       now: NOW,
+      onboardedAt: TODAY,
+    });
+    assert.notEqual(plan.scheduled?.key, 'communityPosition');
+  });
+
+  it('asks a later community position with a skip once every days after onboarding have passed', () => {
+    const fields = defaultFieldPolicy().map((field) => (
+      field.key === 'communityPosition'
+        ? { ...field, phase: 'scheduled', askEveryDays: 1, maxSkips: 2, mustFillWithinDays: 3 }
+        : field
+    ));
+    const plan = planCollectionStep({
+      fields,
+      values: { ...filledEntry, communityPosition: '' },
+      states: settledStates(),
+      role: 'member',
+      now: NOW,
+      onboardedAt: YESTERDAY,
     });
     assert.equal(plan.step, 'scheduled');
     assert.equal(plan.scheduled.key, 'communityPosition');
@@ -425,13 +441,14 @@ describe('planCollectionStep', () => {
     assert.equal(plan.step, 'done');
   });
 
-  it('does not ask a filled weight again, and still asks an empty weight', () => {
+  it('does not ask a filled weight again, and still asks an empty weight after onboarding delay', () => {
     const filledYesterday = planCollectionStep({
       fields: defaultFieldPolicy(),
       values: { ...filledEntry, currentWeight: 70, weightRecordedAt: YESTERDAY },
       states: settledStates(),
       role: 'member',
       now: NOW,
+      onboardedAt: YESTERDAY,
     });
     assert.notEqual(filledYesterday.scheduled?.key, 'currentWeight');
 
@@ -441,6 +458,7 @@ describe('planCollectionStep', () => {
       states: settledStates(),
       role: 'member',
       now: NOW,
+      onboardedAt: YESTERDAY,
     });
     assert.equal(empty.step, 'scheduled');
     assert.equal(empty.scheduled.key, 'currentWeight');
@@ -454,6 +472,7 @@ describe('planCollectionStep', () => {
       }),
       role: 'member',
       now: NOW,
+      onboardedAt: YESTERDAY,
     });
     assert.equal(blocked.scheduled.key, 'currentWeight');
     assert.equal(blocked.scheduled.mode, 'ask_blocking');
@@ -512,7 +531,7 @@ describe('planCollectionStep', () => {
   it('closes a skipped field for this visit and asks again on the next open', () => {
     const fields = defaultFieldPolicy().map((field) => (
       field.key === 'herbalifeJoinedOn'
-        ? { ...field, phase: 'scheduled', askEveryDays: 0, maxSkips: 1, mustFillWithinDays: 3 }
+        ? { ...field, phase: 'scheduled', askEveryDays: 1, maxSkips: 1, mustFillWithinDays: 3 }
         : field
     ));
     const skipped = {
@@ -537,7 +556,14 @@ describe('planCollectionStep', () => {
     const nextOpen = planCollectionStep({
       fields,
       values: { ...filledEntry, herbalifeJoinedOn: '' },
-      states: settledStates(skipped),
+      states: settledStates({
+        herbalifeJoinedOn: {
+          skipCount: 1,
+          cycleStartedAt: YESTERDAY,
+          lastFilledAt: null,
+          lastSkippedAt: YESTERDAY,
+        },
+      }),
       role: 'member',
       now: NOW,
     });
@@ -561,13 +587,13 @@ describe('planCollectionStep', () => {
     assert.deepEqual(plan.profileFields, ['professionalTitle']);
   });
 
-  it('does not reopen About you after a joining date is already stored (ask later every 0 days)', () => {
+  it('does not reopen About you after a joining date is already stored (ask later)', () => {
     const fields = defaultFieldPolicy().map((field) => (
       field.key === 'herbalifeJoinedOn'
         ? {
           ...field,
           phase: 'scheduled',
-          askEveryDays: 0,
+          askEveryDays: 1,
           maxSkips: 2,
           mustFillWithinDays: 3,
         }
@@ -613,7 +639,7 @@ describe('planCollectionStep', () => {
         ? {
           ...field,
           phase: 'scheduled',
-          askEveryDays: 0,
+          askEveryDays: 1,
           maxSkips: 0,
           mustFillWithinDays: 3,
         }

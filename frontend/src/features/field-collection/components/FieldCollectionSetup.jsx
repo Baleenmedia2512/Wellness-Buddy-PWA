@@ -143,7 +143,7 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
                     ? 'On the profile only. Members are not stopped. Switch this when you are ready to mandate it.'
                     : field.phase === 'entry'
                       ? 'Mandated now. The member cannot continue until this is filled.'
-                      : 'Mandate on a schedule. Set how often it is asked, how many skips, and the day it must be filled.'}
+                      : 'Mandate on a schedule. Every (days) is days after onboarding before the first ask (1 or more; 0 is not allowed). Then set skips and the must-fill day.'}
                 </p>
               </label>
             </div>
@@ -153,8 +153,19 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
                   Every (days)
                   <input
                     inputMode="numeric"
+                    min={1}
                     value={field.askEveryDays ?? ''}
-                    onChange={(e) => updateField(field.key, { askEveryDays: e.target.value })}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        updateField(field.key, { askEveryDays: '' });
+                        return;
+                      }
+                      const n = parseInt(raw, 10);
+                      updateField(field.key, {
+                        askEveryDays: Number.isFinite(n) && n < 1 ? 1 : raw,
+                      });
+                    }}
                     className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
                   />
                 </label>
