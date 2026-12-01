@@ -675,6 +675,61 @@ const UserProfilePage = ({
     }
   }, [pendingProfileChange, profileChangeOtpMeta, user, accountEmail]);
 
+  // Email Approve happens outside the app — poll / focus-refresh until pending
+  // gated values are present on the profile, then reload the form.
+  useEffect(() => {
+    if (!profileChangeOtpOpen) return undefined;
+    const pending = pendingProfileChange || profileChangeOtpMeta?.pendingProfile;
+    if (!pending || typeof pending !== 'object') return undefined;
+
+    let cancelled = false;
+    const checkApproved = async () => {
+      try {
+        const result = await fetchProfile({
+          ...(sessionUserId ? { userId: sessionUserId } : {}),
+          ...(accountEmail ? { email: accountEmail } : {}),
+          cacheBust: true,
+        });
+        if (cancelled || !result?.data) return;
+        const existing = gatedSnapshotFromProfile(result.data);
+        const stillPending = classifyProfileGatedChanges({
+          existing,
+          incoming: pending,
+          requireOtpForFirstFill: firstFillNeedsOtp,
+        });
+        if (stillPending.needsOtp) return;
+        setProfileChangeOtpOpen(false);
+        setPendingProfileChange(null);
+        setProfileChangeOtpMeta(null);
+        setProfileChangeOtpError('');
+        setSuccessMessage('Coach approved. Your profile updates are saved.');
+        await loadProfile({ cacheBust: true });
+      } catch {
+        // Keep waiting — coach may not have approved yet / network blip.
+      }
+    };
+
+    const onFocus = () => { checkApproved(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    const timer = setInterval(checkApproved, 8000);
+    checkApproved();
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      clearInterval(timer);
+    };
+  }, [
+    profileChangeOtpOpen,
+    pendingProfileChange,
+    profileChangeOtpMeta,
+    sessionUserId,
+    accountEmail,
+    firstFillNeedsOtp,
+    loadProfile,
+  ]);
+
   const handleHeightRequestOtp = useCallback(async (nextHeight) => {
     setHeightOtpError('');
     setSuccessMessage('');
@@ -1315,6 +1370,7 @@ const UserProfilePage = ({
                 setPendingProfileChange(null);
                 setProfileChangeOtpMeta(null);
                 setProfileChangeOtpError('');
+                loadProfile({ cacheBust: true }).catch(() => {});
               }}
             />
             {profileChangeOtpError ? (
