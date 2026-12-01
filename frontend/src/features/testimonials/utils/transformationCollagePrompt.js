@@ -1,5 +1,5 @@
 /**
- * ChatGPT prompt for Before | After | Now → one transformation poster collage.
+ * ChatGPT prompt for Before | After → one transformation poster collage.
  * Dynamically embeds user Before/After weights, weight change, and duration when available.
  */
 
@@ -18,110 +18,102 @@ function cleanMemberName(memberName) {
   return String(memberName || '').replace(/\s+/g, ' ').trim();
 }
 
-  function buildPosterDetails({
-    beforeWeightKg,
-    afterWeightKg,
-    nowWeightKg,
-    currentWeightKg,
-    durationText,
-    memberName,
-    userName,
-  } = {}) {
-    const nameLabel = cleanMemberName(memberName ?? userName);
-    const beforeLabel = formatPromptWeight(beforeWeightKg);
-    const afterLabel = formatPromptWeight(afterWeightKg);
-    const nowLabel = formatPromptWeight(nowWeightKg ?? currentWeightKg);
-    const duration = cleanDurationText(durationText);
+function buildPosterDetails({
+  beforeWeightKg,
+  afterWeightKg,
+  durationText,
+  memberName,
+  userName,
+} = {}) {
+  const nameLabel = cleanMemberName(memberName ?? userName);
+  const beforeLabel = formatPromptWeight(beforeWeightKg);
+  const afterLabel = formatPromptWeight(afterWeightKg);
+  const duration = cleanDurationText(durationText);
 
-    let changeKind = null;
-    let diffLabel = null;
-    if (beforeLabel && afterLabel) {
-      const beforeNum = Number(beforeLabel);
-      const afterNum = Number(afterLabel);
-      const diffNum = Math.abs(beforeNum - afterNum);
-      diffLabel = Number(diffNum.toFixed(1)).toString();
-      if (beforeNum > afterNum) changeKind = 'loss';
-      else if (afterNum > beforeNum) changeKind = 'gain';
-      else changeKind = 'same';
-    }
-
-    return { nameLabel, beforeLabel, afterLabel, nowLabel, duration, changeKind, diffLabel };
+  let changeKind = null;
+  let diffLabel = null;
+  if (beforeLabel && afterLabel) {
+    const beforeNum = Number(beforeLabel);
+    const afterNum = Number(afterLabel);
+    const diffNum = Math.abs(beforeNum - afterNum);
+    diffLabel = Number(diffNum.toFixed(1)).toString();
+    if (beforeNum > afterNum) changeKind = 'loss';
+    else if (afterNum > beforeNum) changeKind = 'gain';
+    else changeKind = 'same';
   }
 
-    function buildSuppliedDetailsBlock({
-      nameLabel,
-      beforeLabel,
-      afterLabel,
-      nowLabel,
-      duration,
-      changeKind,
-      diffLabel,
-    }) {
-      const lines = [];
-      if (nameLabel) lines.push(`- Name: ${nameLabel}`);
-      if (beforeLabel) lines.push(`- Before weight: ${beforeLabel} kg`);
-      if (afterLabel) lines.push(`- After weight: ${afterLabel} kg`);
-      if (nowLabel) lines.push(`- Now weight: ${nowLabel} kg`);
-      if (changeKind === 'loss' && diffLabel) lines.push(`- Total reduced: ${diffLabel} kg`);
-      else if (changeKind === 'gain' && diffLabel) lines.push(`- Total gained: ${diffLabel} kg`);
-      if (duration) lines.push(`- Duration: in ${duration}`);
+  return { nameLabel, beforeLabel, afterLabel, duration, changeKind, diffLabel };
+}
 
-      if (lines.length === 0) return '';
-      return `\n**SUPPLIED DETAILS (USE EXACTLY):**\n${lines.join('\n')}\n`;
-    }
+function buildSuppliedDetailsBlock({
+  nameLabel,
+  beforeLabel,
+  afterLabel,
+  duration,
+  changeKind,
+  diffLabel,
+}) {
+  const lines = [];
+  if (nameLabel) lines.push(`- Name: ${nameLabel}`);
+  if (beforeLabel) lines.push(`- Before weight: ${beforeLabel} kg`);
+  if (afterLabel) lines.push(`- After weight: ${afterLabel} kg`);
+  if (changeKind === 'loss' && diffLabel) lines.push(`- Total reduced: ${diffLabel} kg`);
+  else if (changeKind === 'gain' && diffLabel) lines.push(`- Total gained: ${diffLabel} kg`);
+  if (duration) lines.push(`- Duration: in ${duration}`);
 
-    function buildBottomSectionLines({ duration, changeKind, diffLabel }) {
-      const lines = ['Create an attractive green and white curved background design.', '', 'Display:'];
-      if (changeKind === 'loss' && diffLabel) {
-        lines.push('- Large bold text: "Reduced"');
-        lines.push(`- Highlight the total weight loss in large yellow typography: "${diffLabel} kg"`);
-        lines.push('- Add a curved yellow arrow pointing towards the weight-loss number.');
-      } else if (changeKind === 'gain' && diffLabel) {
-        lines.push('- Large bold text: "Gained"');
-        lines.push(`- Highlight the total weight gain in large yellow typography: "${diffLabel} kg"`);
-        lines.push('- Add a curved yellow arrow pointing towards the weight-gain number.');
-      } else {
-        lines.push('- Clean transformation headline without inventing a weight-change number.');
-      }
+  if (lines.length === 0) return '';
+  return `\n**SUPPLIED DETAILS (USE EXACTLY):**\n${lines.join('\n')}\n`;
+}
 
-      if (duration) {
-        lines.push('- Add a calendar icon.');
-        lines.push(`- Display the total transformation duration: "in ${duration}".`);
-      } else {
-        lines.push('- Omit the calendar icon and duration text (no duration supplied).');
-      }
-      return lines.join('\n');
-    }
+function buildBottomSectionLines({ duration, changeKind, diffLabel }) {
+  const lines = ['Create an attractive dark and light green curved wave background design at the bottom.', '', 'Display:'];
+  if (changeKind === 'loss' && diffLabel) {
+    lines.push('- Large bold white text: "Reduced"');
+    lines.push(`- Highlight the total weight loss in large bold yellow typography: "${diffLabel} kg" (with small yellow accent burst marks above it).`);
+    lines.push('- Add a curved yellow arrow below "Reduced" pointing right towards the weight-loss number.');
+  } else if (changeKind === 'gain' && diffLabel) {
+    lines.push('- Large bold white text: "Gained"');
+    lines.push(`- Highlight the total weight gain in large bold yellow typography: "${diffLabel} kg" (with small yellow accent burst marks above it).`);
+    lines.push('- Add a curved yellow arrow below "Gained" pointing right towards the weight-gain number.');
+  } else {
+    lines.push('- Clean transformation headline without inventing a weight-change number.');
+  }
 
-    /**
-     * Build a user-specific ChatGPT collage prompt from member name, Before weight, After weight, Now weight, and duration.
-     * @param {{ memberName?: string|null, userName?: string|null, beforeWeightKg?: number|string|null, afterWeightKg?: number|string|null, nowWeightKg?: number|string|null, currentWeightKg?: number|string|null, durationText?: string|null }} [details]
-     */
-    export function buildCollageChatGptPrompt(details = {}) {
-      const parsed = buildPosterDetails(details);
-      const { nameLabel, beforeLabel, afterLabel, nowLabel } = parsed;
-      const suppliedBlock = buildSuppliedDetailsBlock(parsed);
-      const nameLine = nameLabel
-        ? `- At the top center above the 3 panels, display the person's name in bold, clean dark typography: "${nameLabel}" (with tight top spacing, no wasted white space).`
-        : '- Keep the top margin compact above the 3 panels with no wasted white space and do not invent a name.';
-      const beforeWeightLine = beforeLabel
-        ? `- Add a dark blue rounded weight label at the bottom displaying the starting weight: "${beforeLabel} kg".`
-        : '- Omit the bottom starting weight label (no starting weight supplied).';
-      const afterWeightLine = afterLabel
-        ? `- Add a pink rounded weight label at the bottom displaying the final weight: "${afterLabel} kg".`
-        : '- Omit the bottom final weight label (no final weight supplied).';
-      const nowWeightLine = nowLabel
-        ? `- Add a green rounded weight label at the bottom displaying the current weight: "${nowLabel} kg".`
-        : '- Omit the bottom current weight label (no current weight supplied).';
-      const bottomSection = buildBottomSectionLines(parsed);
+  if (duration) {
+    lines.push('- Add a thin vertical white divider line to the right of the weight-change number.');
+    lines.push(`- Next to the divider, add a white calendar-with-clock icon above the total transformation duration: "in ${duration}" ("in" in white, "${duration}" in bold yellow).`);
+  } else {
+    lines.push('- Omit the calendar icon and duration text (no duration supplied).');
+  }
+  return lines.join('\n');
+}
 
-      return `Create a premium, photorealistic FITNESS AND WEIGHT LOSS TRANSFORMATION POSTER using the user's uploaded photographs as reference images (upload order: 1) BEFORE, 2) AFTER, 3) NOW).
+/**
+ * Build a user-specific ChatGPT collage prompt from member name, Before weight, After weight, and duration.
+ * @param {{ memberName?: string|null, userName?: string|null, beforeWeightKg?: number|string|null, afterWeightKg?: number|string|null, durationText?: string|null }} [details]
+ */
+export function buildCollageChatGptPrompt(details = {}) {
+  const parsed = buildPosterDetails(details);
+  const { nameLabel, beforeLabel, afterLabel } = parsed;
+  const suppliedBlock = buildSuppliedDetailsBlock(parsed);
+  const nameLine = nameLabel
+    ? `- At the top center above the 2 panels, display the person's name in bold, clean dark typography: "${nameLabel}" (with tight top spacing, no wasted white space; do not copy placeholder text like "Your Name").`
+    : '- Keep the top margin compact above the 2 panels with no wasted white space and do not invent or display any placeholder name (such as "Your Name").';
+  const beforeWeightLine = beforeLabel
+    ? `- Add a dark blue rounded weight pill at the bottom displaying the starting weight: "${beforeLabel} kg".`
+    : '- Omit the bottom starting weight label (no starting weight supplied).';
+  const afterWeightLine = afterLabel
+    ? `- Add a pink rounded weight pill at the bottom displaying the final weight: "${afterLabel} kg".`
+    : '- Omit the bottom final weight label (no final weight supplied).';
+  const bottomSection = buildBottomSectionLines(parsed);
+
+  return `Create a premium, photorealistic FITNESS AND WEIGHT LOSS TRANSFORMATION POSTER using the user's uploaded photographs as reference images (upload order: 1) BEFORE, 2) AFTER).
 ${suppliedBlock}
 **DESIGN STYLE:**
 Recreate the visual layout and design style of a professional weight-loss transformation advertisement.
 
 **LAYOUT:**
-Create a vertical 3-panel photo collage that fills the frame cleanly with minimal outer white space.
+Create a vertical 2-panel photo collage that fills the frame cleanly with minimal outer white space.
 ${nameLine}
 
 1. LEFT PANEL – BEFORE
@@ -129,35 +121,29 @@ ${nameLine}
 - Add a rounded dark blue header at the top with the text "BEFORE".
 ${beforeWeightLine}
 
-2. CENTER PANEL – AFTER
+2. RIGHT PANEL – AFTER
 - Display the user's AFTER photograph.
 - Add a rounded pink/magenta header at the top with the text "AFTER".
 ${afterWeightLine}
-
-3. RIGHT PANEL – NOW
-- Display the user's latest/current photograph.
-- Add a rounded green header at the top with the text "NOW".
-${nowWeightLine}
 
 **BOTTOM INFORMATION SECTION:**
 ${bottomSection}
 
 **DISCLAIMER FOOTER (AT THE VERY BOTTOM):**
-- Below the green bottom section, add a full-width compact disclaimer box with a light yellow background (#FFF2A6) and a thin red border (#E52525).
-- Display a bold red centered heading: "DISCLAIMER" with a thin red divider line underneath.
-- Directly below the divider, display this exact two-line disclaimer text in crisp, readable black font:
+- Below the green bottom section, add a full-width dark green rounded pill/bar disclaimer box with a thin white border.
+- On the left side inside the bar, display a yellow warning triangle icon followed by bold yellow uppercase text: "DISCLAIMER", separated by a thin vertical white divider line.
+- To the right of the divider, left-align this exact two-line disclaimer text in crisp, readable white font:
   "The views expressed are those of individuals."
   "These products are not intended to diagnose, treat or cure any disease."
 
 **VISUAL DESIGN:**
 - Professional health and fitness advertisement.
-- White, light green and dark green background.
-- Three equally sized vertical photo panels.
+- White and light green clean background, with subtle green leaf accents in the top corners and an attractive green gradient curved wave at the bottom.
+- Two equally sized vertical photo panels.
 - Rounded corners with white borders and subtle shadows.
 - Bold, modern sans-serif typography.
-- Dark blue, pink and green section labels.
+- Dark blue and pink panel headers and bottom weight pills.
 - Large, highly readable weight numbers.
-- Attractive green gradient and curved decorative shapes at the bottom.
 - Clean, premium social-media marketing poster.
 - High-resolution, sharp, realistic photography.
 - Maintain consistent spacing and alignment.
@@ -179,56 +165,56 @@ Do not invent or modify any numbers.
 Keep all text readable and correctly spelled.
 
 **FINAL OUTPUT:**
-A visually stunning, professional Before–After–Now weight-loss transformation poster, closely matching the supplied design reference.`;
-    }
+A visually stunning, professional Before–After weight-loss transformation poster, closely matching the supplied design reference.`;
+}
 
-    export const COLLAGE_CHATGPT_PROMPT = buildCollageChatGptPrompt();
+export const COLLAGE_CHATGPT_PROMPT = buildCollageChatGptPrompt();
 
-    /** Prefills ChatGPT composer when the browser allows query deep-links. */
-    export function buildChatGptCollageUrl(promptOrDetails = COLLAGE_CHATGPT_PROMPT) {
-      const text = typeof promptOrDetails === 'object' && promptOrDetails !== null
-        ? buildCollageChatGptPrompt(promptOrDetails)
-        : String(promptOrDetails || COLLAGE_CHATGPT_PROMPT).trim();
-      return `https://chatgpt.com/?q=${encodeURIComponent(text)}`;
-    }
+/** Prefills ChatGPT composer when the browser allows query deep-links. */
+export function buildChatGptCollageUrl(promptOrDetails = COLLAGE_CHATGPT_PROMPT) {
+  const text = typeof promptOrDetails === 'object' && promptOrDetails !== null
+    ? buildCollageChatGptPrompt(promptOrDetails)
+    : String(promptOrDetails || COLLAGE_CHATGPT_PROMPT).trim();
+  return `https://chatgpt.com/?q=${encodeURIComponent(text)}`;
+}
 
-    export async function copyTransformCollagePrompt(promptOrDetails = COLLAGE_CHATGPT_PROMPT) {
-      const text = typeof promptOrDetails === 'object' && promptOrDetails !== null
-        ? buildCollageChatGptPrompt(promptOrDetails)
-        : String(promptOrDetails || COLLAGE_CHATGPT_PROMPT).trim();
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-      return false;
-    }
+export async function copyTransformCollagePrompt(promptOrDetails = COLLAGE_CHATGPT_PROMPT) {
+  const text = typeof promptOrDetails === 'object' && promptOrDetails !== null
+    ? buildCollageChatGptPrompt(promptOrDetails)
+    : String(promptOrDetails || COLLAGE_CHATGPT_PROMPT).trim();
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return true;
+  }
+  return false;
+}
 
-    export function openChatGptCollageWindow(promptOrDetails = COLLAGE_CHATGPT_PROMPT) {
-      try {
-        if (typeof window !== 'undefined') {
-          const win = window.open(buildChatGptCollageUrl(promptOrDetails), '_blank', 'noopener,noreferrer');
-          return Boolean(win);
-        }
-      } catch {
-        return false;
-      }
-      return false;
+export function openChatGptCollageWindow(promptOrDetails = COLLAGE_CHATGPT_PROMPT) {
+  try {
+    if (typeof window !== 'undefined') {
+      const win = window.open(buildChatGptCollageUrl(promptOrDetails), '_blank', 'noopener,noreferrer');
+      return Boolean(win);
     }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
-    /**
-     * Copy prompt, then open ChatGPT with the prompt in the composer when possible.
-     * @returns {Promise<{ copied: boolean, opened: boolean, prompt: string }>}
-     */
-    export async function copyAndOpenChatGptCollagePrompt(details = {}) {
-      const prompt = typeof details === 'string'
-        ? details
-        : buildCollageChatGptPrompt(details);
-      let copied = false;
-      try {
-        copied = await copyTransformCollagePrompt(prompt);
-      } catch {
-        copied = false;
-      }
-      const opened = openChatGptCollageWindow(prompt);
-      return { copied, opened, prompt };
-    }
+/**
+ * Copy prompt, then open ChatGPT with the prompt in the composer when possible.
+ * @returns {Promise<{ copied: boolean, opened: boolean, prompt: string }>}
+ */
+export async function copyAndOpenChatGptCollagePrompt(details = {}) {
+  const prompt = typeof details === 'string'
+    ? details
+    : buildCollageChatGptPrompt(details);
+  let copied = false;
+  try {
+    copied = await copyTransformCollagePrompt(prompt);
+  } catch {
+    copied = false;
+  }
+  const opened = openChatGptCollageWindow(prompt);
+  return { copied, opened, prompt };
+}

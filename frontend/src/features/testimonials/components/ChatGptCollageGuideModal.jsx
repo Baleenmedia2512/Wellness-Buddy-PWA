@@ -17,7 +17,6 @@ export default function ChatGptCollageGuideModal({
   memberName = '',
   beforeWeightKg,
   afterWeightKg,
-  nowWeightKg,
   durationText = '',
   promptCopied = false,
   onPromptCopiedChange,
@@ -28,7 +27,6 @@ export default function ChatGptCollageGuideModal({
     memberName,
     beforeWeightKg,
     afterWeightKg,
-    nowWeightKg,
     durationText,
   });
 
@@ -85,9 +83,8 @@ export default function ChatGptCollageGuideModal({
 
         <ol className="space-y-1.5 text-xs text-gray-700 list-decimal list-inside">
           <li>
-            Upload 3 photos in order: <span className="font-semibold text-gray-900">BEFORE</span>,{' '}
-            <span className="font-semibold text-gray-900">AFTER</span>,{' '}
-            <span className="font-semibold text-gray-900">NOW</span>.
+            Upload 2 photos in order: <span className="font-semibold text-gray-900">BEFORE</span>,{' '}
+            <span className="font-semibold text-gray-900">AFTER</span>.
           </li>
           <li>Paste the copied prompt and send it.</li>
           <li>Download the collage image from ChatGPT.</li>

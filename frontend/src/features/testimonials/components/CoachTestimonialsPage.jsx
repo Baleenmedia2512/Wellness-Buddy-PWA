@@ -2102,7 +2102,6 @@ function MemberCard({
                         memberName: shareCardUserName || '',
                         beforeWeightKg: shownBeforeKg,
                         afterWeightKg: shownAfterKg,
-                        nowWeightKg: shownNowKg,
                         durationText: usableDuration ? displayDuration : '',
                       });
                       const ok = await copyTransformCollagePrompt(prompt);
@@ -2241,7 +2240,7 @@ function MemberCard({
               <div className="mx-3 mb-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3 space-y-2.5 text-left">
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-xs font-bold text-emerald-900 leading-snug">
-                    Ready to create your 3-panel collage in ChatGPT
+                    Ready to create your 2-panel collage in ChatGPT
                   </p>
                   <button
                     type="button"
@@ -2254,7 +2253,6 @@ function MemberCard({
                 </div>
                 <p className="text-[11px] text-emerald-800">
                   Prompt uses your saved details: Before {shownBeforeKg} kg → After {shownAfterKg} kg
-                  {shownNowKg > 0 ? ` → Now ${shownNowKg} kg` : ''}
                   {usableDuration ? ` (${displayDuration})` : ''}.
                 </p>
                 <button
@@ -2264,7 +2262,6 @@ function MemberCard({
                       memberName: shareCardUserName || '',
                       beforeWeightKg: shownBeforeKg,
                       afterWeightKg: shownAfterKg,
-                      nowWeightKg: shownNowKg,
                       durationText: usableDuration ? displayDuration : '',
                     });
                     let copied = false;
@@ -2292,7 +2289,6 @@ function MemberCard({
               memberName={shareCardUserName || ''}
               beforeWeightKg={shownBeforeKg}
               afterWeightKg={shownAfterKg}
-              nowWeightKg={shownNowKg}
               durationText={usableDuration ? displayDuration : ''}
               promptCopied={promptCopied}
               onPromptCopiedChange={setPromptCopied}
