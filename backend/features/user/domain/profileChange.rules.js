@@ -1,15 +1,20 @@
 /**
- * Unified profile-change sponsor OTP — first fill free; later changes need
- * one coach approval code on Save (ADR-0018).
+ * Unified profile-change sponsor OTP — one coach approval code on Save (ADR-0018).
  *
  * Legacy: appVersion < PROFILE_CHANGE_OTP_MIN_APP_VERSION or missing version
  * keeps per-field OTP / immediate save. 3.5.8+ with the flag ON uses this path.
+ *
+ * First-fill OTP (§5.1):
+ * - appVersion < PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION (3.5.8) → first fill free
+ * - appVersion >= 3.5.9 → first fill and later changes both need coach OTP
+ * - missing version → first fill free while 3.5.8 remains supported
  */
 import { isAtLeastVersion } from '../../app-version/domain/version.rules.js';
 import { isHeightLocked, parseHeightCm, heightsDiffer } from './heightChange.rules.js';
 
 export const PROFILE_CHANGE_OTP_FLAG = 'ff.profile-change-sponsor-otp';
 export const PROFILE_CHANGE_OTP_MIN_APP_VERSION = '3.5.8';
+export const PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION = '3.5.9';
 export const PROFILE_CHANGE_OTP_HOURS = 24;
 export const PROFILE_CHANGE_OTP_MAX_ATTEMPTS = 5;
 export const PROFILE_CHANGE_OTP_BCRYPT_COST = 10;
@@ -36,7 +41,7 @@ export const PROFILE_CHANGE_FIELD_LABELS = {
 };
 
 /**
- * Gated keys that may require sponsor OTP when changed after first fill.
+ * Gated keys that may require sponsor OTP on first fill (3.5.9+) or later change.
  * `profileIntro` keys are flattened on the pending patch.
  */
 export const PROFILE_CHANGE_GATED_KEYS = Object.keys(PROFILE_CHANGE_FIELD_LABELS);
@@ -51,6 +56,20 @@ export function isUnifiedProfileChangeOtpActive({
   minAppVersion = PROFILE_CHANGE_OTP_MIN_APP_VERSION,
 } = {}) {
   if (!flagEnabled) return false;
+  return isAtLeastVersion(appVersion, minAppVersion) === true;
+}
+
+/**
+ * Whether empty → value gated fields also need coach OTP (ADR-0018 amend / 3.5.9+).
+ * @param {{ flagEnabled?: boolean, appVersion?: string|null, minAppVersion?: string }} args
+ * @returns {boolean}
+ */
+export function isFirstFillProfileOtpActive({
+  flagEnabled = false,
+  appVersion = null,
+  minAppVersion = PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION,
+} = {}) {
+  if (!isUnifiedProfileChangeOtpActive({ flagEnabled, appVersion })) return false;
   return isAtLeastVersion(appVersion, minAppVersion) === true;
 }
 
@@ -221,6 +240,7 @@ export function extractGatedIncoming(input = {}) {
  * @param {{
  *   existing: Record<string, unknown>,
  *   incoming: Record<string, unknown>,
+ *   requireOtpForFirstFill?: boolean,
  * }} args
  * @returns {{
  *   firstFills: Record<string, unknown>,
@@ -229,7 +249,11 @@ export function extractGatedIncoming(input = {}) {
  *   needsOtp: boolean,
  * }}
  */
-export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {}) {
+export function classifyProfileGatedChanges({
+  existing = {},
+  incoming = {},
+  requireOtpForFirstFill = false,
+} = {}) {
   const firstFills = {};
   const changes = {};
   const changedKeys = [];
@@ -239,6 +263,10 @@ export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {
     const kind = classifyGatedField(key, existing[key], incoming[key]);
     if (kind === 'first_fill') {
       firstFills[key] = incoming[key];
+      if (requireOtpForFirstFill) {
+        changes[key] = incoming[key];
+        changedKeys.push(key);
+      }
     } else if (kind === 'change') {
       changes[key] = incoming[key];
       changedKeys.push(key);
@@ -254,7 +282,8 @@ export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {
 }
 
 /**
- * Strip gated *changes* from a profile update input (keep first fills).
+ * Strip gated OTP keys from a profile update input
+ * (later changes always; first fills when requireOtpForFirstFill routed them into changeKeys).
  * @param {object} input
  * @param {string[]} changeKeys
  * @returns {object}

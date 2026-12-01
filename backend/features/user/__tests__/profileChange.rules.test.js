@@ -4,8 +4,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION,
   PROFILE_CHANGE_OTP_MIN_APP_VERSION,
   classifyProfileGatedChanges,
+  isFirstFillProfileOtpActive,
   isUnifiedProfileChangeOtpActive,
   stripGatedChangesFromInput,
 } from '../domain/profileChange.rules.js';
@@ -30,13 +32,42 @@ describe('profileChange.rules', () => {
     }), false);
   });
 
-  it('treats first fill as free and later change as OTP', () => {
+  it('activates first-fill OTP only for flag + app >= 3.5.9', () => {
+    assert.equal(isFirstFillProfileOtpActive({
+      flagEnabled: true,
+      appVersion: '3.5.9',
+    }), true);
+    assert.equal(isFirstFillProfileOtpActive({
+      flagEnabled: true,
+      appVersion: '3.5.8',
+    }), false);
+    assert.equal(isFirstFillProfileOtpActive({
+      flagEnabled: true,
+      appVersion: null,
+    }), false);
+    assert.equal(isFirstFillProfileOtpActive({
+      flagEnabled: false,
+      appVersion: '3.5.9',
+    }), false);
+  });
+
+  it('treats first fill as free on 3.5.8 path and OTP when requireOtpForFirstFill', () => {
     const first = classifyProfileGatedChanges({
       existing: { phoneNumber: null, height: null },
       incoming: { phoneNumber: '9876543210', height: 170 },
     });
     assert.equal(first.needsOtp, false);
     assert.deepEqual(Object.keys(first.firstFills).sort(), ['height', 'phoneNumber']);
+    assert.deepEqual(first.changedKeys, []);
+
+    const firstWithOtp = classifyProfileGatedChanges({
+      existing: { phoneNumber: null, height: null },
+      incoming: { phoneNumber: '9876543210', height: 170 },
+      requireOtpForFirstFill: true,
+    });
+    assert.equal(firstWithOtp.needsOtp, true);
+    assert.deepEqual(Object.keys(firstWithOtp.firstFills).sort(), ['height', 'phoneNumber']);
+    assert.deepEqual(firstWithOtp.changedKeys.sort(), ['height', 'phoneNumber']);
 
     const change = classifyProfileGatedChanges({
       existing: { phoneNumber: '9876543210', height: 170 },
@@ -80,7 +111,8 @@ describe('profileChange.rules', () => {
     assert.equal(stripped.profileIntro.qualification, 'keep');
   });
 
-  it('documents min app version for legacy dual-path', () => {
+  it('documents min app versions for legacy dual-path', () => {
     assert.equal(PROFILE_CHANGE_OTP_MIN_APP_VERSION, '3.5.8');
+    assert.equal(PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION, '3.5.9');
   });
 });

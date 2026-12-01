@@ -90,6 +90,7 @@ import {
   extractGatedFromPayload,
   gatedSnapshotFromProfile,
   labelsForChangedKeys,
+  usesFirstFillProfileOtp,
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
 import { looksLikeEmail } from '../domain/onboardingEmail';
@@ -169,6 +170,7 @@ const UserProfilePage = ({
   const [heightOtpDestination, setHeightOtpDestination] = useState('');
   const [pendingHeightCm, setPendingHeightCm] = useState(null);
   const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
+  const firstFillNeedsOtp = usesFirstFillProfileOtp();
   const gatedBaselineRef = useRef({});
   const profileChangeOtpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const [profileChangeOtpOpen, setProfileChangeOtpOpen] = useState(false);
@@ -599,9 +601,11 @@ const UserProfilePage = ({
         const classified = classifyProfileGatedChanges({
           existing: gatedBaselineRef.current,
           incoming,
+          requireOtpForFirstFill: firstFillNeedsOtp,
         });
         if (classified.needsOtp) {
-          // Save first fills + non-gated fields now; hold changes for one coach OTP.
+          // Hold gated first fills (3.5.9+) and later changes for one coach OTP;
+          // save non-gated (and free first fills on 3.5.8) immediately.
           const immediatePayload = { ...payload };
           for (const key of classified.changedKeys) {
             delete immediatePayload[key];
@@ -622,7 +626,7 @@ const UserProfilePage = ({
           setSuccessMessage(
             data?.data?.needsProfileChangeOtp
               ? (data.message || 'Saved. Enter the coach approval code for the rest.')
-              : 'Saved. Enter the coach approval code for your locked field changes.',
+              : 'Saved. Enter the coach approval code for your gated profile fields.',
           );
           return;
         }
@@ -642,6 +646,7 @@ const UserProfilePage = ({
     lockedHeight,
     transformationPhotos,
     unifiedSaveOtp,
+    firstFillNeedsOtp,
     finishSaveSuccess,
     profileChangeOtpCtl,
   ]);
