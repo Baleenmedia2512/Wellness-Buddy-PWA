@@ -77,22 +77,22 @@ export const APP_VERSION = {
   // App semver (X-App-Version). iOS App Store marketing string may stay on
   // rejected 3.5.6 in Info.plist while this build number increments.
   VERSION: '3.5.8',
-  
+
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
   VERSION_CODE: 91,
-  
+
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
   // App Store Transporter target: 3.5.6 (90).
   IOS_BUILD_NUMBER: 90,
-  
+
   // Release name (for Play Store / App Store)
   RELEASE_NAME: 'Version  3.5.8',
-  
+
   // Build date
   BUILD_DATE: '2026-12-01',
-  
+
   // Platform release notes..
   PLATFORMS: {
     ANDROID: { versionCode: 91, versionName: '3.5.8' },
