@@ -206,12 +206,16 @@ export default function FieldCollectionHost({
       />
     );
   }
-  if (plan.step === 'scheduled' && plan.scheduled) {
+  if (plan.step === 'scheduled' && (plan.scheduledFields?.length || plan.scheduled)) {
+    const prompts = plan.scheduledFields?.length ? plan.scheduledFields : [plan.scheduled];
+    const promptKey = prompts.map((item) => `${item.key}:${item.mode}`).join(',');
     return (
       <FieldCollectionPrompt
-        key={plan.scheduled.key}
+        key={promptKey}
         user={user}
-        prompt={plan.scheduled}
+        prompt={prompts[0]}
+        prompts={prompts}
+        skippableFields={plan.skippableFields || []}
         apiBaseUrl={apiBaseUrl}
         onDone={load}
       />

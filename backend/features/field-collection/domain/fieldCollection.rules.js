@@ -392,10 +392,27 @@ export function decideField({
   return 'ask_skippable';
 }
 
+function scheduledPromptItem(item, states = {}) {
+  const state = states[item.field.key] || emptyState();
+  const maxSkips = item.field.maxSkips || 0;
+  return {
+    key: item.field.key,
+    label: item.field.label,
+    mode: item.mode,
+    phase: item.field.phase,
+    askEveryDays: item.field.askEveryDays ?? null,
+    maxSkips,
+    mustFillWithinDays: item.field.mustFillWithinDays ?? null,
+    skipCount: state.skipCount || 0,
+    skipsRemaining: Math.max(0, maxSkips - (state.skipCount || 0)),
+  };
+}
+
 /**
  * Next screen for this person.
  * Entry fields first, including Community Position when it is set to
- * while entering. Then photos, lifestyle, then the first later field that is due.
+ * while entering. Then photos, lifestyle, then blocking later fields
+ * together on one page, then skippable later fields.
  */
 export function planCollectionStep({
   fields,
@@ -426,6 +443,8 @@ export function planCollectionStep({
       entryFields: [],
       photoSlots: [],
       scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
     };
   }
 
@@ -433,19 +452,41 @@ export function planCollectionStep({
     .filter((item) => ENTRY_SCALAR_KEYS.includes(item.field.key) && item.mode === 'ask_blocking')
     .map((item) => item.field.key);
   if (entryFields.length > 0) {
-    return { step: 'entryFields', entryFields, photoSlots: [], scheduled: null };
+    return {
+      step: 'entryFields',
+      entryFields,
+      photoSlots: [],
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   const photoSlots = decisions
     .filter((item) => PHOTO_KEYS.includes(item.field.key) && item.mode === 'ask_blocking')
     .map((item) => PHOTO_SLOT_BY_KEY[item.field.key]);
   if (photoSlots.length > 0) {
-    return { step: 'photos', entryFields: [], photoSlots, scheduled: null };
+    return {
+      step: 'photos',
+      entryFields: [],
+      photoSlots,
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   const lifestyle = decisions.find((item) => item.field.key === 'lifestyle');
   if (lifestyle?.mode === 'ask_blocking') {
-    return { step: 'lifestyle', entryFields: [], photoSlots: [], profileFields: [], scheduled: null };
+    return {
+      step: 'lifestyle',
+      entryFields: [],
+      photoSlots: [],
+      profileFields: [],
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   // Only while-entering intro fields use the About you page. Ask-later intro
@@ -456,62 +497,86 @@ export function planCollectionStep({
       && item.mode === 'ask_blocking')
     .map((item) => item.field.key);
   if (profileFields.length > 0) {
-    return { step: 'profileIntro', entryFields: [], photoSlots: [], profileFields, scheduled: null };
+    return {
+      step: 'profileIntro',
+      entryFields: [],
+      photoSlots: [],
+      profileFields,
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   // Any prompt-based field configured as "Required while entering" (e.g. healthIssues,
   // currentWeight, fatPercent, bodyAge, chest, waist, hip) that is blocking:
-  const blockingEntry = decisions.find((item) => {
-    return item.field.phase === 'entry' && item.mode === 'ask_blocking';
-  });
-  if (blockingEntry) {
+  const blockingEntries = decisions.filter(
+    (item) => item.field.phase === 'entry' && item.mode === 'ask_blocking',
+  );
+  if (blockingEntries.length > 0) {
+    const scheduledFields = blockingEntries.map((item) => scheduledPromptItem(item, {}));
     return {
       step: 'scheduled',
       entryFields: [],
       photoSlots: [],
       profileFields: [],
-      scheduled: {
-        key: blockingEntry.field.key,
-        label: blockingEntry.field.label,
-        mode: 'ask_blocking',
-        askEveryDays: null,
-        maxSkips: 0,
-        mustFillWithinDays: null,
-        skipCount: 0,
-        skipsRemaining: 0,
-      },
+      scheduled: scheduledFields[0],
+      scheduledFields,
+      skippableFields: [],
     };
   }
 
   const deferred = new Set(deferKeys);
-  const scheduled = decisions.find((item) => {
-    // A skip closes the field for this visit. The next time the app opens,
-    // an empty field can be asked again, including when no skips remain.
-    const passedForNow = deferred.has(item.field.key);
-    return item.field.phase === 'scheduled'
-      && (item.mode === 'ask_blocking' || item.mode === 'ask_skippable')
-      && !passedForNow;
-  });
-  if (scheduled) {
-    const state = states[scheduled.field.key] || emptyState();
+  // Overdue / skip-exhausted fields lock the user and are collected together on
+  // one single page; session defer only applies to skippable fields.
+  const blockingScheduled = decisions.filter(
+    (item) => item.field.phase === 'scheduled' && item.mode === 'ask_blocking',
+  );
+  const skippableScheduled = decisions.filter(
+    (item) => item.field.phase === 'scheduled'
+      && item.mode === 'ask_skippable'
+      && !deferred.has(item.field.key),
+  );
+  const skippableFields = skippableScheduled.map((item) => ({
+    key: item.field.key,
+    label: item.field.label,
+  }));
+
+  if (blockingScheduled.length > 0) {
+    const scheduledFields = blockingScheduled.map((item) => scheduledPromptItem(item, states));
     return {
       step: 'scheduled',
       entryFields: [],
       photoSlots: [],
-      scheduled: {
-        key: scheduled.field.key,
-        label: scheduled.field.label,
-        mode: scheduled.mode,
-        askEveryDays: scheduled.field.askEveryDays,
-        maxSkips: scheduled.field.maxSkips,
-        mustFillWithinDays: scheduled.field.mustFillWithinDays,
-        skipCount: state.skipCount || 0,
-        skipsRemaining: Math.max(0, (scheduled.field.maxSkips || 0) - (state.skipCount || 0)),
-      },
+      profileFields: [],
+      scheduled: scheduledFields[0],
+      scheduledFields,
+      skippableFields,
     };
   }
 
-  return { step: 'done', entryFields: [], photoSlots: [], scheduled: null };
+  if (skippableScheduled.length > 0) {
+    const current = scheduledPromptItem(skippableScheduled[0], states);
+    return {
+      step: 'scheduled',
+      entryFields: [],
+      photoSlots: [],
+      profileFields: [],
+      scheduled: current,
+      scheduledFields: [current],
+      skippableFields,
+    };
+  }
+
+  return {
+    step: 'done',
+    entryFields: [],
+    photoSlots: [],
+    profileFields: [],
+    scheduled: null,
+    scheduledFields: [],
+    skippableFields: [],
+  };
 }
 
 export function valuesFromProfile(data = {}) {
