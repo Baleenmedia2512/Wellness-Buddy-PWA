@@ -79,7 +79,8 @@ export function intakeSlotFromAnalysis(analysisData) {
 }
 
 /**
- * Catalog-matching foods from a meal. Tagged dry-salad meals keep every food.
+ * Foods from a meal that exist in the dry_salad catalog. Names that are not in
+ * dry_salad_items_table are dropped, even on meals tagged dry-salad.
  * @param {object|string|null|undefined} analysisData
  * @param {Set<string>} catalogKeys
  * @returns {{ name: string, key: string, food: object }[]}
@@ -87,7 +88,6 @@ export function intakeSlotFromAnalysis(analysisData) {
 export function extractDrySaladFoods(analysisData, catalogKeys) {
   const data = parseAnalysisData(analysisData);
   if (!data) return [];
-  const tagged = data.mealKind === DRY_SALAD_MEAL_KIND;
   const foods = Array.isArray(data.foods) ? data.foods : [];
   const out = [];
   const seen = new Set();
@@ -97,7 +97,7 @@ export function extractDrySaladFoods(analysisData, catalogKeys) {
     const display = displayItemName(f?.name || f?.foodName || '');
     const key = normalizeItemKey(display);
     if (!key || seen.has(key)) continue;
-    if (!tagged && !keys.has(key)) continue;
+    if (!keys.has(key)) continue;
     seen.add(key);
     out.push({ name: display, key, food: f && typeof f === 'object' ? f : {} });
   }

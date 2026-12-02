@@ -58,6 +58,8 @@ import {
   filterTestimonialsListByHealthIssue,
   filterTestimonialsListByUpload,
   paginateTestimonialsList,
+  paginateUploadPriorityTeam,
+  orderRowsByTransformationPriority,
   countTestimonialsUploadLevels,
 } from './domain/testimonials-list.pagination.js';
 import { isInlineImageReference } from './domain/profileTransformationPhotos.seed.js';
@@ -1214,7 +1216,7 @@ export async function getMyVideoTestimonial(rawQuery) {
  */
 export async function listForCoach(rawQuery) {
   const apiStarted = Date.now();
-  const { coachId, scope, page, limit, search, healthIssue, uploadFilter } = validateListForCoach(rawQuery);
+  const { coachId, scope, page, limit, search, healthIssue, uploadFilter, order } = validateListForCoach(rawQuery);
 
   const sqlStarted = Date.now();
   const rows = await repo.listForCoach(coachId, scope);
@@ -1229,21 +1231,70 @@ export async function listForCoach(rawQuery) {
       user: { UserId: lean.userId, UserName: lean.userName, userName: lean.userName },
       testimonialRaw: row.testimonial,
       uploadLevel: lean.uploadLevel,
+      teamBand: row.teamBand || null,
     };
   });
 
+  const useUploadPriority = order === 'upload-priority' && scope === 'team';
+  let coCoachSource = null;
+  let listSource = leanJoined;
+  if (useUploadPriority) {
+    const coCoachId = await repo.findCoCoachPartnerId(coachId);
+    queryCount += 1;
+    if (coCoachId && Number(coCoachId) !== Number(coachId)) {
+      listSource = leanJoined.filter((row) => Number(row.userId) !== Number(coCoachId));
+      if (page <= 1) {
+        const partnerRow = await repo.loadCoCoachTestimonialRow(coCoachId);
+        queryCount += 1;
+        if (partnerRow) {
+          const lean = mapTestimonialsListLeanFields(partnerRow);
+          coCoachSource = {
+            ...lean,
+            user: { UserId: lean.userId, UserName: lean.userName, userName: lean.userName },
+            testimonialRaw: partnerRow.testimonial,
+            uploadLevel: lean.uploadLevel,
+          };
+        }
+      }
+    }
+  }
+
   const searched = filterTestimonialsListByHealthIssue(
-    filterTestimonialsListBySearch(leanJoined, search),
+    filterTestimonialsListBySearch(listSource, search),
     healthIssue,
   );
   const filtered = filterTestimonialsListByUpload(searched, uploadFilter);
   const uploadCounts = countTestimonialsUploadLevels(searched);
-  const { pageRows, pagination } = paginateTestimonialsList(filtered, { page, limit });
+
+  let pageRows;
+  let pagination;
+  if (useUploadPriority) {
+    const directRows = orderRowsByTransformationPriority(
+      filtered.filter((row) => row.teamBand !== 'full'),
+    );
+    const fullRows = orderRowsByTransformationPriority(
+      filtered.filter((row) => row.teamBand === 'full'),
+    );
+    ({ pageRows, pagination } = paginateUploadPriorityTeam(directRows, fullRows, { page, limit }));
+    if (coCoachSource) {
+      const coCoachMatches = filterTestimonialsListByUpload(
+        filterTestimonialsListByHealthIssue(
+          filterTestimonialsListBySearch([coCoachSource], search),
+          healthIssue,
+        ),
+        uploadFilter,
+      );
+      if (!coCoachMatches.length) coCoachSource = null;
+    }
+  } else {
+    ({ pageRows, pagination } = paginateTestimonialsList(filtered, { page, limit }));
+  }
 
   // Sign photo thumbs only for this page (≤ 2 × limit storage calls).
   const signStarted = Date.now();
-  const data = await Promise.all(
-    pageRows.map(async (lean) => {
+  const rowsToSign = coCoachSource ? [...pageRows, coCoachSource] : pageRows;
+  const signedRows = await Promise.all(
+    rowsToSign.map(async (lean) => {
       const [beforeThumb, afterThumb, shareAsCollage] = await Promise.all([
         lean.beforeImagePath ? resolveDisplayImageUrl(lean.beforeImagePath) : null,
         lean.afterImagePath ? resolveDisplayImageUrl(lean.afterImagePath) : null,
@@ -1312,11 +1363,15 @@ export async function listForCoach(rawQuery) {
   );
   const signMs = Date.now() - signStarted;
 
+  const data = coCoachSource ? signedRows.slice(0, -1) : signedRows;
+  const signedCoCoach = coCoachSource ? signedRows[signedRows.length - 1] : null;
+
   const body = {
     success: true,
     data,
     pagination,
     uploadCounts,
+    ...(useUploadPriority ? { coCoach: signedCoCoach } : {}),
   };
   const payloadBytes = Buffer.byteLength(JSON.stringify(body), 'utf8');
   const apiMs = Date.now() - apiStarted;
@@ -1330,6 +1385,8 @@ export async function listForCoach(rawQuery) {
     search: search || null,
     healthIssue: healthIssue || null,
     uploadFilter,
+    order,
+    section: pagination.section || null,
     sqlMs,
     signMs,
     apiMs,
@@ -1359,7 +1416,8 @@ export async function getTestimonialDetail(rawQuery) {
   // Optional coach-tree gate when coachId provided (hierarchy only — no SELECT *)
   if (coachId != null && coachId !== userId) {
     const allowed = await repo.isReportingMember(coachId, userId, 'full');
-    if (!allowed) {
+    const coCoachPartnerId = allowed ? null : await repo.findCoCoachPartnerId(coachId);
+    if (!allowed && Number(coCoachPartnerId) !== Number(userId)) {
       throw new ValidationError(403, 'Member is not in your team hierarchy');
     }
   }

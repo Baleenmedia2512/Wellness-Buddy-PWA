@@ -7,8 +7,8 @@
  *   • Direct/Full: header → divider → branded card → Share Image → videos → Share Video
  *     (no duplicate video block above the branded card)
  *
- * With downline: own card by default + search (no Mine/Direct/Full tabs).
- * Without downline: own card only.
+ * With downline: own card, then co-coach when paired, then direct team.
+ * Full team loads only after the user scrolls. Without downline: own card only.
  */
 import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -2070,7 +2070,7 @@ function MemberCard({
                   className="w-full py-2 px-3 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <HelpCircle className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-                  Before and after photo guide
+                  Before & After Photo Guide
                 </button>
               </div>
             )}
@@ -2138,7 +2138,7 @@ function MemberCard({
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900"
                       >
                         <HelpCircle className="h-3.5 w-3.5" />
-                        Before and after photo guide
+                        Before & After Photo Guide
                       </button>
                     </div>
                     <label className="block">
@@ -2207,7 +2207,7 @@ function MemberCard({
                         onClick={() => { void submitCollageMetaForm(); }}
                         className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold"
                       >
-                        Create ChatGPT image
+                        Create ChatGPT Image Button
                       </button>
                     </div>
                   </div>
@@ -2598,7 +2598,8 @@ function MemberCard({
 }
 
       export default function CoachTestimonialsPage({user, reloadSignal = 0, tabVisitKey = 0}) {
-  const [teamRows, setTeamRows] = useState([]);
+      const [teamRows, setTeamRows] = useState([]);
+      const [coCoachRow, setCoCoachRow] = useState(null);
       const [mineRow, setMineRow] = useState(null);
       const [loading, setLoading] = useState(true);
       const [error, setError] = useState(null);
@@ -2730,7 +2731,7 @@ function MemberCard({
       // First page only (limit 5): all direct members first, then full-team members.
       // Mine must still load if team list fails (e.g. pending DB migration).
       const [teamOutcome, mineOutcome] = await Promise.allSettled([
-      listForCoach(coachId, {scope: 'team', page: 1, limit: TEAM_PAGE_SIZE }),
+      listForCoach(coachId, { scope: 'team', page: 1, limit: TEAM_PAGE_SIZE, order: 'upload-priority' }),
       buildMineRow(),
       ]);
       if (generation !== loadGenerationRef.current) return;
@@ -2742,8 +2743,9 @@ function MemberCard({
       if (teamOutcome.status === 'fulfilled') {
         const teamResult = teamOutcome.value;
       const team = Array.isArray(teamResult?.data) ? teamResult.data : [];
-      pageCacheRef.current.set(`team||${UPLOAD_FILTERS.ALL}|1`, teamResult);
+      pageCacheRef.current.set(`priority||${UPLOAD_FILTERS.ALL}|1`, teamResult);
       setTeamRows(team);
+      setCoCoachRow(teamResult?.coCoach || null);
       setTeamPagination(teamResult?.pagination || {
         page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: team.length,
         });
@@ -2755,6 +2757,7 @@ function MemberCard({
         setHasDownline(total > 0);
       } else {
         setTeamRows([]);
+      setCoCoachRow(null);
       setTeamPagination({page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
       setTeamMemberCount(0);
       setHasDownline(false);
@@ -2830,7 +2833,7 @@ function MemberCard({
       if (!activePagination.hasMore) return;
       scrollArmedRef.current = false;
       const nextPage = (activePagination.page || 1) + 1;
-      const cacheKey = `team|${normalizeSearchQuery(searchQuery)}|${uploadFilter}|${nextPage}`;
+      const cacheKey = `priority|${normalizeSearchQuery(searchQuery)}|${uploadFilter}|${nextPage}`;
       if (pageCacheRef.current.has(cacheKey)) {
       const cached = pageCacheRef.current.get(cacheKey);
       setTeamRows((prev) => mergeUniqueMemberRows(prev, cached.data));
@@ -2847,6 +2850,7 @@ function MemberCard({
       limit: TEAM_PAGE_SIZE,
       search: normalizeSearchQuery(searchQuery),
       uploadFilter,
+      order: 'upload-priority',
     });
       inFlightRef.current.set(cacheKey, promise);
       try {
@@ -2888,10 +2892,11 @@ function MemberCard({
     }
 
       const normalizedSearch = normalizeSearchQuery(searchQuery);
-      const cacheKey = `team|${normalizedSearch}|${uploadFilter}|1`;
+      const cacheKey = `priority|${normalizedSearch}|${uploadFilter}|1`;
       if (pageCacheRef.current.has(cacheKey) && !reloadChanged) {
       const cached = pageCacheRef.current.get(cacheKey);
       setTeamRows(Array.isArray(cached?.data) ? cached.data : []);
+      setCoCoachRow(cached?.coCoach || null);
       setTeamPagination(cached.pagination || {page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
       if (cached.uploadCounts) setTeamUploadCounts(cached.uploadCounts);
       return undefined;
@@ -2911,6 +2916,7 @@ function MemberCard({
       limit: TEAM_PAGE_SIZE,
       search: normalizedSearch,
       uploadFilter,
+      order: 'upload-priority',
         });
       if (cancelled) return;
       pageCacheRef.current.set(cacheKey, result);
@@ -2919,6 +2925,7 @@ function MemberCard({
       const isUnfilteredList = (!uploadFilter || uploadFilter === UPLOAD_FILTERS.ALL)
       && !normalizedSearch;
       setTeamRows(pageData);
+      setCoCoachRow(result?.coCoach || null);
       setTeamPagination(pagination);
       if (result.uploadCounts) setTeamUploadCounts(result.uploadCounts);
       if (isUnfilteredList && Number.isFinite(pagination.total)) {
@@ -3109,7 +3116,24 @@ function MemberCard({
           </div>
         )}
 
-        {/* Team Members right after Mine (only when downline members exist) */}
+        {!showPageSkeleton && coCoachRow && (
+          <MemberCard
+            key={`co-coach-${coCoachRow.user.userId}`}
+            row={coCoachRow}
+            teamStats={resolveRowTeamUploadPerformance({
+              row: coCoachRow,
+              teamScope: TEAM_SCOPES.DIRECT,
+              loggedInCoachId: coachId,
+              teamPerformanceByUserId,
+              reportType: 'photo',
+            })}
+            editable={false}
+            userId={coCoachRow.user.userId}
+            coachId={coachId}
+          />
+        )}
+
+        {/* Team Members right after Mine and co-coach (only when downline members exist) */}
         {!showPageSkeleton && showTeamChrome && (
           <div className="pt-2 space-y-3">
             <div className="flex items-center justify-between border-t border-gray-200 pt-4">
@@ -3118,7 +3142,7 @@ function MemberCard({
                   Team Members{teamMemberCount != null ? ` (${teamMemberCount})` : ''}
                 </h2>
                 <p className="text-[11px] text-gray-400 leading-snug">
-                  Direct team members first, followed by full team members.
+                  Direct team is shown first. Scroll to load the full team.
                 </p>
               </div>
             </div>
@@ -3157,7 +3181,7 @@ function MemberCard({
               </div>
             )}
 
-            {!showSearchLoading && !error && filteredRows.length === 0 && (
+            {!showSearchLoading && !error && filteredRows.length === 0 && !activePagination.hasMore && (
               <div className="text-center py-10 text-gray-400">
                 <Users className="h-10 w-10 mx-auto mb-2 opacity-30" />
                 <p className="font-medium text-sm">
@@ -3205,7 +3229,9 @@ function MemberCard({
                   </>
                 ) : (
                   <p className="text-xs font-medium text-gray-400">
-                    Showing {filteredRows.length} of {totalMembers} · scroll down for next {Math.min(TEAM_PAGE_SIZE, Math.max(1, totalMembers - filteredRows.length))}
+                    {activePagination.section === 'direct'
+                      ? 'Direct team shown. Scroll to load the full team.'
+                      : `Showing ${filteredRows.length} of ${totalMembers} · scroll down for next ${Math.min(TEAM_PAGE_SIZE, Math.max(1, totalMembers - filteredRows.length))}`}
                   </p>
                 )}
               </div>

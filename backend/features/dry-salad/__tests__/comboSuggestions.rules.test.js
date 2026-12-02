@@ -51,12 +51,12 @@ describe('comboSuggestions.rules', () => {
     assert.equal(intakeSlotFromAnalysis({ foods: [] }), null);
   });
 
-  it('extractDrySaladFoods keeps every food when mealKind is dry-salad', () => {
+  it('extractDrySaladFoods drops names not in the catalog even when tagged dry-salad', () => {
     const foods = extractDrySaladFoods({
       mealKind: 'dry-salad',
       foods: [{ name: 'Custom Herb Mix' }, { name: 'Formula 1' }],
     }, CATALOG.keys);
-    assert.deepEqual(foods.map((f) => f.name), ['Custom Herb Mix', 'Formula 1']);
+    assert.deepEqual(foods.map((f) => f.name), ['Formula 1']);
   });
 
   it('comboKeyFromFoods is order-independent', () => {
