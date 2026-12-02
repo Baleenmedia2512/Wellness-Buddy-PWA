@@ -761,9 +761,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     activityAvailable: true,
   });
 
-  /** Long-press Hide User is for inactive (Not Posted) members only. */
-  const canHideInactiveUsers = canManageHidden
-    && attendanceStatus === ACTIVITY_REPORT_ATTENDANCE.NOT_POSTED;
+  /** Long-press Hide User works for any member (Posted or Not Posted) in Direct or Full team. */
+  const canHideTeamMembers = canManageHidden
+    && (teamScope === TEAM_SCOPES.DIRECT || teamScope === TEAM_SCOPES.FULL);
 
   const showUnhideButton = canManageHidden && hiddenCount > 0;
 
@@ -826,8 +826,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       // Background sync (do not block the Hide action).
       void refreshAfterVisibilityChange();
     } catch (err) {
+      // Shown in the error banner; do not re-throw (nothing awaits this from the menu).
+      setHideMenu(null);
       setError(err?.message || 'Failed to hide user');
-      throw err;
     } finally {
       setHideBusy(false);
     }
@@ -1275,7 +1276,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     <tr key={`${record.userId}-${record.date}-${record.time}-${index}`} className="hover:bg-gray-50">
                       <ActivityReportMemberNameCell
                         record={record}
-                        canHide={canHideInactiveUsers}
+                        canHide={canHideTeamMembers && Number(record.userId) !== Number(user?.id)}
                         onOpenHideMenu={setHideMenu}
                         onOpenProfile={setProfileUserId}
                       />

@@ -1,7 +1,7 @@
 // Editable body metrics (DOB → Age, Fat %, Body Age, Chest/Waist/Hip).
 // Fat % is required. BMI is calculated from height + weight — read-only.
 // Age is derived from DOB (as per Aadhaar); hideReadOnly omits calculated fields (initial Complete Profile).
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   evaluateChestCm,
   evaluateHipCm,
@@ -9,7 +9,16 @@ import {
   getBodyMetricReferences,
 } from '../../../body-parameters-card/domain/bodyMetricReferences';
 import { computeBmiFromHeightWeight } from '../../domain/bmi';
-import { DOB_FIELD_LABEL, DOB_HINT, ageFromDateOfBirth } from '../../domain/dateOfBirth';
+import {
+  DOB_DISPLAY_PLACEHOLDER,
+  DOB_FIELD_LABEL,
+  DOB_HINT,
+  ageFromDateOfBirth,
+  dobToIso,
+  formatDobDisplay,
+  normalizeDateOfBirthIso,
+  parseDobDisplay,
+} from '../../domain/dateOfBirth';
 
 const inputCls =
   'flex-1 min-w-0 px-3 py-2 border rounded-lg bg-white text-sm font-medium focus:outline-none';
@@ -58,6 +67,92 @@ function isMetricOutOfRange(key, metrics) {
   return false;
 }
 
+/**
+ * Date of birth as text DD/MMM/YYYY (e.g. 12/DEC/2003). Stores yyyy-MM-dd via onChange.
+ * Calendar button opens the native date picker for mouse/touch users.
+ */
+const DobInput = ({ label, value, onChange, max, className }) => {
+  const [draft, setDraft] = useState(() => formatDobDisplay(value));
+  const pickerRef = useRef(null);
+
+  // Keep the text in sync when the stored value changes from outside (e.g. profile reload).
+  useEffect(() => {
+    setDraft((current) => (
+      parseDobDisplay(current) === dobToIso(value) ? current : formatDobDisplay(value)
+    ));
+  }, [value]);
+
+  const handleTextChange = (event) => {
+    const text = event.target.value.toUpperCase();
+    setDraft(text);
+    if (!text.trim()) {
+      onChange?.('');
+      return;
+    }
+    const iso = parseDobDisplay(text);
+    if (iso && normalizeDateOfBirthIso(iso)) onChange?.(iso);
+  };
+
+  const handleBlur = () => {
+    // Invalid or incomplete text reverts to the last valid stored date.
+    setDraft(formatDobDisplay(value));
+  };
+
+  const handlePickerChange = (event) => {
+    const iso = event.target.value;
+    if (!iso || !normalizeDateOfBirthIso(iso)) return;
+    setDraft(formatDobDisplay(iso));
+    onChange?.(iso);
+  };
+
+  const openPicker = () => {
+    const picker = pickerRef.current;
+    if (!picker) return;
+    if (typeof picker.showPicker === 'function') picker.showPicker();
+    else picker.click();
+  };
+
+  return (
+    <div className="relative flex-1 min-w-0">
+      <input
+        type="text"
+        inputMode="text"
+        autoComplete="off"
+        placeholder={DOB_DISPLAY_PLACEHOLDER}
+        maxLength={11}
+        aria-label={label}
+        value={draft}
+        onChange={handleTextChange}
+        onBlur={handleBlur}
+        className={`${className} w-full pr-10 uppercase tracking-wide`}
+      />
+      <button
+        type="button"
+        onClick={openPicker}
+        aria-label="Open calendar"
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-green-700"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      </button>
+      <input
+        ref={pickerRef}
+        type="date"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={dobToIso(value)}
+        max={max}
+        onChange={handlePickerChange}
+        className="sr-only"
+      />
+    </div>
+  );
+};
+
 const MetricField = ({
   label, value, reference, inputMode, inputType, onChange, readOnly, required, outOfRange, hint, max,
 }) => (
@@ -74,6 +169,14 @@ const MetricField = ({
         >
           {value === null || value === undefined || value === '' ? '—' : String(value)}
         </div>
+      ) : inputType === 'date' ? (
+        <DobInput
+          label={label}
+          value={value}
+          max={max}
+          onChange={onChange}
+          className={outOfRange ? inputBadCls : inputOkCls}
+        />
       ) : (
         <input
           type={inputType || 'text'}
