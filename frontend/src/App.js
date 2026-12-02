@@ -1086,6 +1086,8 @@ function WellnessValleyApp() {
   }, []);
   // Survives async checkProfileCompletion after Complete Profile save — without this,
   // status:"complete" immediately clears the Transformation Photos step on mobile.
+  // Transformation Photos onboarding prompt is currently hidden (do not ask new users).
+  const ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING = false;
   const transformationPhotosGateRef = useRef(false);
   // After Left/Centre/Right are saved this session, do not re-open on a stale profile cache.
   const transformationPhotosConfirmedRef = useRef(false);
@@ -1672,10 +1674,7 @@ function WellnessValleyApp() {
           setShowCompleteProfile(false);
           profileCompletedRef.current = true;
           // Field collection owns Community Position and the photo gate.
-          if (
-            isFlagEnabled("ff.field-collection") &&
-            fieldCollectionLiveRef.current
-          ) {
+          if (!ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING || (isFlagEnabled('ff.field-collection') && fieldCollectionLiveRef.current)) {
             transformationPhotosGateRef.current = false;
             setShowOnboardingTransformationPhotos(false);
             return;
@@ -3833,15 +3832,18 @@ function WellnessValleyApp() {
         setShowOnboardingIdentity(false);
         setShowCompleteProfile(false);
         // New users (gate ref) and existing users missing Left/Centre/Right.
-        const photosDecision = resolveTransformationPhotosGate({
-          confirmedThisSession: transformationPhotosConfirmedRef.current,
-          profile: result.data,
-          fetchFailed: false,
-        });
-        if (transformationPhotosGateRef.current || photosDecision === "show") {
+        const photosDecision = ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING
+          ? resolveTransformationPhotosGate({
+            confirmedThisSession: transformationPhotosConfirmedRef.current,
+            profile: result.data,
+            fetchFailed: false,
+          })
+          : 'hide';
+        if (ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING && (transformationPhotosGateRef.current || photosDecision === "show")) {
           transformationPhotosGateRef.current = true;
           setShowOnboardingTransformationPhotos(true);
         } else {
+          transformationPhotosGateRef.current = false;
           setShowOnboardingTransformationPhotos(false);
         }
         if (!silent) setProfileChecking(false);
@@ -10385,8 +10387,8 @@ function WellnessValleyApp() {
               >
                 <span
                   className={`text-xs font-semibold tracking-wide ${manualModeToast === "enabled"
-                      ? "text-green-500"
-                      : "text-gray-400"
+                    ? "text-green-500"
+                    : "text-gray-400"
                     }`}
                 >
                   {manualModeToast === "enabled"
@@ -10844,88 +10846,85 @@ function WellnessValleyApp() {
             {/* -- Remaining profile fields (after sponsor OTP) ---------------------
            Gender, height, diet, metrics — then mandatory transformation photos.
       ------------------------------------------------------------------- */}
-            {showCompleteProfile &&
-              !profileChecking &&
-              !showOnboardingIdentity &&
-              !showOnboardingTransformationPhotos &&
-              user && (
-                <CompleteProfilePage
-                  user={user}
-                  apiBaseUrl={apiBaseUrl}
-                  showPictureSection={false}
-                  identityLocked
-                  snoozeData={profilePicSnoozeData}
-                  userId={user.id || user.UserId || Session.getDbUserId()}
-                  onComplete={async (savedData) => {
-                    const savedEmail =
-                      savedData?.email ||
-                      user?.email ||
-                      user?.Email ||
-                      Session.getUserEmail() ||
-                      "";
-                    const reviewedUserId =
-                      user?.id ||
-                      user?.UserId ||
-                      user?.userId ||
-                      Session.getDbUserId() ||
-                      null;
-                    if (reviewedUserId) {
-                      Session.markBcmProfileReviewed(reviewedUserId);
+            {showCompleteProfile && !profileChecking && !showOnboardingIdentity && !showOnboardingTransformationPhotos && user && (
+              <CompleteProfilePage
+                user={user}
+                apiBaseUrl={apiBaseUrl}
+                showPictureSection={false}
+                identityLocked
+                snoozeData={profilePicSnoozeData}
+                userId={user.id || user.UserId || Session.getDbUserId()}
+                onComplete={async (savedData) => {
+                  const savedEmail =
+                    savedData?.email
+                    || user?.email
+                    || user?.Email
+                    || Session.getUserEmail()
+                    || "";
+                  const reviewedUserId =
+                    user?.id
+                    || user?.UserId
+                    || user?.userId
+                    || Session.getDbUserId()
+                    || null;
+                  if (reviewedUserId) {
+                    Session.markBcmProfileReviewed(reviewedUserId);
+                  }
+                  if (savedEmail) {
+                    Session.setUserEmail(savedEmail);
+                    Session.markProfileComplete(savedEmail);
+                    const cachedRaw = Session.getOtpUserRaw();
+                    if (cachedRaw) {
+                      try {
+                        const cached = JSON.parse(cachedRaw);
+                        Session.setOtpUser({
+                          ...cached,
+                          email: savedEmail,
+                          ...(savedData?.userName
+                            ? { username: savedData.userName, userName: savedData.userName }
+                            : {}),
+                        });
+                      } catch { /* non-fatal */ }
                     }
-                    if (savedEmail) {
-                      Session.setUserEmail(savedEmail);
-                      Session.markProfileComplete(savedEmail);
-                      const cachedRaw = Session.getOtpUserRaw();
-                      if (cachedRaw) {
-                        try {
-                          const cached = JSON.parse(cachedRaw);
-                          Session.setOtpUser({
-                            ...cached,
-                            email: savedEmail,
-                            ...(savedData?.userName
-                              ? {
-                                username: savedData.userName,
-                                userName: savedData.userName,
-                              }
-                              : {}),
-                          });
-                        } catch {
-                          /* non-fatal */
-                        }
-                      }
-                    }
-                    profileCompletedRef.current = true;
+                  }
+                  profileCompletedRef.current = true;
+                  if (ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING) {
                     // Set gate BEFORE setUser — email change re-runs checkProfileCompletion
                     // and must not clear the Transformation Photos step.
                     transformationPhotosGateRef.current = true;
                     setShowCompleteProfile(false);
                     setShowOnboardingTransformationPhotos(true);
-                    setProfileChecking(false);
+                  } else {
+                    transformationPhotosGateRef.current = false;
+                    setShowCompleteProfile(false);
+                    setShowOnboardingTransformationPhotos(false);
+                  }
+                  setProfileChecking(false);
 
-                    setUser((prevUser) => {
-                      if (!prevUser) return prevUser;
-                      return {
-                        ...prevUser,
-                        email: savedEmail || prevUser.email,
-                        username: savedData?.userName || prevUser.username,
-                        userName: savedData?.userName || prevUser.userName,
-                        ...(savedData?.profileImage
-                          ? {
-                            profileImage: savedData.profileImage,
-                            ProfileImage: savedData.profileImage,
-                            photoURL: savedData.profileImage,
-                          }
-                          : {}),
-                      };
-                    });
-                    if (savedData?.userName) {
-                      setSavedUserName(savedData.userName);
-                      if (savedEmail)
-                        cacheProfileUserName(savedEmail, savedData.userName);
-                    }
-                  }}
-                />
-              )}
+                  setUser((prevUser) => {
+                    if (!prevUser) return prevUser;
+                    return {
+                      ...prevUser,
+                      email: savedEmail || prevUser.email,
+                      username: savedData?.userName || prevUser.username,
+                      userName: savedData?.userName || prevUser.userName,
+                      ...(savedData?.profileImage
+                        ? {
+                          profileImage: savedData.profileImage,
+                          ProfileImage: savedData.profileImage,
+                          photoURL: savedData.profileImage,
+                        }
+                        : {}),
+                    };
+                  });
+                  if (savedData?.userName) {
+                    setSavedUserName(savedData.userName);
+                    if (savedEmail)
+                      cacheProfileUserName(savedEmail, savedData.userName);
+                  }
+                }}
+              />
+            )}
 
             {/* -- Transformation photos (mandatory Left/Centre/Right) after Complete Profile */}
             {showOnboardingTransformationPhotos &&

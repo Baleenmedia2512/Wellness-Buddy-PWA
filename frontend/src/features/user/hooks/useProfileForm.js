@@ -147,6 +147,7 @@ export default function useProfileForm(initial = {}) {
   const [workingPhysicalCentreId, setWorkingPhysicalCentreId] = useState(initial.workingPhysicalCentreId || '');
   const [eventTranslation, setEventTranslation] = useState(initial.eventTranslation || '');
   const [eventYourCity, setEventYourCity] = useState(initial.eventYourCity || '');
+  const [eventYourCityValid, setEventYourCityValid] = useState(true);
   const [eventLevel, setEventLevel] = useState(initial.eventLevel || 'GUEST');
   const [professionalTitle, setProfessionalTitle] = useState(initial.professionalTitle || '');
   const [instagram, setInstagram] = useState(initial.instagram || '');
@@ -262,6 +263,9 @@ export default function useProfileForm(initial = {}) {
     setWorkingPhysicalCentreId(nextCentre);
     setEventTranslation(nextTranslation);
     setEventYourCity(nextCity);
+    if (!preserveDraft) {
+      setEventYourCityValid(true);
+    }
     setEventLevel(nextLevel);
     setProfessionalTitle(nextTitle);
     setInstagram(nextInstagram);
@@ -338,6 +342,9 @@ export default function useProfileForm(initial = {}) {
     }
     const introMessage = validateProfileIntro(introValues());
     if (introMessage) return introMessage;
+    if (!eventYourCityValid && String(eventYourCity || '').trim() !== '') {
+      return 'Please select a valid Living city from the suggestions.';
+    }
     return '';
   };
 
@@ -418,6 +425,7 @@ export default function useProfileForm(initial = {}) {
     workingPhysicalCentreId, setWorkingPhysicalCentreId,
     eventTranslation, setEventTranslation,
     eventYourCity, setEventYourCity,
+    eventYourCityValid, setEventYourCityValid,
     eventLevel, setEventLevel,
     professionalTitle,
     instagram,

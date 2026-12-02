@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import {
   CHOICE_FIELD_SPECS,
   NUMERIC_FIELD_SPECS,
+  blockingPromptBanner,
   buildScheduledFieldUpdate,
   numericFieldLabel,
 } from './scheduledFieldSpec.js';
@@ -103,5 +104,25 @@ describe('scheduledFieldSpec', () => {
 
   it('rejects unsupported keys instead of falling back to cm', () => {
     assert.equal(buildScheduledFieldUpdate('photoLeft', '123').ok, false);
+  });
+
+  it('builds clear mandatory banner sentences for overdue single and multi-field pages', () => {
+    const multiScheduled = blockingPromptBanner([
+      { key: 'currentWeight', phase: 'scheduled', mode: 'ask_blocking' },
+      { key: 'fatPercent', phase: 'scheduled', mode: 'ask_blocking' },
+    ]);
+    assert.match(multiScheduled, /used all your allowed skips or time/i);
+    assert.match(multiScheduled, /mandatory today/i);
+
+    const singleScheduled = blockingPromptBanner([
+      { key: 'currentWeight', phase: 'scheduled', mode: 'ask_blocking' },
+    ]);
+    assert.match(singleScheduled, /this field/i);
+    assert.match(singleScheduled, /mandatory today/i);
+
+    const entryBlocking = blockingPromptBanner([
+      { key: 'healthIssues', phase: 'entry', mode: 'ask_blocking' },
+    ]);
+    assert.match(entryBlocking, /mandatory now/i);
   });
 });

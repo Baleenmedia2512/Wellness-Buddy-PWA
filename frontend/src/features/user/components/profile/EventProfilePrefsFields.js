@@ -42,6 +42,7 @@ export default function EventProfilePrefsFields({
   setEventTranslation,
   eventYourCity,
   setEventYourCity,
+  onCityValidityChange,
 }) {
   return (
     <div className="space-y-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4">
@@ -63,6 +64,8 @@ export default function EventProfilePrefsFields({
           name="profile-event-your-city"
           value={eventYourCity}
           onChange={setEventYourCity}
+          onValidityChange={onCityValidityChange}
+          allowCustom={false}
           maxLength={EVENT_YOUR_CITY_MAX_LENGTH}
           placeholder="Type your living city"
         />
