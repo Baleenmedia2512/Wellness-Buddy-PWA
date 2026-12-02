@@ -3,6 +3,7 @@
  */
 import { getApiBaseUrl } from '../../../config/api.config.js';
 import { apiFetch } from '../../../shared/services/apiFetch.js';
+import { notifyIfNoCoach } from '../../../shared/services/noCoachNotice.js';
 
 function base() {
   return (getApiBaseUrl() || '').replace(/\/$/, '');
@@ -11,7 +12,9 @@ function base() {
 async function parse(res, fallback) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data?.success === false) {
-    throw new Error(data?.message || data?.error || fallback);
+    const message = data?.message || data?.error || fallback;
+    notifyIfNoCoach(message);
+    throw new Error(message);
   }
   return data;
 }
