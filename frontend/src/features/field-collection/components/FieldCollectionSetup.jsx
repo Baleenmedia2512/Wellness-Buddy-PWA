@@ -103,130 +103,129 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
       {fields
         .filter((field) => !HIDDEN_ADMIN_FIELD_KEYS.has(field.key))
         .map((field) => {
-        const selection = positionsToSelection(field.positions);
-        return (
-          <section key={field.key} className="rounded-2xl border border-gray-200 bg-white p-3 space-y-2 shadow-sm">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-gray-900">{field.label}</h2>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-[11px] font-semibold text-gray-500">
-                Who
-                <select
-                  value={field.audience}
-                  onChange={(e) => updateField(field.key, { audience: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm text-gray-800"
-                >
-                  <option value="both">Member and Coach</option>
-                  <option value="member">Member only</option>
-                  <option value="coach">Coach only</option>
-                </select>
-              </label>
-              <label className="text-[11px] font-semibold text-gray-500">
-                When
-                <select
-                  value={field.phase}
-                  onChange={(e) => {
-                    const phase = e.target.value;
-                    const patch = { phase };
-                    if (phase === 'scheduled' && field.askEveryDays == null) {
-                      patch.askEveryDays = 1;
-                      patch.maxSkips = 2;
-                      patch.mustFillWithinDays = 3;
-                    }
-                    updateField(field.key, patch);
-                  }}
-                  className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm text-gray-800"
-                >
-                  <option value="profile">Not required yet</option>
-                  <option value="entry">Required while entering</option>
-                  <option value="scheduled">Ask later — mandate</option>
-                </select>
-                <p className="mt-1 text-[10px] font-normal leading-snug text-gray-400">
-                  {field.phase === 'profile'
-                    ? 'On the profile only. Members are not stopped. Switch this when you are ready to mandate it.'
-                    : field.phase === 'entry'
-                      ? 'Mandated now. The member cannot continue until this is filled.'
-                      : 'Mandate on a schedule. Every (days) is days after onboarding before the first ask (1 or more; 0 is not allowed). Then set skips and the must-fill day.'}
-                </p>
-              </label>
-            </div>
-            {field.phase === 'scheduled' && (
-              <div className="grid grid-cols-3 gap-2">
+          const selection = positionsToSelection(field.positions);
+          return (
+            <section key={field.key} className="rounded-2xl border border-gray-200 bg-white p-3 space-y-2 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-gray-900">{field.label}</h2>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
                 <label className="text-[11px] font-semibold text-gray-500">
-                  Every (days)
-                  <input
-                    inputMode="numeric"
-                    min={1}
-                    value={field.askEveryDays ?? ''}
+                  Who
+                  <select
+                    value={field.audience}
+                    onChange={(e) => updateField(field.key, { audience: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm text-gray-800"
+                  >
+                    <option value="both">Customer and Sponsor</option>
+                    <option value="member">Customer only</option>
+                    <option value="coach">Sponsor only</option>
+                  </select>
+                </label>
+                <label className="text-[11px] font-semibold text-gray-500">
+                  When
+                  <select
+                    value={field.phase}
                     onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === '') {
-                        updateField(field.key, { askEveryDays: '' });
-                        return;
+                      const phase = e.target.value;
+                      const patch = { phase };
+                      if (phase === 'scheduled' && field.askEveryDays == null) {
+                        patch.askEveryDays = 1;
+                        patch.maxSkips = 2;
+                        patch.mustFillWithinDays = 3;
                       }
-                      const n = parseInt(raw, 10);
-                      updateField(field.key, {
-                        askEveryDays: Number.isFinite(n) && n < 1 ? 1 : raw,
-                      });
+                      updateField(field.key, patch);
                     }}
-                    className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
-                  />
-                </label>
-                <label className="text-[11px] font-semibold text-gray-500">
-                  Skips
-                  <input
-                    inputMode="numeric"
-                    value={field.maxSkips ?? ''}
-                    onChange={(e) => updateField(field.key, { maxSkips: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
-                  />
-                </label>
-                <label className="text-[11px] font-semibold text-gray-500">
-                  Must fill (days)
-                  <input
-                    inputMode="numeric"
-                    value={field.mustFillWithinDays ?? ''}
-                    onChange={(e) => updateField(field.key, { mustFillWithinDays: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
-                  />
+                    className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm text-gray-800"
+                  >
+                    <option value="profile">Not required yet</option>
+                    <option value="entry">Required while entering</option>
+                    <option value="scheduled">Ask later — mandate</option>
+                  </select>
+                  <p className="mt-1 text-[10px] font-normal leading-snug text-gray-400">
+                    {field.phase === 'profile'
+                      ? 'On the profile only. Members are not stopped. Switch this when you are ready to mandate it.'
+                      : field.phase === 'entry'
+                        ? 'Mandated now. The member cannot continue until this is filled.'
+                        : 'Mandate on a schedule. Every (days) is days after onboarding before the first ask (1 or more; 0 is not allowed). Then set skips and the must-fill day.'}
+                  </p>
                 </label>
               </div>
-            )}
-            <div>
-              <div className="flex items-center justify-between">
-                <p className="text-[11px] font-semibold text-gray-500">Positions</p>
-                <button
-                  type="button"
-                  className="text-[11px] font-semibold text-emerald-700"
-                  onClick={() => updateField(field.key, { positions: 'all' })}
-                >
-                  All positions
-                </button>
+              {field.phase === 'scheduled' && (
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="text-[11px] font-semibold text-gray-500">
+                    Every (days)
+                    <input
+                      inputMode="numeric"
+                      min={1}
+                      value={field.askEveryDays ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          updateField(field.key, { askEveryDays: '' });
+                          return;
+                        }
+                        const n = parseInt(raw, 10);
+                        updateField(field.key, {
+                          askEveryDays: Number.isFinite(n) && n < 1 ? 1 : raw,
+                        });
+                      }}
+                      className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="text-[11px] font-semibold text-gray-500">
+                    Skips
+                    <input
+                      inputMode="numeric"
+                      value={field.maxSkips ?? ''}
+                      onChange={(e) => updateField(field.key, { maxSkips: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="text-[11px] font-semibold text-gray-500">
+                    Must fill (days)
+                    <input
+                      inputMode="numeric"
+                      value={field.mustFillWithinDays ?? ''}
+                      onChange={(e) => updateField(field.key, { mustFillWithinDays: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+              )}
+              <div>
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold text-gray-500">Positions</p>
+                  <button
+                    type="button"
+                    className="text-[11px] font-semibold text-emerald-700"
+                    onClick={() => updateField(field.key, { positions: 'all' })}
+                  >
+                    All positions
+                  </button>
+                </div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {EVENT_LEVEL_OPTIONS.map((position) => {
+                    const on = selection.all || selection.picked.includes(position);
+                    return (
+                      <button
+                        key={position}
+                        type="button"
+                        onClick={() => togglePosition(field.key, position, selection.all, selection.picked)}
+                        className={`rounded-full px-2 py-1 text-[10px] font-semibold border ${on
+                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                            : 'bg-white border-gray-200 text-gray-500'
+                          } disabled:opacity-70`}
+                      >
+                        {position}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {EVENT_LEVEL_OPTIONS.map((position) => {
-                  const on = selection.all || selection.picked.includes(position);
-                  return (
-                    <button
-                      key={position}
-                      type="button"
-                      onClick={() => togglePosition(field.key, position, selection.all, selection.picked)}
-                      className={`rounded-full px-2 py-1 text-[10px] font-semibold border ${
-                        on
-                          ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
-                          : 'bg-white border-gray-200 text-gray-500'
-                      } disabled:opacity-70`}
-                    >
-                      {position}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        );
-      })}
+            </section>
+          );
+        })}
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
       <button
         type="button"
