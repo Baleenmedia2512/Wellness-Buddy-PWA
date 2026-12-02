@@ -389,11 +389,17 @@ export async function displayNameTakenByOther(displayName, userId, {
     params.push(Number(userId), cid);
   }
 
+  // Only live sites block a name+place. Drafts must not flag an already-published
+  // page as "taken" when the coach opens Edit website.
   const rows = await getPrisma().$queryRawUnsafe(
     `SELECT Id AS id FROM coach_portfolio_submissions_table
-     WHERE LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(FormJson, '$.mediaBrand.websiteDisplayName')))) = ?
-       AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(FormJson, '$.center.city')))) = ?
-       AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(FormJson, '$.center.locality')))) = ?
+     WHERE IsPublished = 1
+       AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(
+         COALESCE(PublishedFormJson, FormJson), '$.mediaBrand.websiteDisplayName')))) = ?
+       AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(
+         COALESCE(PublishedFormJson, FormJson), '$.center.city')))) = ?
+       AND LOWER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(
+         COALESCE(PublishedFormJson, FormJson), '$.center.locality')))) = ?
        ${excludeSql}
      LIMIT 1`,
     ...params,
@@ -584,6 +590,38 @@ export async function unpublishSubmission(userId, { centerId } = {}) {
     Number(userId),
   );
   return findSubmissionByUserId(userId);
+}
+
+/**
+ * Owner deletes a website: take it offline (clear slug) then remove the row.
+ * @param {number|string} userId
+ * @param {number|string} submissionId
+ * @returns {Promise<{ deleted: true, publicSlug: string|null }|null>}
+ */
+export async function deleteOwnedSubmission(userId, submissionId) {
+  await ensureSchema();
+  const uid = Number(userId);
+  const sid = Number(submissionId);
+  if (!Number.isFinite(uid) || uid <= 0 || !Number.isFinite(sid) || sid <= 0) {
+    return null;
+  }
+  const row = await findSubmissionById(sid);
+  if (!row || Number(row.userId) !== uid) return null;
+  const publicSlug = row.publicSlug ? String(row.publicSlug) : null;
+  await getPrisma().$executeRawUnsafe(
+    `UPDATE coach_portfolio_submissions_table
+     SET IsPublished = 0, PublicSlug = NULL
+     WHERE Id = ? AND UserId = ?`,
+    sid,
+    uid,
+  );
+  await getPrisma().$executeRawUnsafe(
+    `DELETE FROM coach_portfolio_submissions_table
+     WHERE Id = ? AND UserId = ?`,
+    sid,
+    uid,
+  );
+  return { deleted: true, publicSlug };
 }
 
 export async function findLatestNullCenterSubmission(userId) {

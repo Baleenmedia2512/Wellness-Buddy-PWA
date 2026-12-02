@@ -650,6 +650,11 @@ export default function CoachPortfolioForm({
       setDisplayNameStatus('');
       return undefined;
     }
+    // Live page already owns this place — do not show "already has a website" on Edit.
+    if (isPublished) {
+      setDisplayNameStatus('available');
+      return undefined;
+    }
     let cancelled = false;
     setDisplayNameStatus('checking');
     const timer = setTimeout(async () => {
@@ -682,6 +687,7 @@ export default function CoachPortfolioForm({
     resolvedSubmissionId,
     createMode,
     loading,
+    isPublished,
   ]);
 
   const saveDraft = async () => {
@@ -690,7 +696,7 @@ export default function CoachPortfolioForm({
       setPlaceMapOpen(true);
       return;
     }
-    if (displayNameStatus === 'taken') {
+    if (!isPublished && displayNameStatus === 'taken') {
       flashMessage(
         'This coach name is already used for a website in this City & Area — choose another place',
         { error: true },
@@ -800,7 +806,7 @@ export default function CoachPortfolioForm({
       setPlaceMapOpen(true);
       return;
     }
-    if (displayNameStatus === 'taken') {
+    if (!isPublished && displayNameStatus === 'taken') {
       flashMessage(
         'This coach name is already used for a website in this City & Area — choose another place',
         { error: true },
@@ -883,7 +889,10 @@ export default function CoachPortfolioForm({
               ) : null}
             </div>
           </div>
-          <Progress stepIndex={stepIndex} steps={steps} />
+          {/* Step N of M only when City & Area map step is in this flow. */}
+          {steps.some((s) => s.id === 'hero') ? (
+            <Progress stepIndex={stepIndex} steps={steps} />
+          ) : null}
         </div>
       </header>
 
@@ -915,7 +924,7 @@ export default function CoachPortfolioForm({
         {!loading && step.id === 'hero' ? (
           <FormCard>
             {renderPlaceFields('City & area')}
-            {displayNameStatus === 'taken' ? (
+            {!isPublished && displayNameStatus === 'taken' ? (
               <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] font-medium text-rose-700">
                 This coach name already has a website in this City & Area — choose another place
               </p>

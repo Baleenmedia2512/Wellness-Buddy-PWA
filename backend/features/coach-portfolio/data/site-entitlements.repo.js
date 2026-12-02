@@ -267,6 +267,24 @@ export async function confirmPaidEntitlement(input) {
 }
 
 /**
+ * Free paid credits bound to a deleted website so they become unused again.
+ * @param {{ userId: number, submissionId: number }} input
+ */
+export async function unbindCreditsForSubmission({ userId, submissionId }) {
+  await ensureTable();
+  const uid = Number(userId);
+  const sid = Number(submissionId);
+  if (!Number.isFinite(uid) || uid <= 0 || !Number.isFinite(sid) || sid <= 0) return;
+  await getPrisma().$executeRawUnsafe(
+    `UPDATE coach_portfolio_site_entitlements_table
+     SET SubmissionId = NULL, CenterId = NULL
+     WHERE UserId = ? AND SubmissionId = ? AND Status = 'paid'`,
+    uid,
+    sid,
+  );
+}
+
+/**
  * Bind one unused credit to a new submission.
  * @param {{ userId: number, submissionId: number, centerId?: number|null, nowMs?: number }} input
  * @returns {Promise<object|null>}
