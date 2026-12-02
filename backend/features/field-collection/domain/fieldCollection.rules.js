@@ -61,6 +61,9 @@ export const PHOTO_SLOT_BY_KEY = Object.freeze({
 
 const PHOTO_KEYS = Object.freeze(Object.keys(PHOTO_SLOT_BY_KEY));
 
+/** Transformation photo slots stay in schema/rules but are hidden from UI & onboarding prompts. */
+export const HIDDEN_FIELD_KEYS = Object.freeze(['photoLeft', 'photoCentre', 'photoRight']);
+
 export const FIELD_LABELS = Object.freeze({
   communityPosition: 'Community Position',
   gender: 'Gender',
@@ -184,6 +187,19 @@ export function hasFieldValue(key, values = {}) {
 }
 
 export function defaultFieldConfig(key) {
+  if (HIDDEN_FIELD_KEYS.includes(key)) {
+    return {
+      key,
+      label: FIELD_LABELS[key],
+      phase: 'profile',
+      audience: 'both',
+      positions: 'all',
+      askEveryDays: null,
+      maxSkips: 0,
+      mustFillWithinDays: null,
+      locked: false,
+    };
+  }
   if (PROFILE_INTRO_KEYS.includes(key)) {
     return {
       key,
@@ -333,6 +349,7 @@ export function decideField({
   onboardedAt = null,
 }) {
   if (!field) return 'hidden';
+  if (HIDDEN_FIELD_KEYS.includes(field.key)) return 'hidden';
   if (role === 'exempt') return 'hidden';
   const position = values.communityPosition;
   if (!audienceAllows(field.audience, role)) return 'hidden';

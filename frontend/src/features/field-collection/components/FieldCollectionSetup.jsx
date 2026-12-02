@@ -10,6 +10,8 @@ import {
   saveFieldCollectionPolicy,
 } from '../services/fieldCollection.api';
 
+const HIDDEN_ADMIN_FIELD_KEYS = new Set(['photoLeft', 'photoCentre', 'photoRight']);
+
 function positionsToSelection(positions) {
   if (positions === 'all' || !Array.isArray(positions)) {
     return { all: true, picked: [...EVENT_LEVEL_OPTIONS] };
@@ -98,7 +100,9 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
         Introduce a field without mandating it. Choose Not required yet until you are ready.
         Required while entering and Ask later are the mandate. Ask later is where you set days, skips, and must-fill.
       </p>
-      {fields.map((field) => {
+      {fields
+        .filter((field) => !HIDDEN_ADMIN_FIELD_KEYS.has(field.key))
+        .map((field) => {
         const selection = positionsToSelection(field.positions);
         return (
           <section key={field.key} className="rounded-2xl border border-gray-200 bg-white p-3 space-y-2 shadow-sm">

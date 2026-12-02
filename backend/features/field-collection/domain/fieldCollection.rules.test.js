@@ -420,15 +420,20 @@ describe('planCollectionStep', () => {
     assert.equal(mode, 'hidden');
   });
 
-  it('asks left, centre, and right before lifestyle when those photos are missing', () => {
+  it('hides left, centre, and right photo prompts even when photos are missing or mandated in policy', () => {
+    const policyWithMandatedPhotos = defaultFieldPolicy().map((field) => (
+      ['photoLeft', 'photoCentre', 'photoRight'].includes(field.key)
+        ? { ...field, phase: 'entry' }
+        : field
+    ));
     const plan = planCollectionStep({
-      fields: defaultFieldPolicy(),
+      fields: policyWithMandatedPhotos,
       values: { ...filledEntry, photoLeft: '', photoCentre: '', photoRight: '', lifestyle: '' },
       role: 'coach',
       now: NOW,
     });
-    assert.equal(plan.step, 'photos');
-    assert.deepEqual(plan.photoSlots, ['left', 'front', 'right']);
+    assert.equal(plan.step, 'lifestyle');
+    assert.deepEqual(plan.photoSlots, []);
   });
 
   it('does not stop admin or developer', () => {

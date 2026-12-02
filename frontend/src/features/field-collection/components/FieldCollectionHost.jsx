@@ -24,6 +24,8 @@ import OnboardingEntryFieldsPage from './OnboardingEntryFieldsPage';
 import OnboardingProfileIntroPage from './OnboardingProfileIntroPage';
 import FieldCollectionPrompt from './FieldCollectionPrompt';
 
+const ENABLE_TRANSFORMATION_PHOTOS_STEP = false;
+
 export default function FieldCollectionHost({
   user,
   apiBaseUrl,
@@ -81,19 +83,24 @@ export default function FieldCollectionHost({
         confirmedMissingPosition.current = false;
       }
       if (data?.step === 'photos') {
-        let photosComplete = readTransformationPhotosComplete(userId);
-        if (!photosComplete) {
-          try {
-            const profile = await fetchProfile({ userId });
-            if (gen !== generation.current) return data;
-            photosComplete = hasCompleteTransformationPhotos(profile?.data?.transformationPhotos);
-            if (photosComplete) rememberTransformationPhotosComplete(userId);
-          } catch {
-            photosComplete = false;
-          }
-        }
-        if (shouldSuppressPhotosStep(data?.step, photosComplete)) {
+        if (!ENABLE_TRANSFORMATION_PHOTOS_STEP) {
+          // Transformation photos onboarding prompt is hidden — do not ask new users.
           data = { ...data, step: 'done' };
+        } else {
+          let photosComplete = readTransformationPhotosComplete(userId);
+          if (!photosComplete) {
+            try {
+              const profile = await fetchProfile({ userId });
+              if (gen !== generation.current) return data;
+              photosComplete = hasCompleteTransformationPhotos(profile?.data?.transformationPhotos);
+              if (photosComplete) rememberTransformationPhotosComplete(userId);
+            } catch {
+              photosComplete = false;
+            }
+          }
+          if (shouldSuppressPhotosStep(data?.step, photosComplete)) {
+            data = { ...data, step: 'done' };
+          }
         }
       }
       planRef.current = data;

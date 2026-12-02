@@ -1035,6 +1035,8 @@ function WellnessValleyApp() {
   }, []);
   // Survives async checkProfileCompletion after Complete Profile save — without this,
   // status:"complete" immediately clears the Transformation Photos step on mobile.
+  // Transformation Photos onboarding prompt is currently hidden (do not ask new users).
+  const ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING = false;
   const transformationPhotosGateRef = useRef(false);
   // After Left/Centre/Right are saved this session, do not re-open on a stale profile cache.
   const transformationPhotosConfirmedRef = useRef(false);
@@ -1585,7 +1587,7 @@ function WellnessValleyApp() {
           setShowCompleteProfile(false);
           profileCompletedRef.current = true;
           // Field collection owns Community Position and the photo gate.
-          if (isFlagEnabled('ff.field-collection') && fieldCollectionLiveRef.current) {
+          if (!ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING || (isFlagEnabled('ff.field-collection') && fieldCollectionLiveRef.current)) {
             transformationPhotosGateRef.current = false;
             setShowOnboardingTransformationPhotos(false);
             return;
@@ -3655,15 +3657,18 @@ function WellnessValleyApp() {
         setShowOnboardingIdentity(false);
         setShowCompleteProfile(false);
         // New users (gate ref) and existing users missing Left/Centre/Right.
-        const photosDecision = resolveTransformationPhotosGate({
-          confirmedThisSession: transformationPhotosConfirmedRef.current,
-          profile: result.data,
-          fetchFailed: false,
-        });
-        if (transformationPhotosGateRef.current || photosDecision === "show") {
+        const photosDecision = ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING
+          ? resolveTransformationPhotosGate({
+            confirmedThisSession: transformationPhotosConfirmedRef.current,
+            profile: result.data,
+            fetchFailed: false,
+          })
+          : 'hide';
+        if (ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING && (transformationPhotosGateRef.current || photosDecision === "show")) {
           transformationPhotosGateRef.current = true;
           setShowOnboardingTransformationPhotos(true);
         } else {
+          transformationPhotosGateRef.current = false;
           setShowOnboardingTransformationPhotos(false);
         }
         if (!silent) setProfileChecking(false);
@@ -10287,11 +10292,17 @@ function WellnessValleyApp() {
                     }
                   }
                   profileCompletedRef.current = true;
-                  // Set gate BEFORE setUser — email change re-runs checkProfileCompletion
-                  // and must not clear the Transformation Photos step.
-                  transformationPhotosGateRef.current = true;
-                  setShowCompleteProfile(false);
-                  setShowOnboardingTransformationPhotos(true);
+                  if (ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING) {
+                    // Set gate BEFORE setUser — email change re-runs checkProfileCompletion
+                    // and must not clear the Transformation Photos step.
+                    transformationPhotosGateRef.current = true;
+                    setShowCompleteProfile(false);
+                    setShowOnboardingTransformationPhotos(true);
+                  } else {
+                    transformationPhotosGateRef.current = false;
+                    setShowCompleteProfile(false);
+                    setShowOnboardingTransformationPhotos(false);
+                  }
                   setProfileChecking(false);
 
                   setUser((prevUser) => {
