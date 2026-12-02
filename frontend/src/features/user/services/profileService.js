@@ -3,6 +3,13 @@ import { getApiBaseUrl } from '../../../config/api.config.js';
 import { getProfile } from './user.api.js';
 import cacheManager from '../../../shared/services/cacheManager.js';
 import { apiFetch } from '../../../shared/services/apiFetch.js';
+import { notifyIfNoCoach } from '../../../shared/services/noCoachNotice.js';
+
+/** Build an Error for an approval API failure; shows "Find coach" if no coach. */
+function approvalError(message) {
+  notifyIfNoCoach(message);
+  return new Error(message);
+}
 
 const DEMO_ACCOUNTS = ['testereasywork@gmail.com'];
 export const isDemoAccount = (email) =>
@@ -58,7 +65,7 @@ export const saveEmailIdentity = async ({ userId, email, name }) => {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.message || 'Failed to save. Please try again.');
+    throw approvalError(data.message || 'Failed to save. Please try again.');
   }
   if (userId != null && userId !== '') {
     cacheManager.clear(cacheManager.generateKey('userProfile', `id:${userId}`));
@@ -85,7 +92,7 @@ export const saveProfile = async (payload) => {
     // Never surface raw MySQL / PostgREST error strings to the user.
     const raw = data.message || '';
     const isDbInternals = /PGRST|JSON object requested|multiple.*rows|no rows returned|relation.*does not exist|violates check constraint|check constraint/i.test(raw);
-    throw new Error(isDbInternals ? 'Failed to save profile. Please try again.' : raw || 'Failed to save profile.');
+    throw approvalError(isDbInternals ? 'Failed to save profile. Please try again.' : raw || 'Failed to save profile.');
   }
   if (payload?.email || payload?.userId) {
     clearProfileCaches({ email: payload.email, userId: payload.userId });
@@ -127,7 +134,7 @@ export const requestCommunityId = async ({ userId, email, communityId }) => {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.message || 'Could not send the Community ID approval request.');
+    throw approvalError(data.message || 'Could not send the Community ID approval request.');
   }
   clearProfileCaches({ email, userId });
   return data;
@@ -157,7 +164,7 @@ export const requestHeightChangeOtp = async ({ userId, email, height }) => {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.message || 'Could not send the height verification code.');
+    throw approvalError(data.message || 'Could not send the height verification code.');
   }
   return data;
 };
@@ -186,7 +193,7 @@ export const requestProfileChangeOtp = async ({ userId, email, pendingProfile })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
-    throw new Error(data.message || 'Could not send the profile approval code.');
+    throw approvalError(data.message || 'Could not send the profile approval code.');
   }
   return data;
 };

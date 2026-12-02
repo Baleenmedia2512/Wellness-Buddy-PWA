@@ -82,3 +82,54 @@ export function ageFromDateOfBirth(isoDob, now = new Date()) {
 
 export const DOB_FIELD_LABEL = 'DOB (as per Aadhaar)';
 export const DOB_HINT = 'Enter the date of birth printed on your Aadhaar card.';
+export const DOB_DISPLAY_PLACEHOLDER = 'DD/MMM/YYYY';
+
+const DOB_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** yyyy-MM-dd or dd/mm/yyyy → { year, month (1-12), day } without range checks. */
+function splitDobParts(text) {
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return { year: iso[1], month: Number(iso[2]), day: Number(iso[3]) };
+  const dmy = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (dmy) return { year: dmy[3], month: Number(dmy[2]), day: Number(dmy[1]) };
+  return null;
+}
+
+/** Stored DOB (yyyy-MM-dd or dd/mm/yyyy) → yyyy-MM-dd, or '' when not a date. */
+export function dobToIso(raw) {
+  const parts = splitDobParts(String(raw ?? '').trim());
+  if (!parts || parts.month < 1 || parts.month > 12) return '';
+  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
+}
+
+/** Stored DOB → display text DD/MMM/YYYY, e.g. 12/DEC/2003. '' when not a date. */
+export function formatDobDisplay(raw) {
+  const parts = splitDobParts(String(raw ?? '').trim());
+  if (!parts || parts.month < 1 || parts.month > 12) return '';
+  return `${String(parts.day).padStart(2, '0')}/${DOB_MONTHS[parts.month - 1]}/${parts.year}`;
+}
+
+/**
+ * Typed DOB → yyyy-MM-dd. Accepts 12/DEC/2003 (case-insensitive) and 12/12/2003.
+ * Returns '' when incomplete or not a real calendar date. Range checks: normalizeDateOfBirthIso.
+ */
+export function parseDobDisplay(raw) {
+  const text = String(raw ?? '').trim().toUpperCase();
+  const match = text.match(/^(\d{1,2})[\s/.-]+([A-Z]{3}|\d{1,2})[\s/.-]+(\d{4})$/);
+  if (!match) return '';
+  const day = Number(match[1]);
+  const year = Number(match[3]);
+  const month = /^\d+$/.test(match[2])
+    ? Number(match[2])
+    : DOB_MONTHS.indexOf(match[2]) + 1;
+  if (month < 1 || month > 12) return '';
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year
+    || parsed.getUTCMonth() !== month - 1
+    || parsed.getUTCDate() !== day
+  ) {
+    return '';
+  }
+  return `${match[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}

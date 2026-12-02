@@ -1287,6 +1287,7 @@ const UserProfilePage = ({
                   setEventTranslation={form.setEventTranslation}
                   eventYourCity={form.eventYourCity}
                   setEventYourCity={form.setEventYourCity}
+                  onCityValidityChange={form.setEventYourCityValid}
                 />
                 <ProfileIntroFields
                   values={{
@@ -1317,8 +1318,8 @@ const UserProfilePage = ({
           </div>
         </div>
 
-        {/* Left / Centre / Right — same transformation_photos as onboarding */}
-        {!isLoading && (
+        {/* Left / Centre / Right — same transformation_photos as onboarding (hidden in UI; do not delete) */}
+        {false && !isLoading && (
           <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
             <div className="px-4 py-3 border-b border-gray-100">
               <h2 className="text-sm font-semibold text-gray-700">Transformation Photos</h2>

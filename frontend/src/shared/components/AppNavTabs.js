@@ -113,8 +113,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowActivityReport ?? (() => { })}
           active={activePage === 'activity-report'}
-          activeBg="bg-violet-100"
-          hoverBg="hover:bg-violet-50"
           icon={BarChart2}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -128,8 +126,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowWellnessEnrollment ?? (() => { })}
           active={activePage === 'enrollment'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={GraduationCap}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"
@@ -143,8 +139,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowWellnessCounselling ?? (() => { })}
           active={activePage === 'counselling'}
-          activeBg="bg-pink-100"
-          hoverBg="hover:bg-pink-50"
           icon={Heart}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -158,8 +152,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowNutritionCentersMap ?? (() => { })}
           active={activePage === 'physical-club'}
-          activeBg="bg-teal-100"
-          hoverBg="hover:bg-teal-50"
           icon={Map}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -173,8 +165,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowTestimonials ?? (() => { })}
           active={activePage === 'testimonials'}
-          activeBg="bg-teal-100"
-          hoverBg="hover:bg-teal-50"
           icon={Trophy}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -188,8 +178,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowReports ?? (() => { })}
           active={activePage === 'reports'}
-          activeBg="bg-teal-100"
-          hoverBg="hover:bg-teal-50"
           icon={FileBarChart}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -204,8 +192,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowPaidFeatures ?? (() => { })}
           active={activePage === 'paid-features'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={Sparkles}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"
@@ -219,8 +205,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowMapBusiness ?? (() => { })}
           active={activePage === 'map-business'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={MapPinned}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"
@@ -234,8 +218,6 @@ export default function AppNavTabs({
         <NavTabButton
           onClick={onShowEventCheckIn ?? onShowCreateEvent ?? (() => { })}
           active={activePage === 'event-check-in'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={ScanLine}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"

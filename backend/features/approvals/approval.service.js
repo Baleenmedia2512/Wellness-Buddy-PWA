@@ -547,6 +547,7 @@ export function createApprovalService({
       'height_change',
       'community_id',
       'community_position',
+      'email_change',
     ]);
 
     // Duplicate-action prevention & terminal state handling.
