@@ -5,6 +5,7 @@
 import { CapacitorHttp } from '@capacitor/core';
 import { getApiBaseUrl } from '../../../config/api.config.js';
 import { parseCapacitorHttpJson } from '../utils/testimonialMediaUrl.js';
+import { notifyIfNoCoach } from '../../../shared/services/noCoachNotice.js';
 
 function base() {
   return `${getApiBaseUrl()}/api/testimonials`;
@@ -15,6 +16,7 @@ function parseApiResponse(res, fallbackMessage) {
   if (res?.status >= 200 && res?.status < 300 && result?.success) {
     return result;
   }
+  notifyIfNoCoach(result?.message);
   throw new Error(result?.message || fallbackMessage);
 }
 

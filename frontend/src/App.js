@@ -220,6 +220,7 @@ import { OnboardingTransformationPhotosPage } from "./features/user";
 import { MandatoryProfilePictureModal } from "./features/user";
 import { ClubSelectionModal } from "./features/nutrition-centers";
 import CustomAlertModal from "./shared/components/CustomAlertModal";
+import { NO_COACH_EVENT } from "./shared/services/noCoachNotice";
 import { WeightProgressTipsModal } from "./features/weight-progress-tips/components/WeightProgressTipsModal";
 import PhysicalActivitySetup from "./features/user/components/PhysicalActivitySetup";
 import { fetchProfile } from "./features/user/services/profileService";
@@ -1124,6 +1125,26 @@ function WellnessValleyApp() {
 
   // Setup wizard state
   const [showSetupWizard, setShowSetupWizard] = useState(false);
+
+  // Profile approvals (photo, height, health issues, community ID/position)
+  // fail with "Link a coach..." when the member has no coach. Show the same
+  // "No coach found" dialog as the sponsor popup, with a Find coach action.
+  useEffect(() => {
+    const onNoCoach = () => {
+      setAlertModal({
+        isOpen: true,
+        title: "No coach found",
+        message:
+          "Your account currently has no coach. Tap Find coach to search for and select a coach, then send your approval request.",
+        type: "warning",
+        confirmText: "Find coach",
+        cancelText: "Cancel",
+        onConfirm: () => setShowSetupWizard(true),
+      });
+    };
+    window.addEventListener(NO_COACH_EVENT, onNoCoach);
+    return () => window.removeEventListener(NO_COACH_EVENT, onNoCoach);
+  }, []);
   const [showValidateOTP, setShowValidateOTP] = useState(false);
   const coachSetupEpochRef = useRef(0);
 
