@@ -1,15 +1,21 @@
 /**
- * Unified profile-change sponsor OTP — first fill free; later changes need
- * one coach approval code on Save (ADR-0018).
+ * Unified profile-change sponsor OTP — one coach approval code on Save (ADR-0018).
  *
  * Legacy: appVersion < PROFILE_CHANGE_OTP_MIN_APP_VERSION or missing version
  * keeps per-field OTP / immediate save. 3.5.8+ with the flag ON uses this path.
+ *
+ * First-fill OTP (§5.1):
+ * - appVersion < PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION (3.5.8) → first fill free
+ * - appVersion >= 3.5.9 → first fill and later changes both need coach OTP
+ * - missing version → first fill free while 3.5.8 remains supported
  */
 import { isAtLeastVersion } from '../../app-version/domain/version.rules.js';
 import { isHeightLocked, parseHeightCm, heightsDiffer } from './heightChange.rules.js';
+import { canonicalizePositionCode, isGuestPositionCode } from './communityPosition.rules.js';
 
 export const PROFILE_CHANGE_OTP_FLAG = 'ff.profile-change-sponsor-otp';
 export const PROFILE_CHANGE_OTP_MIN_APP_VERSION = '3.5.8';
+export const PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION = '3.5.9';
 export const PROFILE_CHANGE_OTP_HOURS = 24;
 export const PROFILE_CHANGE_OTP_MAX_ATTEMPTS = 5;
 export const PROFILE_CHANGE_OTP_BCRYPT_COST = 10;
@@ -36,7 +42,7 @@ export const PROFILE_CHANGE_FIELD_LABELS = {
 };
 
 /**
- * Gated keys that may require sponsor OTP when changed after first fill.
+ * Gated keys that may require sponsor OTP on first fill (3.5.9+) or later change.
  * `profileIntro` keys are flattened on the pending patch.
  */
 export const PROFILE_CHANGE_GATED_KEYS = Object.keys(PROFILE_CHANGE_FIELD_LABELS);
@@ -51,6 +57,20 @@ export function isUnifiedProfileChangeOtpActive({
   minAppVersion = PROFILE_CHANGE_OTP_MIN_APP_VERSION,
 } = {}) {
   if (!flagEnabled) return false;
+  return isAtLeastVersion(appVersion, minAppVersion) === true;
+}
+
+/**
+ * Whether empty → value gated fields also need coach OTP (ADR-0018 amend / 3.5.9+).
+ * @param {{ flagEnabled?: boolean, appVersion?: string|null, minAppVersion?: string }} args
+ * @returns {boolean}
+ */
+export function isFirstFillProfileOtpActive({
+  flagEnabled = false,
+  appVersion = null,
+  minAppVersion = PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION,
+} = {}) {
+  if (!isUnifiedProfileChangeOtpActive({ flagEnabled, appVersion })) return false;
   return isAtLeastVersion(appVersion, minAppVersion) === true;
 }
 
@@ -79,9 +99,21 @@ function normalizeCommunityId(value) {
   return normalizeText(value).toUpperCase();
 }
 
+function coerceIssuesList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* ignore non-JSON strings */
+    }
+  }
+  return [];
+}
+
 function normalizeIssues(value) {
-  if (!Array.isArray(value)) return [];
-  return value
+  return coerceIssuesList(value)
     .map((item) => normalizeText(item))
     .filter(Boolean)
     .sort((a, b) => a.localeCompare(b));
@@ -94,12 +126,20 @@ function issuesEqual(a, b) {
   return left.every((item, index) => item === right[index]);
 }
 
+/**
+ * Canonical YYYY-MM-DD for join-date compares (dd/mm/yyyy ↔ ISO).
+ * Poll/apply must treat both wire formats as equal.
+ */
 function normalizeJoinedOn(value) {
   const raw = normalizeText(value);
   if (!raw) return '';
-  // Accept YYYY-MM-DD or ISO; compare date part only.
-  const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw);
-  return match ? match[1] : raw;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return raw;
 }
 
 /**
@@ -110,6 +150,9 @@ function normalizeJoinedOn(value) {
  */
 export function isProfileFieldLocked(key, existingValue) {
   if (key === 'height') return isHeightLocked(existingValue);
+  if (key === 'eventLevel') {
+    return !isProfileFieldEmpty(existingValue) && !isGuestPositionCode(existingValue);
+  }
   if (key === 'profileImage') {
     if (existingValue === true) return true;
     return !isProfileFieldEmpty(existingValue);
@@ -134,6 +177,16 @@ export function profileFieldValuesDiffer(key, existingValue, incomingValue) {
   }
   if (key === 'communityId') {
     return normalizeCommunityId(existingValue) !== normalizeCommunityId(incomingValue);
+  }
+  if (key === 'eventLevel') {
+    const existingCode = canonicalizePositionCode(existingValue);
+    const incomingCode = canonicalizePositionCode(incomingValue);
+    const existingEffective = existingCode || 'GUEST';
+    const incomingEffective = incomingCode || 'GUEST';
+    if (isGuestPositionCode(existingEffective) && isGuestPositionCode(incomingEffective)) {
+      return false;
+    }
+    return existingCode !== incomingCode;
   }
   if (key === 'recoveredHealthIssues') {
     return !issuesEqual(existingValue, incomingValue);
@@ -170,7 +223,9 @@ export function existingSnapshotFromUser(user, extras = {}) {
   return {
     phoneNumber: user?.PhoneNumber ?? null,
     height: user?.Height ?? null,
-    recoveredHealthIssues: user?.recovered_health_issues ?? user?.RecoveredHealthIssues ?? [],
+    recoveredHealthIssues: coerceIssuesList(
+      user?.recovered_health_issues ?? user?.RecoveredHealthIssues ?? [],
+    ),
     email: user?.Email ?? null,
     communityId: user?.CommunityId ?? null,
     eventLevel: user?.EventLevel ?? null,
@@ -221,6 +276,7 @@ export function extractGatedIncoming(input = {}) {
  * @param {{
  *   existing: Record<string, unknown>,
  *   incoming: Record<string, unknown>,
+ *   requireOtpForFirstFill?: boolean,
  * }} args
  * @returns {{
  *   firstFills: Record<string, unknown>,
@@ -229,7 +285,11 @@ export function extractGatedIncoming(input = {}) {
  *   needsOtp: boolean,
  * }}
  */
-export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {}) {
+export function classifyProfileGatedChanges({
+  existing = {},
+  incoming = {},
+  requireOtpForFirstFill = false,
+} = {}) {
   const firstFills = {};
   const changes = {};
   const changedKeys = [];
@@ -239,6 +299,10 @@ export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {
     const kind = classifyGatedField(key, existing[key], incoming[key]);
     if (kind === 'first_fill') {
       firstFills[key] = incoming[key];
+      if (requireOtpForFirstFill) {
+        changes[key] = incoming[key];
+        changedKeys.push(key);
+      }
     } else if (kind === 'change') {
       changes[key] = incoming[key];
       changedKeys.push(key);
@@ -254,7 +318,8 @@ export function classifyProfileGatedChanges({ existing = {}, incoming = {} } = {
 }
 
 /**
- * Strip gated *changes* from a profile update input (keep first fills).
+ * Strip gated OTP keys from a profile update input
+ * (later changes always; first fills when requireOtpForFirstFill routed them into changeKeys).
  * @param {object} input
  * @param {string[]} changeKeys
  * @returns {object}
@@ -286,6 +351,83 @@ export function stripGatedChangesFromInput(input, changeKeys = []) {
  */
 export function labelsForChangedKeys(keys = []) {
   return keys.map((key) => PROFILE_CHANGE_FIELD_LABELS[key] || key);
+}
+
+/**
+ * Human-readable value for coach approval emails.
+ * @param {string} key
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function formatProfileChangeFieldValue(key, value) {
+  if (key === 'profileImage') {
+    if (value == null || value === false || value === '') return '';
+    return 'New profile photo';
+  }
+  if (key === 'height') {
+    const cm = parseHeightCm(value);
+    return cm != null ? `${cm} cm` : '';
+  }
+  if (key === 'recoveredHealthIssues') {
+    const list = normalizeIssues(value);
+    return list.length > 0 ? list.join(', ') : '';
+  }
+  if (key === 'eventLevel') {
+    return canonicalizePositionCode(value) || normalizeText(value);
+  }
+  if (key === 'communityId') {
+    return normalizeCommunityId(value);
+  }
+  if (key === 'phoneNumber') {
+    return normalizePhone(value);
+  }
+  if (key === 'email') {
+    return normalizeText(value).toLowerCase();
+  }
+  if (key === 'herbalifeJoinedOn') {
+    return normalizeJoinedOn(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeText(item)).filter(Boolean).join(', ');
+  }
+  return normalizeText(value);
+}
+
+/**
+ * Detail rows for coach email: each gated change shows the new value
+ * (and current value when available).
+ * @param {{
+ *   changes?: Record<string, unknown>,
+ *   existing?: Record<string, unknown>,
+ *   changedKeys?: string[],
+ * }} args
+ * @returns {Array<{ label: string, value: string }>}
+ */
+export function buildProfileChangeEmailDetailRows({
+  changes = {},
+  existing = {},
+  changedKeys = null,
+} = {}) {
+  const keys = Array.isArray(changedKeys) && changedKeys.length > 0
+    ? changedKeys
+    : Object.keys(changes || {});
+  const rows = [];
+  for (const key of keys) {
+    const label = PROFILE_CHANGE_FIELD_LABELS[key] || key;
+    const nextValue = formatProfileChangeFieldValue(key, changes?.[key]);
+    if (!nextValue) {
+      rows.push({ label, value: 'Updated' });
+      continue;
+    }
+    const previousValue = formatProfileChangeFieldValue(key, existing?.[key]);
+    if (previousValue && previousValue !== nextValue) {
+      rows.push({ label: `Current ${label}`, value: previousValue });
+      rows.push({ label: `New ${label}`, value: nextValue });
+    } else {
+      rows.push({ label: `New ${label}`, value: nextValue });
+    }
+  }
+  return rows;
 }
 
 /**

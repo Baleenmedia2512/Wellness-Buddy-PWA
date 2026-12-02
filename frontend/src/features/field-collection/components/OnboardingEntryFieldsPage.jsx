@@ -1,6 +1,8 @@
 /**
  * Entry fields that still block this person: Gender, Age (via Aadhaar DOB), Height, Diet.
  * Only the keys the server marked as blocking are shown.
+ *
+ * While-entering saves never ask coach OTP — that is Profile-only (ADR-0018).
  */
 import React, { useMemo, useState } from 'react';
 import { saveProfile } from '../../user/services/profileService';

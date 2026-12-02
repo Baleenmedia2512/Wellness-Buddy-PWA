@@ -103,6 +103,23 @@ export async function findPendingByRequesterId(requesterId) {
   }
 }
 
+export async function findById(id) {
+  const rowId = Number(id);
+  if (!Number.isFinite(rowId) || rowId <= 0) return null;
+  try {
+    const rows = await query(
+      `SELECT ${REQUEST_COLS} FROM ${TABLE}
+       WHERE Id = ?
+       LIMIT 1`,
+      [rowId],
+    );
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTable(error)) return null;
+    throw error;
+  }
+}
+
 export async function cancelPendingByRequesterId(requesterId) {
   const uid = Number(requesterId);
   if (!Number.isFinite(uid)) return;
@@ -183,6 +200,16 @@ export async function markApproved(id) {
   await prisma.$executeRawUnsafe(
     `UPDATE ${TABLE} SET Status = ?, ProcessedAt = ? WHERE Id = ?`,
     PROFILE_CHANGE_STATUS_APPROVED,
+    asDate(nowUtc()),
+    Number(id),
+  );
+}
+
+export async function markRejected(id) {
+  const prisma = getPrisma();
+  await prisma.$executeRawUnsafe(
+    `UPDATE ${TABLE} SET Status = ?, ProcessedAt = ? WHERE Id = ?`,
+    'rejected',
     asDate(nowUtc()),
     Number(id),
   );

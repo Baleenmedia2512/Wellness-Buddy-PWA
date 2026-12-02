@@ -60,11 +60,11 @@ const PORTRAIT_PLACEHOLDER_CLS =
 // ── Slot status badge ─────────────────────────────────────────────────────────
 
 const SLOT_STATUS_CFG = {
-  none:     { label: 'Not Uploaded',      cls: 'bg-gray-100  text-gray-500',   Icon: AlertCircle },
-  uploaded: { label: 'Saved',             cls: 'bg-blue-100  text-blue-700',   Icon: CheckCircle },
-  pending:  { label: 'Awaiting Approval', cls: 'bg-amber-100 text-amber-700',  Icon: Clock       },
-  verified: { label: 'Verified ✓',        cls: 'bg-green-100 text-green-700',  Icon: CheckCircle },
-  locked:   { label: 'Locked',            cls: 'bg-gray-100  text-gray-400',   Icon: Lock        },
+  none: { label: 'Not Uploaded', cls: 'bg-gray-100  text-gray-500', Icon: AlertCircle },
+  uploaded: { label: 'Saved', cls: 'bg-blue-100  text-blue-700', Icon: CheckCircle },
+  pending: { label: 'Awaiting Approval', cls: 'bg-amber-100 text-amber-700', Icon: Clock },
+  verified: { label: 'Verified ✓', cls: 'bg-green-100 text-green-700', Icon: CheckCircle },
+  locked: { label: 'Locked', cls: 'bg-gray-100  text-gray-400', Icon: Lock },
 };
 
 function SlotBadge({ status }) {
@@ -82,31 +82,31 @@ function SlotBadge({ status }) {
 
 function computeSlotStatuses(existing, existingVideo) {
   const beforePhoto =
-    !existing                          ? 'none'
-    : existing.status === 'verified'   ? 'verified'
-    : existing.status === 'pending'    ? 'pending'
-    : /* incomplete */                   'uploaded';
+    !existing ? 'none'
+      : existing.status === 'verified' ? 'verified'
+        : existing.status === 'pending' ? 'pending'
+          : /* incomplete */                   'uploaded';
 
   const afterPhoto =
     !existing || existing.status === 'incomplete' ? 'none'
-    : existing.status === 'pending'               ? 'pending'
-    : /* verified */                                'verified';
+      : existing.status === 'pending' ? 'pending'
+        : /* verified */                                'verified';
 
   const healthVideo =
     !existingVideo || !existingVideo.hasHealthVideo ? 'none'
-    : existingVideo.videoStatus === 'verified'       ? 'verified'
-    : /* pending */                                    'pending';
+      : existingVideo.videoStatus === 'verified' ? 'verified'
+        : /* pending */                                    'pending';
 
   const businessVideo =
     !existingVideo || !existingVideo.hasBusinessVideo ? 'none'
-    : existingVideo.videoStatus === 'verified'         ? 'verified'
-    : /* pending */                                      'pending';
+      : existingVideo.videoStatus === 'verified' ? 'verified'
+        : /* pending */                                      'pending';
 
   const issues = existing?.recoveredHealthIssues ?? existingVideo?.recoveredHealthIssues ?? [];
   const healthIssues =
-    !existing && !existingVideo               ? 'none'
-    : Array.isArray(issues) && issues.length > 0 ? 'uploaded'
-    :                                              'none';
+    !existing && !existingVideo ? 'none'
+      : Array.isArray(issues) && issues.length > 0 ? 'uploaded'
+        : 'none';
 
   return { beforePhoto, afterPhoto, healthVideo, businessVideo, healthIssues };
 }
@@ -114,42 +114,42 @@ function computeSlotStatuses(existing, existingVideo) {
 // ── Overall status bar ────────────────────────────────────────────────────────
 
 function OverallStatusBar({ slots, photoSuccess, videoSuccess }) {
-  const values    = Object.values(slots);
-  const uploaded  = values.filter((s) => s !== 'none' && s !== 'locked').length;
-  const pending   = values.filter((s) => s === 'pending').length;
-  const verified  = values.filter((s) => s === 'verified').length;
-  const total     = values.length;
+  const values = Object.values(slots);
+  const uploaded = values.filter((s) => s !== 'none' && s !== 'locked').length;
+  const pending = values.filter((s) => s === 'pending').length;
+  const verified = values.filter((s) => s === 'verified').length;
+  const total = values.length;
 
   let label, barPct;
   if (uploaded === 0) {
-    label  = 'Upload any item below to start your transformation';
+    label = 'Upload any item below to start your transformation';
     barPct = 0;
   } else if (verified === total) {
-    label  = 'Fully Verified — all items approved by your sponsor';
+    label = 'Fully Verified — all items approved by your sponsor';
     barPct = 100;
   } else if (uploaded === total && pending > 0) {
-    label  = `All ${total} items uploaded · ${pending} awaiting sponsor approval`;
+    label = `All ${total} items uploaded · ${pending} awaiting sponsor approval`;
     barPct = 90;
   } else if (pending > 0) {
-    label  = `${uploaded} of ${total} items uploaded · ${pending} awaiting approval`;
+    label = `${uploaded} of ${total} items uploaded · ${pending} awaiting approval`;
     barPct = (uploaded / total) * 80;
   } else {
-    label  = `${uploaded} of ${total} items uploaded`;
+    label = `${uploaded} of ${total} items uploaded`;
     barPct = (uploaded / total) * 70;
   }
 
   const barColor =
-    verified === total  ? 'bg-green-500'
-    : pending > 0       ? 'bg-amber-400'
-    : uploaded > 0      ? 'bg-blue-500'
-    : 'bg-gray-200';
+    verified === total ? 'bg-green-500'
+      : pending > 0 ? 'bg-amber-400'
+        : uploaded > 0 ? 'bg-blue-500'
+          : 'bg-gray-200';
 
   // Dot colours per slot
   const dotColor = (s) =>
     s === 'verified' ? 'bg-green-500 shadow-sm shadow-green-200'
-    : s === 'pending' ? 'bg-amber-400'
-    : s !== 'none'    ? 'bg-blue-400'
-    : 'bg-gray-200';
+      : s === 'pending' ? 'bg-amber-400'
+        : s !== 'none' ? 'bg-blue-400'
+          : 'bg-gray-200';
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3">
@@ -175,11 +175,11 @@ function OverallStatusBar({ slots, photoSuccess, videoSuccess }) {
       {/* Slot dots legend */}
       <div className="grid grid-cols-5 gap-1.5 text-center">
         {[
-          { label: 'Before',   key: 'beforePhoto' },
-          { label: 'After',    key: 'afterPhoto' },
-          { label: 'Health',   key: 'healthVideo' },
+          { label: 'Before', key: 'beforePhoto' },
+          { label: 'After', key: 'afterPhoto' },
+          { label: 'Health', key: 'healthVideo' },
           { label: 'Business', key: 'businessVideo' },
-          { label: 'Issues',   key: 'healthIssues' },
+          { label: 'Issues', key: 'healthIssues' },
         ].map(({ label: l, key }) => (
           <div key={key} className="space-y-1">
             <div className={`h-2 w-full rounded-full ${dotColor(slots[key])}`} />
@@ -278,8 +278,8 @@ function InlineImagePicker({
           <p className="text-[11px] text-gray-400 text-center">Portrait orientation (vertical) only</p>
         </div>
       )}
-      <input ref={cameraRef}  type="file" accept="image/*" capture="environment" className="hidden" onChange={onCameraChange} />
-      <input ref={galleryRef} type="file" accept="image/*"                        className="hidden" onChange={onGalleryChange} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={onCameraChange} />
+      <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={onGalleryChange} />
     </div>
   );
 }
@@ -306,7 +306,7 @@ function SlotCard({ icon: Icon, iconBg, iconColor, title, subtitle, status, isEx
           <SlotBadge status={status} />
           {!disabled && (
             isExpanded
-              ? <ChevronUp  className="h-4 w-4 text-gray-400" />
+              ? <ChevronUp className="h-4 w-4 text-gray-400" />
               : <ChevronDown className="h-4 w-4 text-gray-400" />
           )}
         </div>
@@ -634,11 +634,11 @@ function VideoSlotContent({
  */
 export default function TestimonialsHub({ userId, focusOnly = null, onFocusClose }) {
   // ── Health issues slot state (declared before hooks so submit payloads can include them) ──
-  const [healthIssues,         setHealthIssues]         = useState([]);
+  const [healthIssues, setHealthIssues] = useState([]);
   const [healthIssuesExpanded, setHealthIssuesExpanded] = useState(false);
-  const [healthIssuesSaving,   setHealthIssuesSaving]   = useState(false);
-  const [healthIssuesError,    setHealthIssuesError]    = useState(null);
-  const [healthIssuesSuccess,  setHealthIssuesSuccess]  = useState(null);
+  const [healthIssuesSaving, setHealthIssuesSaving] = useState(false);
+  const [healthIssuesError, setHealthIssuesError] = useState(null);
+  const [healthIssuesSuccess, setHealthIssuesSuccess] = useState(null);
 
   // ── Photo hook ──────────────────────────────────────────────────────────────
   const {
@@ -691,10 +691,10 @@ export default function TestimonialsHub({ userId, focusOnly = null, onFocusClose
   const [expandedSlot, setExpandedSlot] = useState(null);
 
   // Stable camera/gallery refs for all photo slots
-  const beforeCameraRef  = useRef(null);
+  const beforeCameraRef = useRef(null);
   const beforeGalleryRef = useRef(null);
-  const afterCameraRef   = useRef(null);
-  const afterGalleryRef  = useRef(null);
+  const afterCameraRef = useRef(null);
+  const afterGalleryRef = useRef(null);
 
   // ── ALL useCallback hooks declared unconditionally (before any early return) ─
 
@@ -828,10 +828,10 @@ export default function TestimonialsHub({ userId, focusOnly = null, onFocusClose
   const mediaVersion = existing?.updatedAt ?? existing?.id ?? '';
   const hasTestimonialRow = !!(existing || existingVideo);
   const isFocused = !!focusOnly;
-  const showBefore   = !isFocused || focusOnly === 'before';
-  const showAfter    = !isFocused || focusOnly === 'after';
-  const showIssues   = !isFocused || focusOnly === 'issues';
-  const showHealth   = !isFocused || focusOnly === 'health';
+  const showBefore = !isFocused || focusOnly === 'before';
+  const showAfter = !isFocused || focusOnly === 'after';
+  const showIssues = !isFocused || focusOnly === 'issues';
+  const showHealth = !isFocused || focusOnly === 'health';
   const showBusiness = !isFocused || focusOnly === 'business';
   const showVideosSection = showHealth || showBusiness;
 
@@ -843,21 +843,21 @@ export default function TestimonialsHub({ userId, focusOnly = null, onFocusClose
       : 'Upload your starting photo';
 
   // ── After photo slot state ──────────────────────────────────────────────────
-  const afterSlotLocked   = !existing;
+  const afterSlotLocked = !existing;
   const afterSlotExpanded = expandedSlot === 'after';
   const afterSlotSubtitle =
-    afterSlotLocked                    ? 'Upload before photo first'
-    : slots.afterPhoto === 'none'      ? 'Complete your transformation story'
-    : slots.afterPhoto === 'pending'   ? 'Awaiting sponsor verification — enter OTP when ready'
-    : slots.afterPhoto === 'verified'  ? `After: ${existing?.afterWeightKg} kg — Δ ${Math.abs((existing?.afterWeightKg ?? 0) - (existing?.beforeWeightKg ?? 0)).toFixed(1)} kg`
-    : '';
+    afterSlotLocked ? 'Upload before photo first'
+      : slots.afterPhoto === 'none' ? 'Complete your transformation story'
+        : slots.afterPhoto === 'pending' ? 'Awaiting sponsor verification — enter OTP when ready'
+          : slots.afterPhoto === 'verified' ? `After: ${existing?.afterWeightKg} kg — Δ ${Math.abs((existing?.afterWeightKg ?? 0) - (existing?.beforeWeightKg ?? 0)).toFixed(1)} kg`
+            : '';
 
   // ── Video slot status ───────────────────────────────────────────────────────
-  const videoOtpPending   = existingVideo && existingVideo.videoStatus === 'pending';
-  const videoOtpJustDone  = showOtpModal;
+  const videoOtpPending = existingVideo && existingVideo.videoStatus === 'pending';
+  const videoOtpJustDone = showOtpModal;
   const videoTestimonialId = pendingTestimonialId ?? existingVideo?.testimonialId ?? null;
 
-  const healthSlotExpanded   = expandedSlot === 'health';
+  const healthSlotExpanded = expandedSlot === 'health';
   const businessSlotExpanded = expandedSlot === 'business';
 
   return (
@@ -875,377 +875,377 @@ export default function TestimonialsHub({ userId, focusOnly = null, onFocusClose
 
       {/* ══════════════════ PHOTOS SECTION ════════════════════════════════════ */}
       {(showBefore || showAfter || showIssues) && (
-      <div className="space-y-2">
-        {/* Section label */}
-        {!isFocused && (
-          <div className="flex items-center gap-2 px-1 pt-2">
-            <Camera className="h-4 w-4 text-gray-400" />
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Photos</p>
-          </div>
-        )}
-
-        {/* ── Before Photo slot ──────────────────────────────────────────────── */}
-        {showBefore && (
-        <>
-        <SlotCard
-          icon={Camera}
-          iconBg="bg-green-50"
-          iconColor="text-green-600"
-          title="Before Photo"
-          subtitle={beforeSlotExpanded ? null : beforeSlotSubtitle}
-          status={slots.beforePhoto}
-          isExpanded={beforeSlotExpanded || isFocused}
-          onToggle={() => {
-            if (isFocused) return;
-            if (slots.beforePhoto !== 'none' && !beforeSlotExpanded) {
-              handleEditBefore();
-            } else if (beforeSlotExpanded) {
-              handleCancelPhotoEdit();
-            } else {
-              toggleSlot('before');
-            }
-          }}
-        >
-          <BeforePhotoSlotContent
-            existing={existing}
-            isEditMode={isEditMode || isFocused}
-            form={form}
-            setField={setField}
-            beforeImage={beforeImage}
-            mediaVersion={mediaVersion}
-            beforeCameraRef={beforeCameraRef}
-            beforeGalleryRef={beforeGalleryRef}
-            onBeforeCameraChange={handleBeforeImageChange}
-            onBeforeGalleryChange={handleBeforeImageChange}
-            onRecropBefore={recropBefore}
-            submitting={submitting}
-            error={error}
-            onSubmit={handlePhotoSubmit}
-            onCancel={isEditMode || isFocused ? handleCancelPhotoEdit : null}
-          />
-        </SlotCard>
-
-        {/* Before photo thumbnail when collapsed and uploaded */}
-        {!isFocused && !beforeSlotExpanded && existing && existing.beforeImageUrl && (
-          <div className="bg-white rounded-2xl border border-gray-100 px-4 py-3 flex items-center gap-3 shadow-sm">
-            <img
-              key={`before-thumb-${mediaVersion}`}
-              src={withTestimonialMediaCacheBust(existing.beforeImageUrl, mediaVersion)}
-              alt="Before"
-              className="w-14 h-20 object-cover rounded-xl border border-gray-200 shrink-0"
-            />
-            <div className="flex-1 min-w-0 space-y-0.5">
-              <p className="text-xs font-semibold text-gray-700">Before: {existing.beforeWeightKg} kg</p>
-              <p className="text-xs text-gray-500">{existing.goalType === 'loss' ? '⬇️ Weight Loss' : '⬆️ Weight Gain'}</p>
-              <p className="text-xs text-gray-500">Duration: {existing.durationText}</p>
-            </div>
-            <TouchFeedbackButton
-              onClick={handleEditBefore}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold hover:border-green-400 hover:text-green-700 transition-colors shrink-0"
-            >
-              <Pencil className="h-3.5 w-3.5" /> Edit
-            </TouchFeedbackButton>
-          </div>
-        )}
-        </>
-        )}
-
-        {/* ── Health Issues (after before photo, before after photo) ─────────── */}
-        {showIssues && (
         <div className="space-y-2">
+          {/* Section label */}
           {!isFocused && (
             <div className="flex items-center gap-2 px-1 pt-2">
-              <HeartPulse className="h-4 w-4 text-gray-400" />
-              <p className="text-xs font-bold text-gray-400 tracking-wider">Health Issues while joining this community</p>
-              <span className="text-[10px] text-gray-400 font-normal ml-auto">Shared for photo &amp; video verification</span>
+              <Camera className="h-4 w-4 text-gray-400" />
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Photos</p>
             </div>
           )}
 
-          <SlotCard
-            icon={HeartPulse}
-            iconBg="bg-rose-50"
-            iconColor="text-rose-500"
-            title="Health Issues while joining this community"
-            subtitle={
-              healthIssuesExpanded || isFocused
-                ? null
-                : (healthIssues.length > 0
-                    ? healthIssues.slice(0, 3).join(' · ') + (healthIssues.length > 3 ? ` +${healthIssues.length - 3} more` : '')
-                    : 'Search and add health issues')
-            }
-            status={slots.healthIssues}
-            isExpanded={healthIssuesExpanded || (isFocused && focusOnly === 'issues')}
-            disabled={!hasTestimonialRow}
-            onToggle={() => {
-              if (isFocused) return;
-              if (!hasTestimonialRow) return;
-              setHealthIssuesExpanded((prev) => !prev);
-              setHealthIssuesError(null);
-              setHealthIssuesSuccess(null);
-            }}
-          >
-            <div className="px-4 pb-5 pt-4 space-y-4">
-              {!hasTestimonialRow && (
-                <p className="text-xs text-gray-400 italic">Upload a before photo or result video first, then add health issues here.</p>
-              )}
-              {hasTestimonialRow && (
-                <>
-                  <p className="text-xs text-gray-500 leading-relaxed">
-                    Share which health conditions improved. These apply to both photo and video testimonials. If you edit them after submitting, your sponsor gets a new OTP with your latest photos or videos.
-                  </p>
-                  <DiseaseMultiSelect
-                    value={healthIssues}
-                    onChange={setHealthIssues}
-                    disabled={healthIssuesSaving}
-                  />
-                  {healthIssuesError && (
-                    <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs text-red-700">
-                      {healthIssuesError}
-                    </div>
-                  )}
-                  {healthIssuesSuccess && (
-                    <div className="bg-green-50 border border-green-200 rounded-xl px-3 py-2.5 text-xs text-green-800 font-medium flex items-center gap-1.5">
-                      <CheckCircle className="h-3.5 w-3.5" /> {healthIssuesSuccess}
-                    </div>
-                  )}
-                  <div className="flex gap-3">
-                    <TouchFeedbackButton
-                      onClick={() => {
-                        if (focusOnly) {
-                          finishFocus();
-                          return;
-                        }
-                        setHealthIssuesExpanded(false);
-                        setHealthIssuesError(null);
-                        setHealthIssuesSuccess(null);
-                      }}
-                      disabled={healthIssuesSaving}
-                      className="flex-1 py-3 rounded-xl border-2 border-gray-300 text-gray-700 text-sm font-semibold"
-                    >
-                      Cancel
-                    </TouchFeedbackButton>
-                    <TouchFeedbackButton
-                      onClick={handleHealthIssuesSave}
-                      disabled={healthIssuesSaving}
-                      className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-bold disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
-                    >
-                      <Save className="h-4 w-4" />
-                      {healthIssuesSaving ? 'Saving…' : 'Save Issues'}
-                    </TouchFeedbackButton>
-                  </div>
-                </>
-              )}
-            </div>
-          </SlotCard>
+          {/* ── Before Photo slot ──────────────────────────────────────────────── */}
+          {showBefore && (
+            <>
+              <SlotCard
+                icon={Camera}
+                iconBg="bg-green-50"
+                iconColor="text-green-600"
+                title="Before Photo"
+                subtitle={beforeSlotExpanded ? null : beforeSlotSubtitle}
+                status={slots.beforePhoto}
+                isExpanded={beforeSlotExpanded || isFocused}
+                onToggle={() => {
+                  if (isFocused) return;
+                  if (slots.beforePhoto !== 'none' && !beforeSlotExpanded) {
+                    handleEditBefore();
+                  } else if (beforeSlotExpanded) {
+                    handleCancelPhotoEdit();
+                  } else {
+                    toggleSlot('before');
+                  }
+                }}
+              >
+                <BeforePhotoSlotContent
+                  existing={existing}
+                  isEditMode={isEditMode || isFocused}
+                  form={form}
+                  setField={setField}
+                  beforeImage={beforeImage}
+                  mediaVersion={mediaVersion}
+                  beforeCameraRef={beforeCameraRef}
+                  beforeGalleryRef={beforeGalleryRef}
+                  onBeforeCameraChange={handleBeforeImageChange}
+                  onBeforeGalleryChange={handleBeforeImageChange}
+                  onRecropBefore={recropBefore}
+                  submitting={submitting}
+                  error={error}
+                  onSubmit={handlePhotoSubmit}
+                  onCancel={isEditMode || isFocused ? handleCancelPhotoEdit : null}
+                />
+              </SlotCard>
 
-          {/* Verified video badge — under health issues */}
-          {!isFocused && existingVideo?.videoStatus === 'verified' && existingVideo.videoVerifiedAt && (
-            <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-2xl px-4 py-3">
-              <CheckCircle className="h-4 w-4 text-green-600 shrink-0" />
-              <p className="text-xs text-green-800 font-medium">
-                Videos verified on{' '}
-                {new Date(existingVideo.videoVerifiedAt).toLocaleDateString('en-IN', {
-                  day: 'numeric', month: 'short', year: 'numeric',
-                })}
-              </p>
+              {/* Before photo thumbnail when collapsed and uploaded */}
+              {!isFocused && !beforeSlotExpanded && existing && existing.beforeImageUrl && (
+                <div className="bg-white rounded-2xl border border-gray-100 px-4 py-3 flex items-center gap-3 shadow-sm">
+                  <img
+                    key={`before-thumb-${mediaVersion}`}
+                    src={withTestimonialMediaCacheBust(existing.beforeImageUrl, mediaVersion)}
+                    alt="Before"
+                    className="w-14 h-20 object-cover rounded-xl border border-gray-200 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-0.5">
+                    <p className="text-xs font-semibold text-gray-700">Before: {existing.beforeWeightKg} kg</p>
+                    <p className="text-xs text-gray-500">{existing.goalType === 'loss' ? '⬇️ Weight Loss' : '⬆️ Weight Gain'}</p>
+                    <p className="text-xs text-gray-500">Duration: {existing.durationText}</p>
+                  </div>
+                  <TouchFeedbackButton
+                    onClick={handleEditBefore}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold hover:border-green-400 hover:text-green-700 transition-colors shrink-0"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </TouchFeedbackButton>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* ── Health Issues (after before photo, before after photo) ─────────── */}
+          {showIssues && (
+            <div className="space-y-2">
+              {!isFocused && (
+                <div className="flex items-center gap-2 px-1 pt-2">
+                  <HeartPulse className="h-4 w-4 text-gray-400" />
+                  <p className="text-xs font-bold text-gray-400 tracking-wider">Health Issues while joining this community</p>
+                  <span className="text-[10px] text-gray-400 font-normal ml-auto">Shared for photo &amp; video verification</span>
+                </div>
+              )}
+
+              <SlotCard
+                icon={HeartPulse}
+                iconBg="bg-rose-50"
+                iconColor="text-rose-500"
+                title="Health Issues while joining this community"
+                subtitle={
+                  healthIssuesExpanded || isFocused
+                    ? null
+                    : (healthIssues.length > 0
+                      ? healthIssues.slice(0, 3).join(' · ') + (healthIssues.length > 3 ? ` +${healthIssues.length - 3} more` : '')
+                      : 'Search and add health issues')
+                }
+                status={slots.healthIssues}
+                isExpanded={healthIssuesExpanded || (isFocused && focusOnly === 'issues')}
+                disabled={!hasTestimonialRow}
+                onToggle={() => {
+                  if (isFocused) return;
+                  if (!hasTestimonialRow) return;
+                  setHealthIssuesExpanded((prev) => !prev);
+                  setHealthIssuesError(null);
+                  setHealthIssuesSuccess(null);
+                }}
+              >
+                <div className="px-4 pb-5 pt-4 space-y-4">
+                  {!hasTestimonialRow && (
+                    <p className="text-xs text-gray-400 italic">Upload a before photo or result video first, then add health issues here.</p>
+                  )}
+                  {hasTestimonialRow && (
+                    <>
+                      <p className="text-xs text-gray-500 leading-relaxed">
+                        Share which health conditions improved. These apply to both photo and video testimonials. If you edit them after submitting, your sponsor gets a new OTP with your latest photos or videos.
+                      </p>
+                      <DiseaseMultiSelect
+                        value={healthIssues}
+                        onChange={setHealthIssues}
+                        disabled={healthIssuesSaving}
+                      />
+                      {healthIssuesError && (
+                        <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs text-red-700">
+                          {healthIssuesError}
+                        </div>
+                      )}
+                      {healthIssuesSuccess && (
+                        <div className="bg-green-50 border border-green-200 rounded-xl px-3 py-2.5 text-xs text-green-800 font-medium flex items-center gap-1.5">
+                          <CheckCircle className="h-3.5 w-3.5" /> {healthIssuesSuccess}
+                        </div>
+                      )}
+                      <div className="flex gap-3">
+                        <TouchFeedbackButton
+                          onClick={() => {
+                            if (focusOnly) {
+                              finishFocus();
+                              return;
+                            }
+                            setHealthIssuesExpanded(false);
+                            setHealthIssuesError(null);
+                            setHealthIssuesSuccess(null);
+                          }}
+                          disabled={healthIssuesSaving}
+                          className="flex-1 py-3 rounded-xl border-2 border-gray-300 text-gray-700 text-sm font-semibold"
+                        >
+                          Cancel
+                        </TouchFeedbackButton>
+                        <TouchFeedbackButton
+                          onClick={handleHealthIssuesSave}
+                          disabled={healthIssuesSaving}
+                          className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-bold disabled:opacity-60 transition-colors flex items-center justify-center gap-2"
+                        >
+                          <Save className="h-4 w-4" />
+                          {healthIssuesSaving ? 'Saving…' : 'Save Issues'}
+                        </TouchFeedbackButton>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </SlotCard>
+
+              {/* Verified video badge — under health issues */}
+              {!isFocused && existingVideo?.videoStatus === 'verified' && existingVideo.videoVerifiedAt && (
+                <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-2xl px-4 py-3">
+                  <CheckCircle className="h-4 w-4 text-green-600 shrink-0" />
+                  <p className="text-xs text-green-800 font-medium">
+                    Videos verified on{' '}
+                    {new Date(existingVideo.videoVerifiedAt).toLocaleDateString('en-IN', {
+                      day: 'numeric', month: 'short', year: 'numeric',
+                    })}
+                  </p>
+                </div>
+              )}
             </div>
+          )}
+
+          {/* ── After Photo slot ────────────────────────────────────────────────── */}
+          {showAfter && (
+            <>
+              <SlotCard
+                icon={Star}
+                iconBg={afterSlotLocked ? 'bg-gray-50' : 'bg-purple-50'}
+                iconColor={afterSlotLocked ? 'text-gray-300' : 'text-purple-600'}
+                title="After Photo"
+                subtitle={afterSlotExpanded ? null : afterSlotSubtitle}
+                status={afterSlotLocked ? 'locked' : slots.afterPhoto}
+                isExpanded={afterSlotExpanded || (isFocused && focusOnly === 'after')}
+                disabled={afterSlotLocked}
+                onToggle={() => {
+                  if (isFocused) return;
+                  if (afterSlotLocked) return;
+                  if (afterSlotExpanded) {
+                    handleCancelPhotoEdit();
+                  } else if (slots.afterPhoto === 'none') {
+                    handleAddAfter();
+                  } else {
+                    handleEditAfter();
+                  }
+                }}
+              >
+                {/* Upload / edit form */}
+                {(isCompletingMode || (isFocused && focusOnly === 'after')) && (
+                  <AfterPhotoSlotContent
+                    form={form}
+                    setField={setField}
+                    afterImage={afterImage}
+                    existingAfterUrl={existing?.afterImageUrl}
+                    mediaVersion={mediaVersion}
+                    isEditMode={slots.afterPhoto !== 'none'}
+                    afterCameraRef={afterCameraRef}
+                    afterGalleryRef={afterGalleryRef}
+                    onAfterCameraChange={handleAfterImageChange}
+                    onAfterGalleryChange={handleAfterImageChange}
+                    onRecropAfter={recropAfter}
+                    submitting={submitting}
+                    error={error}
+                    onSubmit={handlePhotoSubmit}
+                    onCancel={handleCancelPhotoEdit}
+                  />
+                )}
+              </SlotCard>
+
+              {/* After photo thumbnail when collapsed and uploaded */}
+              {!isFocused && !afterSlotLocked && !afterSlotExpanded && slots.afterPhoto !== 'none' && existing?.afterImageUrl && (
+                <div className="bg-white rounded-2xl border border-gray-100 px-4 py-3 flex items-center gap-3 shadow-sm">
+                  <img
+                    key={`after-thumb-${mediaVersion}`}
+                    src={withTestimonialMediaCacheBust(existing.afterImageUrl, mediaVersion)}
+                    alt="After"
+                    className="w-14 h-20 object-cover rounded-xl border border-gray-200 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0 space-y-0.5">
+                    <p className="text-xs font-semibold text-gray-700">After: {existing?.afterWeightKg} kg</p>
+                    {existing?.beforeWeightKg && existing?.afterWeightKg
+                      && Number(existing.afterWeightKg) !== Number(existing.beforeWeightKg) && (
+                        <p className="text-xs text-gray-500">
+                          Δ {Math.abs(existing.afterWeightKg - existing.beforeWeightKg).toFixed(1)} kg{' '}
+                          {Number(existing.afterWeightKg) < Number(existing.beforeWeightKg) ? '⬇️' : '⬆️'}
+                        </p>
+                      )}
+                  </div>
+                  <TouchFeedbackButton
+                    onClick={handleEditAfter}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold hover:border-purple-400 hover:text-purple-700 transition-colors shrink-0"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </TouchFeedbackButton>
+                </div>
+              )}
+
+              {/* OTP entry for pending photo */}
+              {!isFocused && !afterSlotLocked && !afterSlotExpanded && slots.afterPhoto === 'pending' && existing?.id && (
+                <div className="bg-white rounded-2xl border border-amber-200 shadow-sm px-4 py-4">
+                  <OtpInline
+                    testimonialId={existing.id}
+                    type="photo"
+                    onVerified={handlePhotoOtpVerified}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
-        )}
-
-        {/* ── After Photo slot ────────────────────────────────────────────────── */}
-        {showAfter && (
-        <>
-        <SlotCard
-          icon={Star}
-          iconBg={afterSlotLocked ? 'bg-gray-50' : 'bg-purple-50'}
-          iconColor={afterSlotLocked ? 'text-gray-300' : 'text-purple-600'}
-          title="After Photo"
-          subtitle={afterSlotExpanded ? null : afterSlotSubtitle}
-          status={afterSlotLocked ? 'locked' : slots.afterPhoto}
-          isExpanded={afterSlotExpanded || (isFocused && focusOnly === 'after')}
-          disabled={afterSlotLocked}
-          onToggle={() => {
-            if (isFocused) return;
-            if (afterSlotLocked) return;
-            if (afterSlotExpanded) {
-              handleCancelPhotoEdit();
-            } else if (slots.afterPhoto === 'none') {
-              handleAddAfter();
-            } else {
-              handleEditAfter();
-            }
-          }}
-        >
-          {/* Upload / edit form */}
-          {(isCompletingMode || (isFocused && focusOnly === 'after')) && (
-            <AfterPhotoSlotContent
-              form={form}
-              setField={setField}
-              afterImage={afterImage}
-              existingAfterUrl={existing?.afterImageUrl}
-              mediaVersion={mediaVersion}
-              isEditMode={slots.afterPhoto !== 'none'}
-              afterCameraRef={afterCameraRef}
-              afterGalleryRef={afterGalleryRef}
-              onAfterCameraChange={handleAfterImageChange}
-              onAfterGalleryChange={handleAfterImageChange}
-              onRecropAfter={recropAfter}
-              submitting={submitting}
-              error={error}
-              onSubmit={handlePhotoSubmit}
-              onCancel={handleCancelPhotoEdit}
-            />
-          )}
-        </SlotCard>
-
-        {/* After photo thumbnail when collapsed and uploaded */}
-        {!isFocused && !afterSlotLocked && !afterSlotExpanded && slots.afterPhoto !== 'none' && existing?.afterImageUrl && (
-          <div className="bg-white rounded-2xl border border-gray-100 px-4 py-3 flex items-center gap-3 shadow-sm">
-            <img
-              key={`after-thumb-${mediaVersion}`}
-              src={withTestimonialMediaCacheBust(existing.afterImageUrl, mediaVersion)}
-              alt="After"
-              className="w-14 h-20 object-cover rounded-xl border border-gray-200 shrink-0"
-            />
-            <div className="flex-1 min-w-0 space-y-0.5">
-              <p className="text-xs font-semibold text-gray-700">After: {existing?.afterWeightKg} kg</p>
-              {existing?.beforeWeightKg && existing?.afterWeightKg
-                && Number(existing.afterWeightKg) !== Number(existing.beforeWeightKg) && (
-                <p className="text-xs text-gray-500">
-                  Δ {Math.abs(existing.afterWeightKg - existing.beforeWeightKg).toFixed(1)} kg{' '}
-                  {Number(existing.afterWeightKg) < Number(existing.beforeWeightKg) ? '⬇️' : '⬆️'}
-                </p>
-              )}
-            </div>
-            <TouchFeedbackButton
-              onClick={handleEditAfter}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-200 text-gray-500 text-xs font-semibold hover:border-purple-400 hover:text-purple-700 transition-colors shrink-0"
-            >
-              <Pencil className="h-3.5 w-3.5" /> Edit
-            </TouchFeedbackButton>
-          </div>
-        )}
-
-        {/* OTP entry for pending photo */}
-        {!isFocused && !afterSlotLocked && !afterSlotExpanded && slots.afterPhoto === 'pending' && existing?.id && (
-          <div className="bg-white rounded-2xl border border-amber-200 shadow-sm px-4 py-4">
-            <OtpInline
-              testimonialId={existing.id}
-              type="photo"
-              onVerified={handlePhotoOtpVerified}
-            />
-          </div>
-        )}
-        </>
-        )}
-      </div>
       )}
 
       {/* ══════════════════ RESULT VIDEOS SECTION ═════════════════════════════ */}
       {showVideosSection && (
-      <div className="space-y-2">
-        {/* Section label */}
-        {!isFocused && (
-          <div className="flex items-center gap-2 px-1 pt-2">
-            <Video className="h-4 w-4 text-gray-400" />
-            <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Result Videos</p>
-            <span className="text-[10px] text-gray-400 font-normal ml-auto">Optional · both or either</span>
-          </div>
-        )}
+        <div className="space-y-2">
+          {/* Section label */}
+          {!isFocused && (
+            <div className="flex items-center gap-2 px-1 pt-2">
+              <Video className="h-4 w-4 text-gray-400" />
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">Result Videos</p>
+              <span className="text-[10px] text-gray-400 font-normal ml-auto">Optional · both or either</span>
+            </div>
+          )}
 
-        {/* ── Health Results Video slot ─────────────────────────────────────── */}
-        {showHealth && (
-        <SlotCard
-          icon={Video}
-          iconBg="bg-green-50"
-          iconColor="text-green-600"
-          title="Health Results"
-          subtitle={healthSlotExpanded ? null : `Max 1 min · ${MAX_HEALTH_VIDEO_MB} MB`}
-          status={slots.healthVideo}
-          isExpanded={healthSlotExpanded || (isFocused && focusOnly === 'health')}
-          onToggle={() => {
-            if (isFocused) return;
-            if (healthSlotExpanded) {
-              handleCancelVideoEdit();
-            } else if (slots.healthVideo !== 'none' && !isVideoEditMode) {
-              handleEditVideo('health');
-            } else {
-              setExpandedSlot('health');
-            }
-          }}
-        >
-          <VideoSlotContent
-            slot="health"
-            video={healthVideo}
-            onChange={handleHealthVideoChange}
-            onRemove={removeHealthVideo}
-            submitting={videoSubmitting}
-            error={videoError}
-            warning={videoWarning}
-            onSubmit={handleVideoSlotSubmit}
-            onCancel={handleCancelVideoEdit}
-            isEditMode={isVideoEditMode || (isFocused && focusOnly === 'health')}
-            existingHasVideo={!!existingVideo?.hasHealthVideo}
-          />
-        </SlotCard>
-        )}
+          {/* ── Health Results Video slot ─────────────────────────────────────── */}
+          {showHealth && (
+            <SlotCard
+              icon={Video}
+              iconBg="bg-green-50"
+              iconColor="text-green-600"
+              title="Health Results"
+              subtitle={healthSlotExpanded ? null : `Max 1 min · ${MAX_HEALTH_VIDEO_MB} MB`}
+              status={slots.healthVideo}
+              isExpanded={healthSlotExpanded || (isFocused && focusOnly === 'health')}
+              onToggle={() => {
+                if (isFocused) return;
+                if (healthSlotExpanded) {
+                  handleCancelVideoEdit();
+                } else if (slots.healthVideo !== 'none' && !isVideoEditMode) {
+                  handleEditVideo('health');
+                } else {
+                  setExpandedSlot('health');
+                }
+              }}
+            >
+              <VideoSlotContent
+                slot="health"
+                video={healthVideo}
+                onChange={handleHealthVideoChange}
+                onRemove={removeHealthVideo}
+                submitting={videoSubmitting}
+                error={videoError}
+                warning={videoWarning}
+                onSubmit={handleVideoSlotSubmit}
+                onCancel={handleCancelVideoEdit}
+                isEditMode={isVideoEditMode || (isFocused && focusOnly === 'health')}
+                existingHasVideo={!!existingVideo?.hasHealthVideo}
+              />
+            </SlotCard>
+          )}
 
-        {/* ── Business Results Video slot ───────────────────────────────────── */}
-        {showBusiness && (
-        <SlotCard
-          icon={Video}
-          iconBg="bg-blue-50"
-          iconColor="text-blue-600"
-          title="Business Results"
-          subtitle={businessSlotExpanded ? null : `Max 2 min · ${MAX_BUSINESS_VIDEO_MB} MB`}
-          status={slots.businessVideo}
-          isExpanded={businessSlotExpanded || (isFocused && focusOnly === 'business')}
-          onToggle={() => {
-            if (isFocused) return;
-            if (businessSlotExpanded) {
-              handleCancelVideoEdit();
-            } else if (slots.businessVideo !== 'none' && !isVideoEditMode) {
-              handleEditVideo('business');
-            } else {
-              setExpandedSlot('business');
-            }
-          }}
-        >
-          <VideoSlotContent
-            slot="business"
-            video={businessVideo}
-            onChange={handleBusinessVideoChange}
-            onRemove={removeBusinessVideo}
-            submitting={videoSubmitting}
-            error={videoError}
-            warning={videoWarning}
-            onSubmit={handleVideoSlotSubmit}
-            onCancel={handleCancelVideoEdit}
-            isEditMode={isVideoEditMode || (isFocused && focusOnly === 'business')}
-            existingHasVideo={!!existingVideo?.hasBusinessVideo}
-          />
-        </SlotCard>
-        )}
+          {/* ── Business Results Video slot ───────────────────────────────────── */}
+          {showBusiness && (
+            <SlotCard
+              icon={Video}
+              iconBg="bg-blue-50"
+              iconColor="text-blue-600"
+              title="Business Results"
+              subtitle={businessSlotExpanded ? null : `Max 2 min · ${MAX_BUSINESS_VIDEO_MB} MB`}
+              status={slots.businessVideo}
+              isExpanded={businessSlotExpanded || (isFocused && focusOnly === 'business')}
+              onToggle={() => {
+                if (isFocused) return;
+                if (businessSlotExpanded) {
+                  handleCancelVideoEdit();
+                } else if (slots.businessVideo !== 'none' && !isVideoEditMode) {
+                  handleEditVideo('business');
+                } else {
+                  setExpandedSlot('business');
+                }
+              }}
+            >
+              <VideoSlotContent
+                slot="business"
+                video={businessVideo}
+                onChange={handleBusinessVideoChange}
+                onRemove={removeBusinessVideo}
+                submitting={videoSubmitting}
+                error={videoError}
+                warning={videoWarning}
+                onSubmit={handleVideoSlotSubmit}
+                onCancel={handleCancelVideoEdit}
+                isEditMode={isVideoEditMode || (isFocused && focusOnly === 'business')}
+                existingHasVideo={!!existingVideo?.hasBusinessVideo}
+              />
+            </SlotCard>
+          )}
 
-        {/* ── Shared video OTP entry ────────────────────────────────────────── */}
-        {!isFocused && (videoOtpPending || videoOtpJustDone) && videoTestimonialId && (
-          <div className="bg-white rounded-2xl border border-amber-200 shadow-sm px-4 py-4 space-y-1">
-            <p className="text-xs font-bold text-amber-700 uppercase tracking-wide flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5" /> Verify Your Videos
-            </p>
-            <p className="text-xs text-gray-500 pb-1">
-              One OTP covers both uploaded videos. Ask your sponsor for the code they received by email.
-            </p>
-            <OtpInline
-              testimonialId={videoTestimonialId}
-              type="video"
-              onVerified={handleVideoOtpVerified}
-            />
-          </div>
-        )}
-      </div>
-      
+          {/* ── Shared video OTP entry ────────────────────────────────────────── */}
+          {!isFocused && (videoOtpPending || videoOtpJustDone) && videoTestimonialId && (
+            <div className="bg-white rounded-2xl border border-amber-200 shadow-sm px-4 py-4 space-y-1">
+              <p className="text-xs font-bold text-amber-700 uppercase tracking-wide flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" /> Verify Your Videos
+              </p>
+              <p className="text-xs text-gray-500 pb-1">
+                One OTP covers both uploaded videos. Ask your sponsor for the code they received by email.
+              </p>
+              <OtpInline
+                testimonialId={videoTestimonialId}
+                type="video"
+                onVerified={handleVideoOtpVerified}
+              />
+            </div>
+          )}
+        </div>
+
       )}
 
       {/* ── Upline website consent — checkbox only, below Result Videos ───── */}
@@ -1277,7 +1277,7 @@ export default function TestimonialsHub({ userId, focusOnly = null, onFocusClose
             <li>Ask your sponsor for the OTP and enter it here to get officially verified.</li>
             <li>Optionally upload <strong>Health</strong> or <strong>Business</strong> result videos — same OTP flow.</li>
             <li>You can upload any item independently, in any order, at any time.</li>
-            <li>After verify, agree + email OTP to show on all Upline coach websites.</li>
+            <li>After verify, agree + mobile OTP to show on all Upline coach websites.</li>
           </ol>
         </div>
       )}

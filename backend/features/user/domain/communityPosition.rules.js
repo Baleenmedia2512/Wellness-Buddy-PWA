@@ -28,6 +28,16 @@ export const POSITION_UNKNOWN = 'unknown';
 export const POSITION_INVALID = 'invalid';
 export const POSITION_REQUEST = 'request';
 
+export const DEFAULT_COMMUNITY_POSITION_CODE = 'GUEST';
+
+export const GUEST_COMMUNITY_POSITION = Object.freeze({
+  code: DEFAULT_COMMUNITY_POSITION_CODE,
+  label: 'Guest',
+  featureKey: 'guest',
+  usageNote: 'Default role for new users before Community ID verification.',
+  sortOrder: 5,
+});
+
 /**
  * Codes released apps already send on profile save.
  * Do not add new roles here — insert a community_positions_table row.
@@ -141,17 +151,95 @@ export function communityPositionOtpExpiresAt(
   return new Date(start.getTime() + hours * 60 * 60 * 1000);
 }
 
+export function isGuestPositionCode(value) {
+  return canonicalizePositionCode(value) === DEFAULT_COMMUNITY_POSITION_CODE;
+}
+
+export function hasVerifiedCommunityIdValue({
+  teamSeat = null,
+  communityId = null,
+  teamId = null,
+} = {}) {
+  return [teamSeat, communityId, teamId].some(
+    (value) => value != null && String(value).trim() !== '',
+  );
+}
+
+/**
+ * Validate changing/saving a user's Community Position on profile save or OTP request.
+ * - New users start as GUEST until Community ID is verified.
+ * - Once Community ID is verified, they can move to a real position and cannot return to GUEST.
+ * - Keeping GUEST unchanged before picking a position stays a no-op so other profile edits still save.
+ *
+ * @param {{
+ *   existingCode?: unknown,
+ *   requestedCode?: unknown,
+ *   hasVerifiedCommunityId?: boolean,
+ * }} args
+ */
+export function validateCommunityPositionChange({
+  existingCode = null,
+  requestedCode = undefined,
+  hasVerifiedCommunityId = false,
+} = {}) {
+  if (requestedCode === undefined) {
+    return { ok: true, isNoOp: true, code: undefined, message: null };
+  }
+  const existing = canonicalizePositionCode(existingCode);
+  const requested = canonicalizePositionCode(requestedCode);
+  const existingIsNonGuest = Boolean(existing) && !isGuestPositionCode(existing);
+
+  if (existingIsNonGuest) {
+    if (!requested || isGuestPositionCode(requested)) {
+      return {
+        ok: false,
+        isNoOp: false,
+        code: requested || null,
+        message: 'You cannot change your community position back to Guest.',
+      };
+    }
+    return {
+      ok: true,
+      isNoOp: requested === existing,
+      code: requested,
+      message: null,
+    };
+  }
+
+  if (!requested || isGuestPositionCode(requested)) {
+    return {
+      ok: true,
+      isNoOp: true,
+      code: DEFAULT_COMMUNITY_POSITION_CODE,
+      message: null,
+    };
+  }
+
+  if (!hasVerifiedCommunityId) {
+    return {
+      ok: false,
+      isNoOp: false,
+      code: requested,
+      message: 'Verify your Community ID before changing your community position.',
+    };
+  }
+
+  return { ok: true, isNoOp: false, code: requested, message: null };
+}
+
 /**
  * @param {{
  *   requestedCode?: unknown,
  *   confirmedCode?: unknown,
  *   activeCodes?: unknown[],
+ *   hasVerifiedCommunityId?: boolean,
  * }} args
  */
 export function classifyCommunityPositionRequest({
   requestedCode = null,
   confirmedCode = null,
   activeCodes = [],
+  hasVerifiedCommunityId = true,
 } = {}) {
   // Accept released-app aliases (e.g. GET TEAM → GET) before catalog check.
   const code = canonicalizePositionCode(requestedCode);
@@ -161,6 +249,22 @@ export function classifyCommunityPositionRequest({
       status: POSITION_INVALID,
       message: 'Choose a community position.',
       code: null,
+    };
+  }
+  if (isGuestPositionCode(code)) {
+    return {
+      ok: false,
+      status: POSITION_INVALID,
+      message: 'Guest is only the default position for new users and cannot be selected.',
+      code,
+    };
+  }
+  if (!hasVerifiedCommunityId) {
+    return {
+      ok: false,
+      status: POSITION_INVALID,
+      message: 'Verify your Community ID before changing your community position.',
+      code,
     };
   }
   const allowed = (activeCodes || []).map(canonicalizePositionCode).filter(Boolean);

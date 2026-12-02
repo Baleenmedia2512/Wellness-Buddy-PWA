@@ -2,22 +2,24 @@
  * Email the member's coach an approval code, then let the member confirm it
  * before the centre register button is used.
  */
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import logger from '../../shared/lib/logger.js';
 import { ValidationError } from '../../shared/lib/ValidationError.js';
-import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import { nowUtc } from '../../shared/lib/datetime/index.js';
-import { generateEmailOtp, isValidEmailOtp } from '../auth/domain/otp-length.rules.js';
+import { isValidEmailOtp } from '../auth/domain/otp-length.rules.js';
 import * as authRepo from '../auth/auth.repository.js';
 import * as repo from './centers.repository.js';
 import {
   CENTRE_APPROVAL_CONTACT_TYPE,
   CENTRE_APPROVAL_TTL_MINUTES,
-  buildCentreApprovalEmail,
   centreApprovalExpiryIst,
   centreApprovalRecipientKey,
   centreRegisterNeedsCoachApproval,
 } from './domain/centreApproval.rules.js';
+import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
+import { APPROVAL_TYPE_CENTRE_REGISTRATION } from '../approvals/workflows/operational.workflow.js';
 
 function requireUserId(userId) {
   const id = Number(userId);
@@ -55,28 +57,56 @@ export async function requestCentreCoachApproval({ userId }) {
 
   const recipient = centreApprovalRecipientKey(id);
   await authRepo.deactivateActiveOtps(recipient, CENTRE_APPROVAL_CONTACT_TYPE);
-  const otp = generateEmailOtp();
-  const otpHash = await bcrypt.hash(otp, 10);
   await authRepo.insertOtpToken({
     Recipient: recipient,
-    OTPHash: otpHash,
+    OTPHash: await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 8),
     ExpiresAt: centreApprovalExpiryIst(),
     ContactType: CENTRE_APPROVAL_CONTACT_TYPE,
     IsActive: true,
     CreatedAt: nowUtc(),
   });
 
-  const mail = buildCentreApprovalEmail({
-    otp,
-    memberName: user.UserName,
-    coachName: coach.name,
-  });
-  await sendTransactionalMail({
-    to: coach.email,
-    subject: mail.subject,
-    text: mail.text,
-    html: mail.html,
-  });
+  const memberName = String(user.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
+  try {
+    await requestApproval({
+      approvalType: APPROVAL_TYPE_CENTRE_REGISTRATION,
+      entityId: recipient,
+      requesterUserId: id,
+      requesterName: user.UserName,
+      approverUserId: coach.userId,
+      approverEmail: coach.email,
+      approverName: coach.name,
+      expiresInMs: CENTRE_APPROVAL_TTL_MINUTES * 60 * 1000,
+      requestDetails: {
+        memberName,
+        actionSummary: 'Register a Wellness Valley Nutrition Centre',
+      },
+      emailContent: {
+        subject: `${memberName} - Wellness Centre registration approval`,
+        title: 'Nutrition Centre Registration Approval',
+        approverName: coach.name,
+        memberName,
+        summaryLines: [
+          `${memberName} requested approval to register a Wellness Valley Nutrition Centre.`,
+        ],
+        detailsRows: [
+          { label: 'Member', value: memberName },
+        ],
+        expiresText: `Click Approve to allow registration or Reject to decline. This request expires in ${CENTRE_APPROVAL_TTL_MINUTES} minutes.`,
+        referenceId: id,
+      },
+    });
+  } catch (error) {
+    logger.warn('[nutrition-centers] coach approval email failed', {
+      userId: id,
+      coachUserId: coach.userId,
+      message: String(error?.message || error || ''),
+    });
+    await authRepo.deactivateActiveOtps(recipient, CENTRE_APPROVAL_CONTACT_TYPE).catch(() => {});
+    throwApprovalDispatchError(error, {
+      fallbackMessage: 'Could not email the approval request to your coach. Please try again.',
+    });
+  }
 
   logger.info('[nutrition-centers] coach approval emailed', {
     userId: id,
@@ -87,12 +117,47 @@ export async function requestCentreCoachApproval({ userId }) {
     httpStatus: 200,
     body: {
       success: true,
-      message: `Sent for approval. OTP sent to your coach ${coach.name}.`,
+      message: `Sent for approval. Approval buttons emailed to your coach ${coach.name}.`,
       data: {
         coachName: coach.name,
         expiresInMinutes: CENTRE_APPROVAL_TTL_MINUTES,
+        approvalMode: 'email_action',
       },
     },
+  };
+}
+
+export async function applyApprovedCentreRegistration({ userId } = {}) {
+  const id = requireUserId(userId);
+  const recipient = centreApprovalRecipientKey(id);
+  const active = await authRepo.fetchActiveOtp(recipient, CENTRE_APPROVAL_CONTACT_TYPE);
+  if (active?.ID) {
+    await authRepo.markOtpVerified(active.ID);
+  } else {
+    await authRepo.insertOtpToken({
+      Recipient: recipient,
+      OTPHash: 'central_email_approved',
+      ExpiresAt: centreApprovalExpiryIst(),
+      ContactType: CENTRE_APPROVAL_CONTACT_TYPE,
+      IsActive: false,
+      Verified: true,
+      CreatedAt: nowUtc(),
+    });
+  }
+  const { data: user } = await repo.findUserForCentreApproval(id);
+  return {
+    memberName: user?.UserName || 'Member',
+    detail: 'Nutrition centre registration approved. Member can complete registration now.',
+  };
+}
+
+export async function rejectPendingCentreRegistration({ userId } = {}) {
+  const id = requireUserId(userId);
+  await authRepo.deactivateActiveOtps(centreApprovalRecipientKey(id), CENTRE_APPROVAL_CONTACT_TYPE);
+  const { data: user } = await repo.findUserForCentreApproval(id);
+  return {
+    memberName: user?.UserName || 'Member',
+    detail: 'Nutrition centre registration request was rejected by coach.',
   };
 }
 
@@ -125,6 +190,18 @@ export async function verifyCentreCoachApproval({ userId, otp }) {
     return { httpStatus: 400, body: { success: false, message: 'Invalid OTP. Ask your coach for the code.' } };
   }
   await authRepo.markOtpVerified(otpData.ID);
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_CENTRE_REGISTRATION,
+      entityId: recipient,
+      requesterUserId: id,
+      status: 'approved',
+      action: 'legacy_otp_verified',
+      reason: 'Verified via OTP compatibility endpoint',
+    });
+  } catch {
+    /* non-fatal */
+  }
   return {
     httpStatus: 200,
     body: {

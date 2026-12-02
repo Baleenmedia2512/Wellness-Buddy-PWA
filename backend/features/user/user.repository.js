@@ -1003,13 +1003,32 @@ export async function getPendingApproval(userId) {
   const db = getMysqlClient();
   const { data, error } = await db
     .from(APPROVALS)
-    .select('"Id", "UplineCoachId", "Status", "OtpExpiresAt", "RequestedAt"')
+    .select('"Id", "UplineCoachId", "Status", "OtpExpiresAt", "RequestedAt", "ProcessedAt"')
     .eq('"RequesterId"', userId)
     .eq('"Status"', 'pending')
     .order('"RequestedAt"', { ascending: false })
     .limit(1);
   if (error) {
     console.warn('[user.repo] getPendingApproval failed:', error.message);
+    return null;
+  }
+  return Array.isArray(data) && data.length > 0 ? data[0] : null;
+}
+
+/**
+ * Most recent coach-link approval row for this member (any status).
+ * Used so the waiting screen can show Rejected after email Reject.
+ */
+export async function getLatestApprovalDecision(userId) {
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from(APPROVALS)
+    .select('"Id", "UplineCoachId", "Status", "OtpExpiresAt", "RequestedAt", "ProcessedAt"')
+    .eq('"RequesterId"', userId)
+    .order('"RequestedAt"', { ascending: false })
+    .limit(1);
+  if (error) {
+    console.warn('[user.repo] getLatestApprovalDecision failed:', error.message);
     return null;
   }
   return Array.isArray(data) && data.length > 0 ? data[0] : null;

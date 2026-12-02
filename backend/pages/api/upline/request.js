@@ -6,16 +6,13 @@
  * Stores request in approval_requests_table with 24-hour expiry
  */
 
-import {
-  getMysqlClient,
-} from "../../../utils/mysqlClient.js";
+import { getMysqlClient } from "../../../utils/mysqlClient.js";
 import { nowUtc } from '../../../shared/lib/datetime/index.js';
 import { resolveActiveCoach } from "../../../utils/hierarchyHelpers.js";
 import bcrypt from "bcryptjs";
 import logger from '../../../shared/lib/logger.js';
-import { generateEmailOtp } from '../../../features/auth/domain/otp-length.rules.js';
-import { sendTransactionalMail } from '../../../shared/lib/smtp-mail.js';
-import { buildSponsorOtpEmail } from '../../../features/auth/domain/otp-email.rules.js';
+import { requestApproval } from '../../../features/approvals/approval.service.js';
+import { APPROVAL_TYPE_UPLINE_COACH } from '../../../features/approvals/workflows/uplineCoach.workflow.js';
 
 /** Resolve requester row by userId, email (case-insensitive), or phone. */
 async function findRequester(db, { userId, email, phone }) {
@@ -73,21 +70,6 @@ async function resolveCoachForReactivation(db, requester, explicitCoachId) {
 
   const { coachId } = await resolveActiveCoach(requester.UserId, db);
   return coachId || requester.CoachId;
-}
-
-const sendEmail = async ({ to, subject, text, html }) => {
-  try {
-    await sendTransactionalMail({ to, subject, text, html });
-    return { success: true };
-  } catch (error) {
-    logger.warn("[upline/request] email sending failed", { message: error.message });
-    return { success: false, error: error.message };
-  }
-};
-
-// Generate 4-digit email OTP
-function generateOTP() {
-  return generateEmailOtp();
 }
 
 export default async function handler(req, res) {
@@ -317,15 +299,17 @@ export default async function handler(req, res) {
 
     const coach = coachRows[0];
 
-    // Generate 4-digit email OTP
-    const otp = generateOTP();
-    const otpHash = await bcrypt.hash(otp, 10);
-    // ─────────────────────────────────────────────────────────────────
+    if (!coach.Email) {
+      res.status(502).json({
+        success: false,
+        error: "Your sponsor has no email on file, so we cannot send the approval email. Choose another sponsor.",
+      });
+      return;
+    }
 
     // Calculate 24-hour expiry
     const requestedAt = new Date();
     const otpExpiresAt = new Date(requestedAt.getTime() + 24 * 60 * 60 * 1000);
-    const currentTime = nowUtc();
 
     // Create approval request with 24-hour expiry
     const { data: insertResult, error: insertError } = await db
@@ -335,7 +319,7 @@ export default async function handler(req, res) {
           RequesterId: requesterId,
           UplineCoachId: coachId,
           Status: "pending",
-          OtpHash: otpHash,
+          OtpHash: "central_email_approval",
           OtpExpiresAt: otpExpiresAt.toISOString(),
           OtpSentAt: requestedAt.toISOString(),
           OtpAttempts: 0,
@@ -347,45 +331,69 @@ export default async function handler(req, res) {
     if (insertError) throw insertError;
 
     const requestId = insertResult[0].Id;
+    const memberLabel = String(requester.UserName || "A member").replace(/[\r\n]/g, " ").trim() || "A member";
+    const coachDisplayName = String(coach.CoachName || coach.UserName || "Coach").replace(/[\r\n]/g, " ").trim();
 
-    if (!coach.Email) {
+    try {
+      await requestApproval({
+        approvalType: APPROVAL_TYPE_UPLINE_COACH,
+        entityId: String(requestId),
+        requesterUserId: requesterId,
+        requesterName: requester.UserName,
+        requesterEmail: requester.Email,
+        approverUserId: coach.UserId,
+        approverEmail: coach.Email,
+        approverName: coachDisplayName,
+        expiresInMs: 24 * 60 * 60 * 1000,
+        requestDetails: {
+          memberName: memberLabel,
+          memberPhone: requester.PhoneNumber || null,
+          coachName: coachDisplayName,
+          actionSummary: "Join coach team / reactivate account",
+        },
+        metadata: {
+          legacyRequestId: requestId,
+        },
+        emailContent: {
+          subject: `${memberLabel} - Wellness Valley team approval request`,
+          title: "Team Join Approval Request",
+          approverName: coachDisplayName,
+          memberName: memberLabel,
+          summaryLines: [
+            `${memberLabel} asked to join your Wellness Valley team.`,
+          ],
+          detailsRows: [
+            { label: "Member", value: memberLabel },
+            ...(requester.PhoneNumber ? [{ label: "Phone", value: String(requester.PhoneNumber) }] : []),
+            { label: "Coach", value: coachDisplayName },
+          ],
+          expiresText: "Click Approve to accept or Reject to decline. This request expires in 24 hours.",
+          referenceId: requestId,
+        },
+      });
+    } catch (emailErr) {
+      logger.warn("[upline/request] sponsor approval email failed", {
+        message: emailErr?.message || String(emailErr),
+      });
+      await db
+        .from("approval_requests_table")
+        .update({ Status: "cancelled", ProcessedAt: nowUtc() })
+        .eq("Id", requestId);
       res.status(502).json({
         success: false,
-        error: "Your sponsor has no email on file, so we cannot send the OTP. Choose another sponsor.",
-      });
-      return;
-    }
-
-    const mail = buildSponsorOtpEmail({
-      otp,
-      memberName: requester.UserName,
-      memberPhone: requester.PhoneNumber,
-      expiresHours: 24,
-    });
-    const emailResult = await sendEmail({
-      to: coach.Email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-    });
-    if (!emailResult.success) {
-      logger.warn("[upline/request] sponsor OTP email failed", {
-        message: emailResult.error,
-      });
-      res.status(502).json({
-        success: false,
-        error: "Could not email the OTP to your sponsor. Please try again.",
+        error: "Could not email the approval request to your sponsor. Please try again.",
       });
       return;
     }
 
     res.status(200).json({
       success: true,
-      message: "Request sent successfully. OTP has been emailed to your coach.",
+      message: "Approval request emailed to your coach with Approve and Reject buttons.",
       requestId: requestId,
       coachName: coach.CoachName || coach.UserName,
       coachEmail: coach.Email,
       expiresIn: "24 hours",
+      approvalMode: "email_action",
       nextStep: "validate-otp",
       redirectTo: "/setup/validate-otp",
     });

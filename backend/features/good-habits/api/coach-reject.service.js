@@ -16,6 +16,8 @@ import {
 import { buildGoodHabitPhotoAttachment } from '../domain/otpEmail.rules.js';
 import * as rejectRepo from '../data/reject.repo.js';
 import * as habitRepo from '../data/good-habits.repo.js';
+import { recordLegacyApprovalDecision } from '../../approvals/approval.service.js';
+import { APPROVAL_TYPE_GOOD_HABIT_REJECT } from '../../approvals/workflows/operational.workflow.js';
 
 function featureDisabled() {
   throw new ValidationError(404, 'Task by Coach is not enabled');
@@ -162,6 +164,20 @@ export async function applyGoodHabitReject(rawToken) {
   await habitRepo.softDeleteHabit(row.habitId, row.userId, updatedAt);
   await rejectRepo.markRejectTokenUsed(token, nowUtc());
 
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_GOOD_HABIT_REJECT,
+      entityId: String(row.habitId),
+      requesterUserId: row.userId,
+      status: 'rejected',
+      action: 'rejected',
+      actor: { userId: row.coachUserId || null },
+      reason: 'Coach clicked Reject link in email',
+    });
+  } catch {
+    /* non-fatal */
+  }
+
   const member = await findByUserId(row.userId, '"UserName"');
   const memberName = String(member?.UserName || '').replace(/[\r\n]/g, ' ').trim() || 'Member';
 
@@ -171,6 +187,24 @@ export async function applyGoodHabitReject(rawToken) {
   });
 
   return { status: 'rejected', memberName };
+}
+
+export async function rejectHabitByIdFromApproval({ habitId, userId } = {}) {
+  const hid = Number(habitId);
+  const uid = Number(userId);
+  if (!Number.isFinite(hid) || hid <= 0 || !Number.isFinite(uid) || uid <= 0) {
+    throw new ValidationError(400, 'habitId and userId are required');
+  }
+  const habit = await habitRepo.findHabitById(hid, uid);
+  if (habit && Number(habit.IsDeleted) !== 1 && habit.IsDeleted !== true) {
+    const updatedAt = utcInstantToLegacyIstWallStorage(nowUtc(), IANA_IST);
+    await habitRepo.softDeleteHabit(hid, uid, updatedAt);
+  }
+  const member = await findByUserId(uid, '"UserName"').catch(() => null);
+  return {
+    memberName: String(member?.UserName || '').replace(/[\r\n]/g, ' ').trim() || 'Member',
+    detail: 'Task rejected and removed from wellness score.',
+  };
 }
 
 /**

@@ -5,18 +5,23 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COMMUNITY_POSITION_OTP_MIN_APP_VERSION,
+  DEFAULT_COMMUNITY_POSITION_CODE,
   LEGACY_COMMUNITY_POSITION_CODES,
   POSITION_ALREADY_HELD,
+  POSITION_INVALID,
   POSITION_REQUEST,
   POSITION_UNKNOWN,
   canAttemptCommunityPositionOtp,
   classifyCommunityPositionRequest,
   communityPositionOtpExpiresAt,
+  hasVerifiedCommunityIdValue,
   isCommunityPositionOtpExpired,
+  isGuestPositionCode,
   normalizeCommunityPositionDraft,
   normalizeFeatureKey,
   positionMatchesFeature,
   shouldDeferCommunityPositionToOtp,
+  validateCommunityPositionChange,
 } from '../domain/communityPosition.rules.js';
 
 describe('shouldDeferCommunityPositionToOtp', () => {
@@ -143,9 +148,87 @@ describe('OTP window', () => {
 
 describe('legacy codes', () => {
   it('ships current catalog codes and still accepts renamed legacy codes', () => {
+    assert.equal(DEFAULT_COMMUNITY_POSITION_CODE, 'GUEST');
+    assert.ok(LEGACY_COMMUNITY_POSITION_CODES.includes('GUEST'));
     assert.ok(LEGACY_COMMUNITY_POSITION_CODES.includes('GET 2500'));
     assert.ok(LEGACY_COMMUNITY_POSITION_CODES.includes('MILL 7500'));
     assert.ok(!LEGACY_COMMUNITY_POSITION_CODES.includes('2500 GET TEAM'));
     assert.equal(normalizeFeatureKey('GET 2500'), 'get-2500');
+  });
+});
+
+describe('GUEST default & Community ID transition rules', () => {
+  it('blocks selecting GUEST via OTP request and requires verified Community ID', () => {
+    const guestReq = classifyCommunityPositionRequest({
+      requestedCode: 'guest',
+      confirmedCode: 'PC',
+      activeCodes: ['GUEST', 'PC', 'SV'],
+      hasVerifiedCommunityId: true,
+    });
+    assert.equal(guestReq.ok, false);
+    assert.equal(guestReq.status, POSITION_INVALID);
+
+    const unverifiedReq = classifyCommunityPositionRequest({
+      requestedCode: 'PC',
+      confirmedCode: 'GUEST',
+      activeCodes: ['GUEST', 'PC', 'SV'],
+      hasVerifiedCommunityId: false,
+    });
+    assert.equal(unverifiedReq.ok, false);
+    assert.equal(unverifiedReq.status, POSITION_INVALID);
+  });
+
+  it('validates profile save transitions for GUEST vs verified Community ID', () => {
+    assert.equal(isGuestPositionCode('guest'), true);
+    assert.equal(hasVerifiedCommunityIdValue({ teamSeat: null, communityId: '', teamId: '' }), false);
+    assert.equal(hasVerifiedCommunityIdValue({ communityId: 'TEAM123' }), true);
+
+    // New user staying on GUEST without Community ID is a no-op
+    assert.equal(
+      validateCommunityPositionChange({
+        existingCode: 'GUEST',
+        requestedCode: 'GUEST',
+        hasVerifiedCommunityId: false,
+      }).ok,
+      true,
+    );
+
+    // Cannot change away from GUEST before Community ID is verified
+    assert.equal(
+      validateCommunityPositionChange({
+        existingCode: 'GUEST',
+        requestedCode: 'PC',
+        hasVerifiedCommunityId: false,
+      }).ok,
+      false,
+    );
+
+    // Allowed once Community ID is verified
+    assert.equal(
+      validateCommunityPositionChange({
+        existingCode: 'GUEST',
+        requestedCode: 'PC',
+        hasVerifiedCommunityId: true,
+      }).ok,
+      true,
+    );
+
+    // Once on a non-GUEST position, cannot go back to GUEST or clear it
+    assert.equal(
+      validateCommunityPositionChange({
+        existingCode: 'PC',
+        requestedCode: 'GUEST',
+        hasVerifiedCommunityId: true,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      validateCommunityPositionChange({
+        existingCode: 'PC',
+        requestedCode: '',
+        hasVerifiedCommunityId: true,
+      }).ok,
+      false,
+    );
   });
 });

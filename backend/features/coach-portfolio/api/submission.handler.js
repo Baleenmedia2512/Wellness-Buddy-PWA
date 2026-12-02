@@ -167,6 +167,57 @@ async function verifyPublishOtpCode(userId, centerId, otp) {
 }
 
 /**
+ * Owner deletes a Digital Portfolio website. Live URL stops resolving.
+ * §5.1: new DELETE action — older apps without the button are unaffected.
+ */
+export async function deleteMyWebsite({
+  userId: rawUserId,
+  submissionId: rawSubmissionId,
+  useSiteSlots = false,
+}) {
+  if (!isEnabled(PORTFOLIO_FLAG)) featureDisabled();
+  const userId = validateUserId(rawUserId);
+  await assertPortfolioOwner(userId);
+  const submissionId = Number(rawSubmissionId);
+  if (!Number.isFinite(submissionId) || submissionId <= 0) {
+    throw new ValidationError(400, 'Choose a website to delete');
+  }
+  const existing = await submissionRepo.findSubmissionById(submissionId);
+  if (!existing || Number(existing.userId) !== userId) {
+    throw new ValidationError(404, 'Website not found');
+  }
+  if (useSiteSlots) {
+    try {
+      await entitlementsRepo.unbindCreditsForSubmission({ userId, submissionId });
+    } catch (error) {
+      logger.warn('[coach-portfolio] unbind credits on delete failed', {
+        message: error?.message || String(error),
+      });
+    }
+  }
+  const result = await submissionRepo.deleteOwnedSubmission(userId, submissionId);
+  if (!result?.deleted) {
+    throw new ValidationError(404, 'Website not found');
+  }
+  logger.info('[coach-portfolio] website deleted', {
+    userId,
+    submissionId,
+    hadSlug: Boolean(result.publicSlug),
+  });
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        deleted: true,
+        submissionId,
+        publicSlug: result.publicSlug,
+      },
+    },
+  };
+}
+
+/**
  * List owned centers + existing website rows for My Websites hub.
  */
 export async function listMyWebsites({ userId: rawUserId, useSiteSlots = false }) {

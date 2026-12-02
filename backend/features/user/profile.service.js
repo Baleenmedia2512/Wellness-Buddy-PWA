@@ -7,6 +7,7 @@
 import { cache, cacheKeys } from '../../utils/cache.js';
 import { clearUserProfileCache } from './profileCache.js';
 import logger from '../../shared/lib/logger.js';
+import { ValidationError } from '../../shared/lib/ValidationError.js';
 import { nowUtc, addUtcDays, utcInstantToLegacyIstWallStorage, IANA_IST } from '../../shared/lib/datetime/index.js';
 import { VALID_DIETS, VALID_GOAL_MODES } from './user.validators.js';
 import { resolveBmrForDisplay, isValidWeightKg, computeKatchMcArdleBmr } from '../../utils/bmrCalculations.js';
@@ -74,7 +75,10 @@ import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js'
 import { normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
+  DEFAULT_COMMUNITY_POSITION_CODE,
+  hasVerifiedCommunityIdValue,
   shouldDeferCommunityPositionToOtp,
+  validateCommunityPositionChange,
 } from './domain/communityPosition.rules.js';
 import {
   describeCommunityPosition,
@@ -308,6 +312,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
     });
   }
 
+  const effectiveEventLevel = eventProfilePrefs.eventLevel || DEFAULT_COMMUNITY_POSITION_CODE;
   let communityPosition = null;
   let communityPositionRequest = null;
   try {
@@ -479,12 +484,12 @@ function buildProfileUpdate({
     const cleaned = String(phoneNumber).trim().replace(/[\s\-()]/g, '');
     if (/^\+?[0-9]{10,15}$/.test(cleaned)) { updateData.PhoneNumber = cleaned; cleanedPhoneNumber = cleaned; }
   }
-  
-    // Only an explicit profileImage may update the profile avatar.
-    // Transformation photos are saved independently.
-    const avatarIncoming = resolveIncomingAvatarDataUri({
-      profileImage,
-    });
+
+  // Only an explicit profileImage may update the profile avatar.
+  // Transformation photos are saved independently.
+  const avatarIncoming = resolveIncomingAvatarDataUri({
+    profileImage,
+  });
 
   if (avatarIncoming) {
     if (skipProfileImageBase64) {
@@ -640,6 +645,47 @@ export async function updateProfile(input) {
   const userId = user.UserId;
   const accountEmail = email || user.Email || null;
 
+  if (eventLevel !== undefined && !deferCommunityPosition) {
+    let teamCodeFields = null;
+    try {
+      teamCodeFields = await repo.getTeamCodeFields(userId);
+    } catch {
+      teamCodeFields = null;
+    }
+    let leadSeat = null;
+    try {
+      leadSeat = await resolveLeadSeatForUser(
+        getMysqlClient(),
+        userId,
+        user.CommunityId || teamCodeFields?.TeamId || null,
+      );
+    } catch {
+      leadSeat = null;
+    }
+    // Prefer the Community ID being saved in this same request (coach-approved
+    // first fill / change). Old ID first blocked co-applying position + new ID.
+    const communityIdForPosition = (
+      appliedCommunityId !== undefined
+      && appliedCommunityId != null
+      && String(appliedCommunityId).trim() !== ''
+    )
+      ? appliedCommunityId
+      : user.CommunityId;
+    const hasVerifiedCommunityId = hasVerifiedCommunityIdValue({
+      teamSeat: leadSeat?.seat,
+      communityId: communityIdForPosition,
+      teamId: teamCodeFields?.TeamId,
+    });
+    const positionCheck = validateCommunityPositionChange({
+      existingCode: user.EventLevel,
+      requestedCode: eventLevel,
+      hasVerifiedCommunityId,
+    });
+    if (!positionCheck.ok) {
+      throw new ValidationError(400, positionCheck.message);
+    }
+  }
+
   let deferredGatedChangeKeys = [];
   if (unifiedProfileChange && !skipOtp) {
     let existingIntro = {};
@@ -666,7 +712,14 @@ export async function updateProfile(input) {
       aboutMe: profileIntro?.aboutMe,
       qualification: profileIntro?.qualification,
     });
-    const classified = classifyProfileGatedChanges({ existing, incoming });
+    // While-entering / first fills save immediately on this POST.
+    // Profile UI still batches first fills + later changes into coach approval
+    // (request-otp). Only locked-field *changes* are stripped here.
+    const classified = classifyProfileGatedChanges({
+      existing,
+      incoming,
+      requireOtpForFirstFill: false,
+    });
     deferredGatedChangeKeys = classified.changedKeys;
     if (classified.needsOtp) {
       const stripped = stripGatedChangesFromInput({
@@ -826,7 +879,7 @@ export async function updateProfile(input) {
     }
     if (eventYourCity !== undefined) {
       if (eventYourCity != null && String(eventYourCity).trim() !== '' && normalized.eventYourCity == null) {
-        throw new Error('Invalid Your City. Choose a listed city.');
+        throw new Error('Living city must be 40 characters or fewer.');
       }
       toSave.eventYourCity = normalized.eventYourCity;
     }
@@ -834,7 +887,7 @@ export async function updateProfile(input) {
       if (appliedEventLevel != null && String(appliedEventLevel).trim() !== '' && normalized.eventLevel == null) {
         throw new Error('Invalid Community Position. Choose a listed option.');
       }
-      toSave.eventLevel = normalized.eventLevel;
+      toSave.eventLevel = normalized.eventLevel || DEFAULT_COMMUNITY_POSITION_CODE;
     }
     const savedEventPrefs = await repo.setEventProfilePreferences(userId, toSave);
     if (!savedEventPrefs) {
@@ -1201,7 +1254,7 @@ export async function updateProfile(input) {
   const responseBody = {
     success: true,
     message: deferredGatedChangeKeys.length > 0
-      ? 'Some profile fields need coach approval before they can change.'
+      ? 'Some profile fields need coach approval before they can be saved.'
       : 'User profile updated successfully',
     data: {
       email,

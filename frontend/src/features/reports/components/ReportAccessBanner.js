@@ -1,7 +1,6 @@
 import React from 'react';
-import { Check, ChevronRight, Crown, Sparkles, UserRound } from 'lucide-react';
+import { Check, ChevronRight, Sparkles, UserRound } from 'lucide-react';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
-import GoPremiumButton from '../../payments/components/GoPremiumButton';
 import { requestCommunityPositionFill } from '../../user/domain/communityPositionFocus';
 
 function daysLeftLabel(daysLeft) {
@@ -21,10 +20,10 @@ function needsCommunityPosition(error) {
   return /community position/i.test(String(error || ''));
 }
 
-function PremiumMark() {
+function TrialMark() {
   return (
-    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 to-amber-500 shadow-lg shadow-amber-900/20">
-      <Crown className="h-7 w-7 text-white" aria-hidden />
+    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 shadow-lg shadow-emerald-900/20">
+      <Sparkles className="h-7 w-7 text-white" aria-hidden />
     </div>
   );
 }
@@ -62,8 +61,7 @@ function PositionFillCard({ featureName }) {
 }
 
 /**
- * Trial and Go Premium banner (Reports / Digital Portfolio).
- * Paid members render nothing.
+ * Free-trial banner for Reports / Digital Portfolio.
  */
 export default function ReportAccessBanner({
   access,
@@ -72,19 +70,13 @@ export default function ReportAccessBanner({
   starting = false,
   onStartTrial,
   onRetry,
-  userId,
-  onPremiumCheck,
   centered = false,
   trialLengthDays = 14,
-  allowedPages = null,
   featureName = 'Reports',
-  onLeave,
 }) {
   const days = Number(trialLengthDays);
   const lengthLabel = Number.isFinite(days) && days > 0 ? days : 14;
   const perks = perksFor(featureName);
-
-  if (access === 'premium') return null;
 
   if (error) {
     const fillPosition = needsCommunityPosition(error);
@@ -136,17 +128,18 @@ export default function ReportAccessBanner({
 
   if (access === 'ended') {
     return (
-      <GoPremiumButton
-        userId={userId}
-        isPremium={false}
-        renew
-        openOnMount
-        onDismiss={onLeave}
-        onPremiumCheck={onPremiumCheck}
-        allowedPages={allowedPages}
-      />
+      <p
+        className={centered
+          ? 'w-full max-w-sm rounded-3xl border border-amber-100 bg-white px-6 py-8 text-center text-sm font-semibold text-amber-950 shadow-xl'
+          : 'mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-950'}
+        role="status"
+      >
+        Your free trial has ended.
+      </p>
     );
   }
+
+  if (access !== 'none') return null;
 
   return (
     <div className={centered
@@ -158,9 +151,9 @@ export default function ReportAccessBanner({
           <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
           <div className="pointer-events-none absolute -left-6 bottom-0 h-20 w-20 rounded-full bg-amber-300/20" />
           <div className="relative mx-auto mb-4 w-fit">
-            <PremiumMark />
+            <TrialMark />
           </div>
-          <p className="relative text-[11px] font-bold uppercase tracking-[0.2em] text-amber-200">Premium feature</p>
+          <p className="relative text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-100">Free trial</p>
           <h2 className="relative mt-2 text-2xl font-extrabold tracking-tight">{featureName}</h2>
           <p className="relative mt-2 text-sm text-emerald-50">
             Free trial for {lengthLabel} days
@@ -190,7 +183,7 @@ export default function ReportAccessBanner({
             {starting ? 'Starting' : 'Start free trial'}
           </TouchFeedbackButton>
           <p className="mt-3 text-center text-[11px] leading-relaxed text-gray-500">
-            {lengthLabel} days free. Continue with Premium whenever you are ready.
+            {lengthLabel} days free.
           </p>
         </div>
       ) : (

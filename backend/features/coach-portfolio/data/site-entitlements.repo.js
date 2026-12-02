@@ -1,6 +1,6 @@
 /**
  * Per-site yearly entitlements for Digital Portfolio.
- * Table ensured on first use (same pattern as premium_orders_table).
+ * Table ensured on first use.
  */
 import { getPrisma } from '../../../shared/lib/prisma.js';
 import logger from '../../../shared/lib/logger.js';
@@ -264,6 +264,24 @@ export async function confirmPaidEntitlement(input) {
     String(input.orderId),
   );
   return mapRow(inserted?.[0]);
+}
+
+/**
+ * Free paid credits bound to a deleted website so they become unused again.
+ * @param {{ userId: number, submissionId: number }} input
+ */
+export async function unbindCreditsForSubmission({ userId, submissionId }) {
+  await ensureTable();
+  const uid = Number(userId);
+  const sid = Number(submissionId);
+  if (!Number.isFinite(uid) || uid <= 0 || !Number.isFinite(sid) || sid <= 0) return;
+  await getPrisma().$executeRawUnsafe(
+    `UPDATE coach_portfolio_site_entitlements_table
+     SET SubmissionId = NULL, CenterId = NULL
+     WHERE UserId = ? AND SubmissionId = ? AND Status = 'paid'`,
+    uid,
+    sid,
+  );
 }
 
 /**

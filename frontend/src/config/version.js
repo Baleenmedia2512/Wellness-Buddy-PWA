@@ -81,27 +81,36 @@ export const APP_VERSION = {
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 89,
+  VERSION_CODE: 91,
   
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store submitted build (3.5.6 build 87 rejected for 5.1.1(iv)).
-  IOS_BUILD_NUMBER: 91,
+  // App Store Transporter target: 3.5.6 (90).
+  IOS_BUILD_NUMBER: 90,
   
   // Release name (for Play Store / App Store)
   RELEASE_NAME: 'Version  3.5.8',
   
   // Build date
-  BUILD_DATE: '2026-11-24',
+  BUILD_DATE: '2026-12-01',
   
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 89, versionName: '3.5.8' },
-    IOS: { buildNumber: 91, versionName: '3.5.6' },
+    ANDROID: { versionCode: 91, versionName: '3.5.8' },
+    IOS: { buildNumber: 90, versionName: '3.5.6' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.5.8 (Code 91) - 2026-12-01 [Play Console]
+ *   🤖 Android 15: do not start GalleryMonitorService from BOOT_COMPLETED (restricted FGS)
+ *
+ * Version 3.5.8 (Code 90) - 2026-12-01
+ *   🔐 Profile gated fields: later changes need coach OTP; first fill free (ADR-0018)
+ *
+ * Version 3.5.6 (iOS build 90) - 2026-12-01 [iOS App Store Transporter]
+ *   🍎 App Store resubmit — version 3.5.6 build 90
  *
  * Version 3.5.6 (iOS build 91) - 2026-11-25 [iOS App Store 5.1.1(iv)]
  *   🔒 Location soft like Camera — no Allow Again / Exit / GPS app block after Deny
@@ -117,7 +126,7 @@ export const APP_VERSION = {
  *   🔒 App Store 5.1.2 — Contacts asked only at BCM save; usage string says not uploaded
  *
  * Version 3.5.7 (Code 88 / iOS build 86) - 2026-11-20 [ANDROID + iOS — not yet released]
- *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open without Premium
+ *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open on trial/site credits
  *   ✨ Public coach page live-syncs profile about/title/photo + club media/location
  *
  * Version 3.5.6 (Code 87 / iOS build 85) - 2026-11-18 [ANDROID + iOS — not yet released]

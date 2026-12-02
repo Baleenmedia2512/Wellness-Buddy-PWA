@@ -28,7 +28,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.wellnessvalley.app.premium</string>
+			<string>com.wellnessvalley.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>wellnessvalley</string>
@@ -36,7 +36,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>91</string>
+	<string>90</string>
 	<key>GIDClientID</key>
 	<string>610941252952-epffmqng5h6043i51fmolvameuqr5sue.apps.googleusercontent.com</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

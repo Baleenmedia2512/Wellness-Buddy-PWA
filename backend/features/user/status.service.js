@@ -41,39 +41,44 @@ function isOtpExpired(request) {
   return Date.now() >= new Date(request.OtpExpiresAt).getTime();
 }
 
+function mapApprovalDecision(request) {
+  if (!request) return null;
+  return {
+    id: request.Id,
+    coachId: request.UplineCoachId,
+    status: request.Status,
+    expiresAt: request.OtpExpiresAt,
+    requestedAt: request.RequestedAt,
+    processedAt: request.ProcessedAt || null,
+    expired: isOtpExpired(request),
+  };
+}
+
 function buildPendingRequest(request, hasTeamId) {
   const expired = isOtpExpired(request);
   return ok({
     setupComplete: false, hasTeamId, hasUpline: false,
-    pendingRequest: {
-      id: request.Id, coachId: request.UplineCoachId, status: request.Status,
-      expiresAt: request.OtpExpiresAt, requestedAt: request.RequestedAt,
-      expired,
-    },
+    pendingRequest: mapApprovalDecision(request),
+    lastApprovalDecision: mapApprovalDecision(request),
     pendingRequestExpired: expired,
     redirectTo: '/setup/validate-otp',
-    message: expired ? 'Coach OTP expired' : 'Waiting for OTP validation',
+    message: expired ? 'Coach approval request expired' : 'Waiting for sponsor approval',
   });
 }
 
 function buildInactiveReactivationPending(user, request, hasTeamId) {
+  const expired = isOtpExpired(request);
   return ok({
     setupComplete: false,
     hasTeamId,
     hasUpline: !!user.CoachId,
-    pendingRequest: {
-      id: request.Id,
-      coachId: request.UplineCoachId,
-      status: request.Status,
-      expiresAt: request.OtpExpiresAt,
-      requestedAt: request.RequestedAt,
-      expired: isOtpExpired(request),
-    },
-    pendingRequestExpired: isOtpExpired(request),
+    pendingRequest: mapApprovalDecision(request),
+    lastApprovalDecision: mapApprovalDecision(request),
+    pendingRequestExpired: expired,
     redirectTo: '/setup/validate-otp',
-    message: isOtpExpired(request)
-      ? 'Coach OTP expired'
-      : 'Waiting for coach OTP to reactivate account',
+    message: expired
+      ? 'Coach approval request expired'
+      : 'Waiting for sponsor approval to reactivate account',
   });
 }
 
@@ -102,6 +107,23 @@ export async function getStatus({ email, userId = null }) {
   if (user.Status === 'Inactive') {
     const pending = await resolvePendingApproval(user.UserId);
     if (pending) return buildInactiveReactivationPending(user, pending, hasTeamId);
+    let latestInactiveDecision = null;
+    try {
+      latestInactiveDecision = await repo.getLatestApprovalDecision(user.UserId);
+    } catch {
+      latestInactiveDecision = null;
+    }
+    if (String(latestInactiveDecision?.Status || '').toLowerCase() === 'rejected') {
+      return ok({
+        setupComplete: false,
+        hasTeamId,
+        hasUpline: !!user.CoachId,
+        pendingRequest: null,
+        lastApprovalDecision: mapApprovalDecision(latestInactiveDecision),
+        redirectTo: '/setup/validate-otp',
+        message: 'Sponsor declined the approval request',
+      });
+    }
   }
 
   if (hasUpline) return buildUplineComplete(user, hasTeamId);
@@ -109,10 +131,34 @@ export async function getStatus({ email, userId = null }) {
   const request = await resolvePendingApproval(user.UserId);
   if (request) return buildPendingRequest(request, hasTeamId);
 
+  // No pending row — surface a recent Reject so the waiting screen can show it
+  // instead of silently bouncing back to coach selection.
+  let lastDecision = null;
+  try {
+    lastDecision = await repo.getLatestApprovalDecision(user.UserId);
+  } catch {
+    lastDecision = null;
+  }
+  const lastStatus = String(lastDecision?.Status || '').toLowerCase();
+  if (lastStatus === 'rejected') {
+    return ok({
+      setupComplete: false,
+      hasTeamId,
+      hasUpline: false,
+      teamId: user.TeamId || null,
+      pendingRequest: null,
+      lastApprovalDecision: mapApprovalDecision(lastDecision),
+      redirectTo: '/setup/validate-otp',
+      message: 'Sponsor declined the approval request',
+    });
+  }
+
   if (!hasTeamId) {
     return ok({
       setupComplete: false, hasTeamId: false, hasUpline: false,
-      pendingRequest: null, redirectTo: '/setup/upline',
+      pendingRequest: null,
+      lastApprovalDecision: lastDecision ? mapApprovalDecision(lastDecision) : null,
+      redirectTo: '/setup/upline',
       message: 'Team ID is optional - You can select your coach directly',
       allowSkipTeamId: true,
     });
@@ -120,7 +166,9 @@ export async function getStatus({ email, userId = null }) {
 
   return ok({
     setupComplete: false, hasTeamId: true, hasUpline: false,
-    teamId: user.TeamId, pendingRequest: null, redirectTo: '/setup/upline',
+    teamId: user.TeamId, pendingRequest: null,
+    lastApprovalDecision: lastDecision ? mapApprovalDecision(lastDecision) : null,
+    redirectTo: '/setup/upline',
     message: 'Please select your upline coach',
   });
 }

@@ -19,6 +19,7 @@ const UserProfileBody = ({
   marathonWeightComparison = null,
   error, successMessage,
   userId = null,
+  hasVerifiedCommunityId = false,
   communityPositionRequest = null,
   onCommunityPositionSettled,
 }) => (
@@ -84,6 +85,7 @@ const UserProfileBody = ({
           email={email}
           confirmedCode={form.eventLevel}
           pendingRequest={communityPositionRequest}
+          hasVerifiedCommunityId={hasVerifiedCommunityId}
           otpEnabled={isFlagEnabled(COMMUNITY_POSITION_OTP_FLAG)}
           onChange={form.setEventLevel}
           onSettled={onCommunityPositionSettled}

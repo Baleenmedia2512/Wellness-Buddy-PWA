@@ -145,12 +145,15 @@ import {
   releaseReservedAiCredit,
   reserveFailureMessage,
 } from "./features/ai-credits";
-import * as captureQueue from './shared/services/captureQueue';
-import { useOfflineCaptureQueue } from './hooks/useOfflineCaptureQueue';
-import { useWeightCapture } from './hooks/useWeightCapture';
+import * as captureQueue from "./shared/services/captureQueue";
+import { useOfflineCaptureQueue } from "./hooks/useOfflineCaptureQueue";
+import { useWeightCapture } from "./hooks/useWeightCapture";
 import { weightDetectionService } from "./features/weight";
 import CelebrationConfetti from "./shared/components/CelebrationConfetti";
-import { duplicateDetectionService, allowHerbalifeShakePost } from "./features/nutrition";
+import {
+  duplicateDetectionService,
+  allowHerbalifeShakePost,
+} from "./features/nutrition";
 import { applyUserCorrections } from "./features/nutrition";
 import { aggregateFoodTotals } from "./features/nutrition";
 import {
@@ -169,7 +172,10 @@ import {
 } from "./shared/utils/shareUtils";
 import { hasValidProfileName } from "./features/user/domain/profileCompleteness";
 import { shouldForceBcmProfileReview } from "./features/user/domain/bcmProfileReview";
-import { resolveLocationFields, stripLocationDiagnostics } from "./shared/utils/resolveLocationFields";
+import {
+  resolveLocationFields,
+  stripLocationDiagnostics,
+} from "./shared/utils/resolveLocationFields";
 import {
   startUserLocationCache,
   stopUserLocationCache,
@@ -179,7 +185,10 @@ import {
 import { validateImageFreshness } from "./shared/utils/imageValidator";
 import { toStorageThumbnail } from "./shared/utils/storageThumbnail";
 import { ManualWeightEntryModal, saveWeight } from "./features/weight";
-import { SmartFoodSearchModal, buildAnalysisFromManualFood as buildManualFoodAnalysis } from "./features/nutrition";
+import {
+  SmartFoodSearchModal,
+  buildAnalysisFromManualFood as buildManualFoodAnalysis,
+} from "./features/nutrition";
 import { seedMealAfterPromotion } from "./features/nutrition/services/seedMealAfterPromotion";
 import { ManualEducationEntryModal, saveLog } from "./features/education";
 // VSA-compliant barrel imports (helpers exported via features/captures/index.js)
@@ -204,7 +213,6 @@ import { ManualWatchEntryModal } from "./features/activity";
 import { DuplicateFoodModal } from "./features/nutrition";
 import { UserProfileModal } from "./features/user";
 import { UserProfilePage, ProfilePageErrorBoundary } from "./features/user";
-import PremiumSuccessHost from "./features/payments/components/PremiumSuccessHost";
 import { CompleteProfilePage } from "./features/user";
 import { FieldCollectionHost } from "./features/field-collection";
 import { OnboardingIdentityPage } from "./features/user";
@@ -217,7 +225,10 @@ import PhysicalActivitySetup from "./features/user/components/PhysicalActivitySe
 import { fetchProfile } from "./features/user/services/profileService";
 import { resolvePhysicalActivityGate } from "./features/user/domain/physicalActivityGate";
 import { resolveTransformationPhotosGate } from "./features/user/domain/transformationPhotosGate";
-import { getProfile, clearProfileCache } from "./features/user/services/user.api";
+import {
+  getProfile,
+  clearProfileCache,
+} from "./features/user/services/user.api";
 import {
   NutritionRefreshProvider,
   useNutritionRefresh,
@@ -271,7 +282,11 @@ import TouchFeedbackButton from "./shared/components/TouchFeedbackButton";
 import LocationGuard from "./shared/components/LocationGuard";
 import { ADMIN_CONFIG_TABS } from "./shell/domain/adminConfigSetupTabs";
 import KeepAlivePanel from "./shell/components/KeepAlivePanel";
-import { isAdminLikeRole, normalizeAppRole, ROLE_USER } from "./shared/constants/roles";
+import {
+  isAdminLikeRole,
+  normalizeAppRole,
+  ROLE_USER,
+} from "./shared/constants/roles";
 import { canAccessReportsModule } from "./features/reports/domain/reportsAccess.rules.js";
 import { OPEN_COMMUNITY_POSITION_EVENT } from "./features/user/domain/communityPositionFocus";
 import { OPEN_PROFILE_INTRO_EVENT } from "./features/user/domain/profileIntroFocus";
@@ -283,48 +298,52 @@ import {
 import { DIARY_ANALYZING_POLL_MS } from "./shared/constants/limits";
 
 // ? PERFORMANCE: Lazy-load leaderboards ? they fire API calls on mount and are below the fold
-const WeightLossLeaderboard = lazy(() =>
-  import("./features/weight/components/WeightLossLeaderboard"),
+const WeightLossLeaderboard = lazy(
+  () => import("./features/weight/components/WeightLossLeaderboard"),
 );
-const WellnessScoreLeaderboard = lazy(() =>
-  import("./features/leaderboard/components/WellnessScoreLeaderboard"),
+const WellnessScoreLeaderboard = lazy(
+  () => import("./features/leaderboard/components/WellnessScoreLeaderboard"),
 );
 // ? ANDROID OPTIMIZATION: Lazy load heavy components
 const Dashboard = lazy(() => import("./shell/components/Dashboard"));
-const NutritionCentersMap = lazy(() =>
-  import("./features/nutrition-centers/components/NutritionCentersMap"),
+const NutritionCentersMap = lazy(
+  () => import("./features/nutrition-centers/components/NutritionCentersMap"),
 );
-const NutritionCenterRegistration = lazy(() =>
-  import("./features/nutrition-centers/components/NutritionCenterRegistration"),
+const NutritionCenterRegistration = lazy(
+  () =>
+    import("./features/nutrition-centers/components/NutritionCenterRegistration"),
 );
 const SetupWizard = lazy(() => import("./pages/SetupWizard"));
 const ValidateOTP = lazy(() => import("./pages/ValidateOTP"));
 
-const WellnessCounselling = lazy(() =>
-  import("./pages/WellnessCounsellingCards"),
+const WellnessCounselling = lazy(
+  () => import("./pages/WellnessCounsellingCards"),
 );
-const WellnessUniversityEnrollment = lazy(() =>
-  import("./pages/WellnessUniversityEnrollment"),
+const WellnessUniversityEnrollment = lazy(
+  () => import("./pages/WellnessUniversityEnrollment"),
 );
 // ?? PERFORMANCE: Lazy-load Activity Report pages � coach/admin analytics views
-const ActivityReport = lazy(() =>
-  import("./features/activity/components/ActivityReport"),
+const ActivityReport = lazy(
+  () => import("./features/activity/components/ActivityReport"),
 );
-const ActivityTimeReport = lazy(() =>
-  import("./features/activity/components/ActivityTimeReport"),
+const ActivityTimeReport = lazy(
+  () => import("./features/activity/components/ActivityTimeReport"),
 );
 // Testimonials � before/after transformation results with coach OTP verification
 const TestimonialsPage = lazy(() =>
-  import("./features/testimonials").then((m) => ({ default: m.TestimonialsPage })),
-);
-const BroadcastPage = lazy(() =>
-  import("./features/broadcast").then((m) => ({ default: m.BroadcastPage })),
+  import("./features/testimonials").then((m) => ({
+    default: m.TestimonialsPage,
+  })),
 );
 const PaidFeaturesPage = lazy(() =>
-  import("./features/coach-portfolio").then((m) => ({ default: m.PaidFeaturesPage })),
+  import("./features/coach-portfolio").then((m) => ({
+    default: m.PaidFeaturesPage,
+  })),
 );
 const MapBusinessNavPage = lazy(() =>
-  import("./features/gbp-listing").then((m) => ({ default: m.MapBusinessNavPage })),
+  import("./features/gbp-listing").then((m) => ({
+    default: m.MapBusinessNavPage,
+  })),
 );
 const CreateEventPage = lazy(() =>
   import("./features/events").then((m) => ({ default: m.CreateEventPage })),
@@ -334,31 +353,40 @@ const ReportsDashboard = lazy(() =>
   import("./features/reports").then((m) => ({ default: m.ReportsDashboard })),
 );
 const REPORT_DASHBOARD_TABS = {
-  IDEAL_WEIGHT: 'ideal-weight',
-  WELLNESS_SCORE: 'wellness-score',
+  IDEAL_WEIGHT: "ideal-weight",
+  WELLNESS_SCORE: "wellness-score",
 };
 const AdminConfigSetup = lazy(() =>
-  import("./shell/components/AdminConfigSetup").then((m) => ({ default: m.default })),
+  import("./shell/components/AdminConfigSetup").then((m) => ({
+    default: m.default,
+  })),
 );
 const WellnessScorePage = lazy(() =>
-  import("./features/wellness-score-sheet").then((m) => ({ default: m.WellnessScorePage })),
+  import("./features/wellness-score-sheet").then((m) => ({
+    default: m.WellnessScorePage,
+  })),
 );
-const ManualEntryPage = lazy(() =>
-  import("./shell/components/ManualEntryPage"),
+const ManualEntryPage = lazy(
+  () => import("./shell/components/ManualEntryPage"),
 );
 /** Warm the Manual Entry chunk so photo → classify does not wait on first download. */
 const prefetchManualEntryPage = () => {
   void import("./shell/components/ManualEntryPage");
 };
 function createCaptureShareToken() {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return crypto.randomUUID();
   }
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
@@ -401,7 +429,10 @@ function WellnessValleyApp() {
     if (!Session.isOtpVerified()) return null;
     const u = Session.getOtpUser();
     if (!u) return null;
-    attachNumericDbUserId(u, u.id || u.UserId || u.userId || Session.getDbUserId());
+    attachNumericDbUserId(
+      u,
+      u.id || u.UserId || u.userId || Session.getDbUserId(),
+    );
     return u;
   });
   // ? iOS Sign-out gate: persisted in localStorage so it survives app restarts
@@ -411,7 +442,11 @@ function WellnessValleyApp() {
   );
   // Skip the loading screen for returning OTP users (session pre-loaded from cache).
   const [authLoading, setAuthLoading] = useState(() => {
-    if (Session.isOtpVerified() && Session.getOtpUser() && !Session.isUserSignedOut()) {
+    if (
+      Session.isOtpVerified() &&
+      Session.getOtpUser() &&
+      !Session.isUserSignedOut()
+    ) {
       return false;
     }
     // Signed-out Android/iOS must open Login. The white logo bridge used a
@@ -434,7 +469,8 @@ function WellnessValleyApp() {
   const [isWaitingForCoachOTP, setIsWaitingForCoachOTP] = useState(false); // true during 5-second wait after contacting coach
   const [isUserActive, setIsUserActive] = useState(true); // Track if user is active
   const [inactiveCoachName, setInactiveCoachName] = useState(null);
-  const [inactiveCoachNameLoading, setInactiveCoachNameLoading] = useState(false);
+  const [inactiveCoachNameLoading, setInactiveCoachNameLoading] =
+    useState(false);
   const inactiveCoachIdRef = useRef(null);
   const isInactiveReactivationFlowRef = useRef(false);
 
@@ -546,10 +582,12 @@ function WellnessValleyApp() {
   // Weight Goal Mode setup prompt (forced for new/existing users who never set it)
 
   // Email gate � forced for phone-OTP users who have no email in their profile
-  const [showPhysicalActivitySetup, setShowPhysicalActivitySetup] = useState(false);
+  const [showPhysicalActivitySetup, setShowPhysicalActivitySetup] =
+    useState(false);
   // Onboarding sequencing locks — camera/coach must wait until each gate is resolved.
   // Expected order: Consent → Name+Email → Sponsor → OTP → remaining Profile → Activity → home.
-  const [physicalActivityResolved, setPhysicalActivityResolved] = useState(false);
+  const [physicalActivityResolved, setPhysicalActivityResolved] =
+    useState(false);
   // Once we have seen or saved a level this session, never re-prompt — even if
   // a later profile fetch is stale or fails.
   const physicalActivityConfirmedRef = useRef(false);
@@ -746,11 +784,14 @@ function WellnessValleyApp() {
   // Optional `activityCaption` is the activity-specific WhatsApp template
   // (water volume, food macros, etc.) — appended above the branding line.
   const shareCaptureAfterClassify = useCallback(
-    async (imageBase64, {
-      activityCaption = null,
-      currentMarathonDay0Weight = null,
-      wellnessScore: wellnessScoreFromSave = null,
-    } = {}) => {
+    async (
+      imageBase64,
+      {
+        activityCaption = null,
+        currentMarathonDay0Weight = null,
+        wellnessScore: wellnessScoreFromSave = null,
+      } = {},
+    ) => {
       const autoShareEnabled =
         localStorage.getItem("autoShareOnCapture") !== "false";
       if (!autoShareEnabled || foodAutoSharedRef.current || !imageBase64) {
@@ -795,10 +836,11 @@ function WellnessValleyApp() {
             currentMarathonDay0Weight,
           });
         } else {
-          marathonWeightComparison = await ensureMarathonWeightComparisonForShare({
-            user,
-            currentMarathonDay0Weight,
-          });
+          marathonWeightComparison =
+            await ensureMarathonWeightComparisonForShare({
+              user,
+              currentMarathonDay0Weight,
+            });
         }
       }
       if (!wellnessScore && !isWebShare) {
@@ -809,15 +851,14 @@ function WellnessValleyApp() {
       }
 
       const buildCaption = (shareDisplayName) => {
-        const brand = buildQuickShareText(
-          shareDisplayName,
-          getVersionString(),
-        );
+        const brand = buildQuickShareText(shareDisplayName, getVersionString());
         return withMarathonWhatsAppNotice(
           composeQuickShareCaption(brand, activityCaption),
           {
             user,
-            currentMarathonDay0Weight: isWeightShare ? currentMarathonDay0Weight : undefined,
+            currentMarathonDay0Weight: isWeightShare
+              ? currentMarathonDay0Weight
+              : undefined,
             marathonWeightComparison,
             includeWeightComparison: isWeightShare,
             wellnessScore,
@@ -1028,7 +1069,10 @@ function WellnessValleyApp() {
   const [showOnboardingIdentity, setShowOnboardingIdentity] = useState(false);
   const [identityResolved, setIdentityResolved] = useState(false);
   const [showCompleteProfile, setShowCompleteProfile] = useState(false);
-  const [showOnboardingTransformationPhotos, setShowOnboardingTransformationPhotos] = useState(false);
+  const [
+    showOnboardingTransformationPhotos,
+    setShowOnboardingTransformationPhotos,
+  ] = useState(false);
   const [fieldCollectionLive, setFieldCollectionLive] = useState(true);
   const [fieldCollectionNonce, setFieldCollectionNonce] = useState(0);
   const [fieldCollectionBlocking, setFieldCollectionBlocking] = useState(false);
@@ -1036,7 +1080,9 @@ function WellnessValleyApp() {
   const [sponsorReady, setSponsorReady] = useState(
     () => Session.isCoachOtpVerified() || Session.isSetupSkipped(),
   );
-  const sponsorReadyRef = useRef(Session.isCoachOtpVerified() || Session.isSetupSkipped());
+  const sponsorReadyRef = useRef(
+    Session.isCoachOtpVerified() || Session.isSetupSkipped(),
+  );
   const markSponsorReady = useCallback((ready) => {
     sponsorReadyRef.current = ready;
     setSponsorReady(ready);
@@ -1087,8 +1133,7 @@ function WellnessValleyApp() {
     !!user &&
     isOtpVerified &&
     isUserActive &&
-    (
-      showConsentGate ||
+    (showConsentGate ||
       showOnboardingIdentity ||
       showCompleteProfile ||
       showOnboardingTransformationPhotos ||
@@ -1096,17 +1141,12 @@ function WellnessValleyApp() {
       fieldCollectionBlocking ||
       showSetupWizard ||
       (showValidateOTP && !isInactiveReactivationFlow) ||
-      profileChecking
-    );
+      profileChecking);
   const onboardingSoftBlocking =
     !!user &&
     isOtpVerified &&
     isUserActive &&
-    (
-      !identityResolved ||
-      !physicalActivityResolved ||
-      !coachSetupResolved
-    );
+    (!identityResolved || !physicalActivityResolved || !coachSetupResolved);
   // Full block for camera only while soft resolve flags may still flap.
   // Profile open/render uses hard blocking — soft flaps must not keep Home stuck.
   const onboardingBlocking = onboardingHardBlocking || onboardingSoftBlocking;
@@ -1123,7 +1163,8 @@ function WellnessValleyApp() {
   // Wellness Counselling state
   const [showWellnessCounselling, setShowWellnessCounselling] = useState(false);
   // Wellness University Enrollment state
-  const [showUniversityEnrollment, setShowUniversityEnrollment] = useState(false);
+  const [showUniversityEnrollment, setShowUniversityEnrollment] =
+    useState(false);
   // Synchronous ref that tracks whether we have pushed an 'enrollment' history
   // entry. Updated synchronously (before startTransition commits) so the guard
   // in onShowWellnessEnrollment is accurate even when rapid taps arrive before
@@ -1140,15 +1181,17 @@ function WellnessValleyApp() {
   const [showCreateEvent, setShowCreateEvent] = useState(false);
   const [showPaidFeatures, setShowPaidFeatures] = useState(false);
   const [showMapBusiness, setShowMapBusiness] = useState(false);
-  const [createEventTab, setCreateEventTab] = useState('manage');
-  const [eventsInitialTab, setEventsInitialTab] = useState('events');
+  const [createEventTab, setCreateEventTab] = useState("manage");
+  const [eventsInitialTab, setEventsInitialTab] = useState("events");
   const [showEvents, setShowEvents] = useState(false);
   useEffect(() => {
-    if (!showEvents) setEventsInitialTab('events');
+    if (!showEvents) setEventsInitialTab("events");
   }, [showEvents]);
   // Reports page — common module (Ideal Weight, Wellness Score, Nutrition, Trend).
   const [showReports, setShowReports] = useState(false);
-  const [reportsDashboardTab, setReportsDashboardTab] = useState(REPORT_DASHBOARD_TABS.IDEAL_WEIGHT);
+  const [reportsDashboardTab, setReportsDashboardTab] = useState(
+    REPORT_DASHBOARD_TABS.IDEAL_WEIGHT,
+  );
 
   // Drop Reports overlay if the module is no longer allowed (flag / access rule).
   useEffect(() => {
@@ -1164,7 +1207,7 @@ function WellnessValleyApp() {
   // Call reloadNavAccess() after Page Access save so mobile nav updates instantly.
   const navAccessLoadGenRef = useRef(0);
   const reloadNavAccess = useCallback(async () => {
-    if ((!user?.email && !user?.id) || !isFlagEnabled('ff.nav-page-access')) {
+    if ((!user?.email && !user?.id) || !isFlagEnabled("ff.nav-page-access")) {
       return;
     }
     const gen = ++navAccessLoadGenRef.current;
@@ -1176,7 +1219,8 @@ function WellnessValleyApp() {
         apiBaseUrl,
       });
       if (gen !== navAccessLoadGenRef.current) return;
-      const pages = data?.pages && typeof data.pages === 'object' ? data.pages : null;
+      const pages =
+        data?.pages && typeof data.pages === "object" ? data.pages : null;
       if (pages) {
         navAccessPagesRef.current = pages;
         setNavAccessPages(pages);
@@ -1190,7 +1234,10 @@ function WellnessValleyApp() {
     } catch (err) {
       if (gen !== navAccessLoadGenRef.current) return;
       // Keep previous ACL on failure — do not fail-open mid-session.
-      console.warn('[nav-access] for-me failed; keeping prior ACL', err?.message || err);
+      console.warn(
+        "[nav-access] for-me failed; keeping prior ACL",
+        err?.message || err,
+      );
     }
   }, [user, apiBaseUrl]);
 
@@ -1198,25 +1245,30 @@ function WellnessValleyApp() {
     void reloadNavAccess();
 
     const onVisible = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible"
+      ) {
         void reloadNavAccess();
       }
     };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisible);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisible);
     }
 
     return () => {
       navAccessLoadGenRef.current += 1; // invalidate in-flight
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisible);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisible);
       }
     };
   }, [reloadNavAccess]);
 
   const [showWellnessScore, setShowWellnessScore] = useState(false);
   const [showAdminConfigSetup, setShowAdminConfigSetup] = useState(false);
-  const [adminConfigTab, setAdminConfigTab] = useState(ADMIN_CONFIG_TABS.WELLNESS_SCORE);
+  const [adminConfigTab, setAdminConfigTab] = useState(
+    ADMIN_CONFIG_TABS.WELLNESS_SCORE,
+  );
 
   // Close admin chrome if role is demoted / sticky privilege cleared.
   useEffect(() => {
@@ -1227,13 +1279,13 @@ function WellnessValleyApp() {
   /** Remount key so each open picks up the Home date-range selection cleanly. */
   const [wellnessScoreSession, setWellnessScoreSession] = useState(0);
   const [wellnessScoreInitialRange, setWellnessScoreInitialRange] = useState({
-    dateRange: 'today',
+    dateRange: "today",
     customStartDate: null,
     customEndDate: null,
   });
   /** Shared Home ↔ Wellness Score date filter (Today / Yesterday / …). */
   const [homeCarouselDateRange, setHomeCarouselDateRange] = useState({
-    dateRange: 'today',
+    dateRange: "today",
     customStartDate: null,
     customEndDate: null,
   });
@@ -1267,19 +1319,21 @@ function WellnessValleyApp() {
       [pageId]: (prev[pageId] || 0) + 1,
     }));
   }, []);
-  const returnToMyClubs = useCallback((saved) => {
-    if (saved && saved.id != null) {
-      setSavedClub({ ...saved, savedToken: Date.now() });
-    } else {
-      setClubMineFocusKey((n) => n + 1);
-      bumpTabVisitKey('physical-club');
-    }
-    setShowRegisterCenter(false);
-    setEditCenterData(null);
-    setForceCompleteClub(false);
-    setShowNutritionCentersMap(true);
-    setActiveOverlayPage('physical-club');
-  }, [bumpTabVisitKey]);
+  const returnToMyClubs = useCallback(
+    (saved) => {
+      if (saved && saved.id != null) {
+        setSavedClub({ ...saved, savedToken: Date.now() });
+      } else {
+        setClubMineFocusKey((n) => n + 1);
+        bumpTabVisitKey("physical-club");
+      }
+      setShowRegisterCenter(false);
+      setEditCenterData(null);
+      setShowNutritionCentersMap(true);
+      setActiveOverlayPage("physical-club");
+    },
+    [bumpTabVisitKey],
+  );
 
   // Navigation lock ref: prevents concurrent showDashboardPage() calls from
   // duplicate rapid taps while the async checkUserStatus is in-flight.
@@ -1297,8 +1351,8 @@ function WellnessValleyApp() {
   // popstate re-calls the relevant show* setters so history.go(-1) works.
   useEffect(() => {
     const handlePopState = (event) => {
-      const page = event.state?.wvPage ?? 'main';
-      if (page === 'main') {
+      const page = event.state?.wvPage ?? "main";
+      if (page === "main") {
         // Incomplete classify flow must survive reload/back — restore Classify photo.
         const pendingClassify = Session.getPendingClassifyCapture();
         if (pendingClassify?.captureId && pendingClassify?.imageBase64) {
@@ -1313,9 +1367,9 @@ function WellnessValleyApp() {
                 originalCapturedAt: pendingClassify.originalCapturedAt ?? null,
               });
               setShowManualEntry(true);
-              setActiveOverlayPage('manual-entry');
+              setActiveOverlayPage("manual-entry");
             });
-            window.history.pushState({ wvPage: 'manual-entry' }, '');
+            window.history.pushState({ wvPage: "manual-entry" }, "");
             return;
           }
         }
@@ -1330,109 +1384,115 @@ function WellnessValleyApp() {
         setManualEntryPayload(null);
         setShowWellnessScore(false);
         refreshOnTabFocusRef.current();
-        Session.setCurrentPage('main');
-      } else if (page === 'dashboard') {
-        setActiveOverlayPage('dashboard');
+        Session.setCurrentPage("main");
+      } else if (page === "dashboard") {
+        setActiveOverlayPage("dashboard");
         startTransition(() => setShowDashboard(true));
         setShowProfilePage(false);
-        Session.setCurrentPage('dashboard');
-      } else if (page === 'counselling') {
-        setActiveOverlayPage('counselling');
+        Session.setCurrentPage("dashboard");
+      } else if (page === "counselling") {
+        setActiveOverlayPage("counselling");
         startTransition(() => setShowWellnessCounselling(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'enrollment') {
+        Session.setCurrentPage("main");
+      } else if (page === "enrollment") {
         enrollmentHistoryPushedRef.current = true;
-        setActiveOverlayPage('enrollment');
+        setActiveOverlayPage("enrollment");
         startTransition(() => setShowUniversityEnrollment(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'physical-club') {
-        setActiveOverlayPage('physical-club');
+        Session.setCurrentPage("main");
+      } else if (page === "physical-club") {
+        setActiveOverlayPage("physical-club");
         startTransition(() => setShowNutritionCentersMap(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'activity-report') {
-        setActiveOverlayPage('activity-report');
+        Session.setCurrentPage("main");
+      } else if (page === "activity-report") {
+        setActiveOverlayPage("activity-report");
         startTransition(() => setShowActivityReport(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'testimonials') {
-        setActiveOverlayPage('testimonials');
+        Session.setCurrentPage("main");
+      } else if (page === "testimonials") {
+        setActiveOverlayPage("testimonials");
         startTransition(() => setShowTestimonials(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'events') {
-        if (!isFlagEnabled('ff.events')) return;
-        setActiveOverlayPage('events');
+        Session.setCurrentPage("main");
+      } else if (page === "events") {
+        if (!isFlagEnabled("ff.events")) return;
+        setActiveOverlayPage("events");
         setShowProfilePage(false);
         setShowAdminConfigSetup(false);
         setShowManualEntry(false);
         setShowWellnessScore(false);
         startTransition(() => setShowEvents(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'broadcast') {
-        if (!isFlagEnabled('ff.broadcast')) return;
-        setActiveOverlayPage('broadcast');
+        Session.setCurrentPage("main");
+      } else if (page === "broadcast") {
+        if (!isFlagEnabled("ff.broadcast")) return;
+        setActiveOverlayPage("broadcast");
         setShowProfilePage(false);
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowBroadcast(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'create-event' || page === 'event-check-in') {
-        if (!isFlagEnabled('ff.create-event')) return;
+        Session.setCurrentPage("main");
+      } else if (page === "create-event" || page === "event-check-in") {
+        if (!isFlagEnabled("ff.create-event")) return;
         setActiveOverlayPage(page);
         setShowProfilePage(false);
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
-        if (page === 'event-check-in') {
-          setCreateEventTab('checkin');
+        if (page === "event-check-in") {
+          setCreateEventTab("checkin");
           startTransition(() => setShowCreateEvent(true));
         } else {
-          const canCreate = canAccessNavPage(navAccessPagesRef.current, 'create-event');
-          setEventsInitialTab(canCreate ? 'create' : 'events');
+          const canCreate = canAccessNavPage(
+            navAccessPagesRef.current,
+            "create-event",
+          );
+          setEventsInitialTab(canCreate ? "create" : "events");
           setShowCreateEvent(false);
           startTransition(() => setShowEvents(true));
         }
-        Session.setCurrentPage('main');
-      } else if (page === 'paid-features') {
-        if (!isFlagEnabled('ff.coach-portfolio')) return;
-        setActiveOverlayPage('paid-features');
+        Session.setCurrentPage("main");
+      } else if (page === "paid-features") {
+        if (!isFlagEnabled("ff.coach-portfolio")) return;
+        setActiveOverlayPage("paid-features");
         setShowProfilePage(false);
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowPaidFeatures(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'map-business') {
-        if (!isFlagEnabled('ff.gbp-listing')) return;
-        setActiveOverlayPage('map-business');
+        Session.setCurrentPage("main");
+      } else if (page === "map-business") {
+        if (!isFlagEnabled("ff.gbp-listing")) return;
+        setActiveOverlayPage("map-business");
         setShowProfilePage(false);
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowMapBusiness(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'reports' || page === 'wellness-score-report') {
-        if (!isFlagEnabled('ff.reports-module') || !canAccessReportsModule(userRole)) {
+        Session.setCurrentPage("main");
+      } else if (page === "reports" || page === "wellness-score-report") {
+        if (
+          !isFlagEnabled("ff.reports-module") ||
+          !canAccessReportsModule(userRole)
+        ) {
           return;
         }
         setReportsDashboardTab(
-          page === 'wellness-score-report'
+          page === "wellness-score-report"
             ? REPORT_DASHBOARD_TABS.WELLNESS_SCORE
             : REPORT_DASHBOARD_TABS.IDEAL_WEIGHT,
         );
-        setActiveOverlayPage('reports');
+        setActiveOverlayPage("reports");
         startTransition(() => setShowReports(true));
-        Session.setCurrentPage('main');
-      } else if (page === 'profile') {
-        setActiveOverlayPage('profile');
+        Session.setCurrentPage("main");
+      } else if (page === "profile") {
+        setActiveOverlayPage("profile");
         setShowProfilePage(true);
-        Session.setCurrentPage('main');
+        Session.setCurrentPage("main");
       }
     };
-    window.addEventListener('popstate', handlePopState);
+    window.addEventListener("popstate", handlePopState);
     // Always seed the current history entry to 'main' on mount.
     // React state always initialises from scratch; if the browser preserved a
     // stale wvPage (e.g. 'enrollment') from a previous session or a page
     // reload, we must override it so that history.back() from enrollment
     // always lands on a 'main' entry, never on a ghost enrollment entry.
-    window.history.replaceState({ wvPage: 'main' }, '');
-    return () => window.removeEventListener('popstate', handlePopState);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only; setters are stable
+    window.history.replaceState({ wvPage: "main" }, "");
+    return () => window.removeEventListener("popstate", handlePopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only; setters are stable
   }, []);
 
   // ?? Food Correction Debug Logs State
@@ -1462,21 +1522,26 @@ function WellnessValleyApp() {
     if (!tr) return;
     const now = Date.now();
     const lines = [
-      `[CAPTURE-TRACE-${tr.id}] Stage ${String(stage).padStart(2, '0')} | ${label}`,
+      `[CAPTURE-TRACE-${tr.id}] Stage ${String(stage).padStart(2, "0")} | ${label}`,
       `  ts=${now}  (+${now - tr.t0}ms from T0)`,
-      `  captureId=${foodCaptureIdRef.current ?? 'null'}`,
-      `  traceId=${tr.traceId ?? 'none'}`,
+      `  captureId=${foodCaptureIdRef.current ?? "null"}`,
+      `  traceId=${tr.traceId ?? "none"}`,
       `  pendingShareRef=${pendingSharePromiseRef.current != null}`,
       `  savePromiseRef=${savePromiseRef.current != null}`,
       `  imageType=${imageType}`,
       `  loading=${loading}`,
       `  saveLoading=${saveLoading}`,
     ];
-    Object.entries(extra).forEach(([k, v]) => lines.push(`  ${k}=${JSON.stringify(v)}`));
-    console.log(lines.join('\n'));
+    Object.entries(extra).forEach(([k, v]) =>
+      lines.push(`  ${k}=${JSON.stringify(v)}`),
+    );
+    console.log(lines.join("\n"));
     // Write last-known state to global so useDayAnalyses / NutritionDashboard can emit correlated logs.
     window.__captureTrace = {
-      id: tr.id, t0: tr.t0, traceId: tr.traceId, lastStage: stage,
+      id: tr.id,
+      t0: tr.t0,
+      traceId: tr.traceId,
+      lastStage: stage,
       captureId: foodCaptureIdRef.current,
       pendingShareRef: pendingSharePromiseRef.current != null,
       savePromiseRef: savePromiseRef.current != null,
@@ -1524,29 +1589,24 @@ function WellnessValleyApp() {
   const _homeScreenActiveRef = useRef(false);
   useEffect(() => {
     _homeScreenActiveRef.current =
-      !!user &&
-      !authLoading &&
-      !onboardingBlocking &&
-      !activeOverlayPage;
-  }, [
-    user,
-    authLoading,
-    onboardingBlocking,
-    activeOverlayPage,
-  ]);
+      !!user && !authLoading && !onboardingBlocking && !activeOverlayPage;
+  }, [user, authLoading, onboardingBlocking, activeOverlayPage]);
 
-  const _userIdRef = useRef(null);  // mirrors user?.id
+  const _userIdRef = useRef(null); // mirrors user?.id
 
   // Keep userId ref in sync so mount-only resume listeners read live values.
   useEffect(() => {
-    _userIdRef.current = user?.id || user?.UserId || Session.getDbUserId() || null;
+    _userIdRef.current =
+      user?.id || user?.UserId || Session.getDbUserId() || null;
   }, [user]);
 
   // Phone users without an account email: name gate only (email is Profile KYC).
   useEffect(() => {
     if (!user) return;
     if (!isOtpVerified) return;
-    const email = (user.email && user.email.trim()) || (user.Email && String(user.Email).trim());
+    const email =
+      (user.email && user.email.trim()) ||
+      (user.Email && String(user.Email).trim());
     if (email) return;
 
     // Name already saved this session — never bounce back to Welcome from a stale fetch.
@@ -1564,7 +1624,7 @@ function WellnessValleyApp() {
     (async () => {
       if (!uid) {
         const sessionName = String(
-          user.userName || user.UserName || user.username || user.name || '',
+          user.userName || user.UserName || user.username || user.name || "",
         ).trim();
         if (hasValidProfileName(sessionName, { phoneNumber: phone })) {
           identityConfirmedRef.current = true;
@@ -1591,11 +1651,14 @@ function WellnessValleyApp() {
         identityConfirmedRef.current = true;
         setShowOnboardingIdentity(false);
         setIdentityResolved(true);
-        if (result.status === 'complete') {
+        if (result.status === "complete") {
           setShowCompleteProfile(false);
           profileCompletedRef.current = true;
           // Field collection owns Community Position and the photo gate.
-          if (isFlagEnabled('ff.field-collection') && fieldCollectionLiveRef.current) {
+          if (
+            isFlagEnabled("ff.field-collection") &&
+            fieldCollectionLiveRef.current
+          ) {
             transformationPhotosGateRef.current = false;
             setShowOnboardingTransformationPhotos(false);
             return;
@@ -1605,7 +1668,7 @@ function WellnessValleyApp() {
             profile: result.data,
             fetchFailed: false,
           });
-          if (photosDecision === 'show') {
+          if (photosDecision === "show") {
             transformationPhotosGateRef.current = true;
             setShowOnboardingTransformationPhotos(true);
           }
@@ -1615,11 +1678,11 @@ function WellnessValleyApp() {
 
       // Do not steal sponsor / OTP / remaining-profile screens with a stale needsName.
       if (
-        showSetupWizard
-        || showValidateOTP
-        || showCompleteProfile
-        || showOnboardingTransformationPhotos
-        || transformationPhotosGateRef.current
+        showSetupWizard ||
+        showValidateOTP ||
+        showCompleteProfile ||
+        showOnboardingTransformationPhotos ||
+        transformationPhotosGateRef.current
       ) {
         setIdentityResolved(true);
         return;
@@ -1629,8 +1692,10 @@ function WellnessValleyApp() {
       setShowCompleteProfile(false);
     })();
 
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: fire on user/auth change
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: fire on user/auth change
   }, [user?.id, user?.email, isOtpVerified, apiBaseUrl]);
 
   // Force-close Profile only for visible onboarding wizards — not soft resolve flaps
@@ -1656,7 +1721,10 @@ function WellnessValleyApp() {
 
   // Physical activity gate: after remaining profile fields (post sponsor OTP).
   useEffect(() => {
-    if (isFlagEnabled('ff.field-collection') && fieldCollectionLiveRef.current) {
+    if (
+      isFlagEnabled("ff.field-collection") &&
+      fieldCollectionLiveRef.current
+    ) {
       setShowPhysicalActivitySetup(false);
       setPhysicalActivityResolved(true);
       return undefined;
@@ -1667,13 +1735,13 @@ function WellnessValleyApp() {
       return undefined;
     }
     if (
-      showOnboardingIdentity
-      || showCompleteProfile
-      || showOnboardingTransformationPhotos
-      || transformationPhotosGateRef.current
-      || profileChecking
-      || showSetupWizard
-      || (showValidateOTP && !isInactiveReactivationFlow)
+      showOnboardingIdentity ||
+      showCompleteProfile ||
+      showOnboardingTransformationPhotos ||
+      transformationPhotosGateRef.current ||
+      profileChecking ||
+      showSetupWizard ||
+      (showValidateOTP && !isInactiveReactivationFlow)
     ) {
       setPhysicalActivityResolved(false);
       setShowPhysicalActivitySetup(false);
@@ -1685,7 +1753,8 @@ function WellnessValleyApp() {
       return undefined;
     }
     const email = (user.email && user.email.trim()) || Session.getUserEmail();
-    const uid = user.id || user.UserId || user.userId || Session.getDbUserId() || null;
+    const uid =
+      user.id || user.UserId || user.userId || Session.getDbUserId() || null;
     if (!email && !uid) {
       setPhysicalActivityResolved(true);
       setShowPhysicalActivitySetup(false);
@@ -1734,8 +1803,10 @@ function WellnessValleyApp() {
       }
     })();
 
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: after profile + sponsor gates
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: after profile + sponsor gates
   }, [
     user?.id,
     user?.email,
@@ -1757,10 +1828,15 @@ function WellnessValleyApp() {
   // ? LoadingSpinner replaces the page ? form unmounts ? all input is lost.
   const _profileGateActiveRef = useRef(false);
   useEffect(() => {
-    _profileGateActiveRef.current = showCompleteProfile
-      || showOnboardingIdentity
-      || showOnboardingTransformationPhotos;
-  }, [showCompleteProfile, showOnboardingIdentity, showOnboardingTransformationPhotos]);
+    _profileGateActiveRef.current =
+      showCompleteProfile ||
+      showOnboardingIdentity ||
+      showOnboardingTransformationPhotos;
+  }, [
+    showCompleteProfile,
+    showOnboardingIdentity,
+    showOnboardingTransformationPhotos,
+  ]);
 
   // Tracks whether user has completed their first share (any image type).
   // Foreground-resume camera auto-open is DISABLED until this is true,
@@ -1927,23 +2003,15 @@ function WellnessValleyApp() {
       // Accept both legacy UUID links and new short-code links.
       return /(?:^wellnessvalley:\/\/share\/)|(?:\/share(?:\/|$))/i.test(url);
     };
-    // Premium website checkout return — suppress camera; status refresh unlocks Premium.
-    const isPremiumReturnUrl = (url) => {
-      if (!url || typeof url !== "string") return false;
-      return /(?:^wellnessvalley:\/\/premium\/)|(?:\/premium\/paid)/i.test(url);
-    };
-
     // Part B n++ early appUrlOpen listener. Fires on cold starts where the OS
     // delivers the intent URL via the event bridge rather than getLaunchUrl().
     let earlyHandle = null;
     nativeLifecycle
       .addAppUrlOpenListener((event) => {
-        if (isShareUrl(event?.url) || isPremiumReturnUrl(event?.url)) {
+        if (isShareUrl(event?.url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
-          if (isShareUrl(event?.url)) {
-            _pendingDeepLinkUrlRef.current = event?.url || null;
-          }
+          _pendingDeepLinkUrlRef.current = event?.url || null;
         }
         _launchUrlCheckedRef.current = true;
       })
@@ -1962,12 +2030,10 @@ function WellnessValleyApp() {
       .getLaunchUrl()
       .then((url) => {
         clearTimeout(fallbackTimer);
-        if (isShareUrl(url) || isPremiumReturnUrl(url)) {
+        if (isShareUrl(url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
-          if (isShareUrl(url)) {
-            _pendingDeepLinkUrlRef.current = url;
-          }
+          _pendingDeepLinkUrlRef.current = url;
         }
         _launchUrlCheckedRef.current = true;
       })
@@ -2129,7 +2195,11 @@ function WellnessValleyApp() {
       .catch(() => {});
     return () => {
       cancelled = true;
-      try { handle?.remove?.(); } catch { /* ignore */ }
+      try {
+        handle?.remove?.();
+      } catch {
+        /* ignore */
+      }
     };
   }, []);
 
@@ -2455,7 +2525,8 @@ function WellnessValleyApp() {
       setAuthBridgeExpired(false);
       return undefined;
     }
-    if (!postAuthBridge && !authLoading && !(isOtpVerified && !user)) return undefined;
+    if (!postAuthBridge && !authLoading && !(isOtpVerified && !user))
+      return undefined;
     const timer = setTimeout(() => setAuthBridgeExpired(true), 8000);
     return () => clearTimeout(timer);
   }, [user, postAuthBridge, authLoading, isOtpVerified]);
@@ -2479,12 +2550,12 @@ function WellnessValleyApp() {
     ) {
       startTransition(() => {
         setShowDashboard(true);
-        setActiveOverlayPage('dashboard');
+        setActiveOverlayPage("dashboard");
       });
       // The popstate effect's replaceState('main') runs first (declared earlier),
       // so history is [main] at this point. Push 'dashboard' on top so the
       // browser back button pops to 'main' and fires the popstate handler.
-      window.history.pushState({ wvPage: 'dashboard' }, '');
+      window.history.pushState({ wvPage: "dashboard" }, "");
     }
   }, []);
 
@@ -2515,9 +2586,9 @@ function WellnessValleyApp() {
             originalCapturedAt: pending.originalCapturedAt ?? null,
           });
           setShowManualEntry(true);
-          setActiveOverlayPage('manual-entry');
+          setActiveOverlayPage("manual-entry");
         });
-        window.history.pushState({ wvPage: 'manual-entry' }, '');
+        window.history.pushState({ wvPage: "manual-entry" }, "");
       } else if (!manualEntryPayload.userId) {
         setManualEntryPayload((prev) => (prev ? { ...prev, userId } : prev));
       }
@@ -2531,47 +2602,47 @@ function WellnessValleyApp() {
   // Sync history when Classify photo was bootstrapped synchronously from storage.
   useEffect(() => {
     if (!showManualEntry || !manualEntryPayload) return;
-    if (window.history.state?.wvPage === 'manual-entry') return;
-    window.history.pushState({ wvPage: 'manual-entry' }, '');
+    if (window.history.state?.wvPage === "manual-entry") return;
+    window.history.pushState({ wvPage: "manual-entry" }, "");
   }, [showManualEntry, manualEntryPayload]);
 
   // Initialize back button handler
   useEffect(() => {
     const goBack = () => {
       // Classify lock — must not leave via hardware back.
-      if (activeOverlayPage === 'manual-entry' || showManualEntry) {
-        showToast('Log and share your photo to continue');
+      if (activeOverlayPage === "manual-entry" || showManualEntry) {
+        showToast("Log and share your photo to continue");
         return true;
       }
       if (!activeOverlayPage) return false;
 
       // Keep-alive modules: hide only (stay mounted). Exclusive: close flag.
-      if (activeOverlayPage === 'dashboard') {
+      if (activeOverlayPage === "dashboard") {
         showMainPage();
         return true;
       }
-      if (activeOverlayPage === 'enrollment') {
+      if (activeOverlayPage === "enrollment") {
         enrollmentHistoryPushedRef.current = false;
         setActiveOverlayPage(null);
         // replaceState — see prior note; avoid popstate re-opening enrollment.
-        window.history.replaceState({ wvPage: 'main' }, '');
-        Session.setCurrentPage('main');
+        window.history.replaceState({ wvPage: "main" }, "");
+        Session.setCurrentPage("main");
         return true;
       }
-      if (activeOverlayPage === 'activity-time-report') {
+      if (activeOverlayPage === "activity-time-report") {
         setShowActivityTimeReport(false);
-      } else if (activeOverlayPage === 'admin-config-setup') {
+      } else if (activeOverlayPage === "admin-config-setup") {
         setShowAdminConfigSetup(false);
-      } else if (activeOverlayPage === 'wellness-score') {
+      } else if (activeOverlayPage === "wellness-score") {
         setShowWellnessScore(false);
-      } else if (activeOverlayPage === 'profile') {
+      } else if (activeOverlayPage === "profile") {
         setShowProfilePage(false);
       }
       // Keep-alive show* flags stay true so state/scroll survive.
       setActiveOverlayPage(null);
-      Session.setCurrentPage('main');
+      Session.setCurrentPage("main");
       const currentWvPage = window.history.state?.wvPage;
-      if (currentWvPage && currentWvPage !== 'main') window.history.back();
+      if (currentWvPage && currentWvPage !== "main") window.history.back();
       return true;
     };
 
@@ -2579,9 +2650,25 @@ function WellnessValleyApp() {
       goBack,
       showToast,
       !activeOverlayPage,
+      !showDashboard &&
+        !showWellnessCounselling &&
+        !showUniversityEnrollment &&
+        !showNutritionCentersMap &&
+        !showActivityReport &&
+        !showActivityTimeReport &&
+        !showTestimonials &&
+        !showCreateEvent &&
+        !showPaidFeatures &&
+        !showMapBusiness &&
+        !showEvents &&
+        !showReports &&
+        !showAdminConfigSetup &&
+        !showManualEntry &&
+        !showWellnessScore &&
+        !showProfilePage,
     );
     return () => cleanupBackButton();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- showMainPage is useCallback([]) stable; listing it here causes a TDZ crash because it is declared after this effect
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- showMainPage is useCallback([]) stable; listing it here causes a TDZ crash because it is declared after this effect
   }, [
     activeOverlayPage,
     showManualEntry,
@@ -2650,7 +2737,8 @@ function WellnessValleyApp() {
         const userEmail = user.email || user.Email;
         if (!userEmail) {
           const phone = user.phone || user.PhoneNumber || null;
-          const cachedId = user.id || user.UserId || Session.getDbUserId() || null;
+          const cachedId =
+            user.id || user.UserId || Session.getDbUserId() || null;
           if (phone || cachedId) {
             const verified = await verifyAccountSession({
               userId: cachedId,
@@ -2750,79 +2838,83 @@ function WellnessValleyApp() {
         Session.isClassifyCaptureNavLocked(showManualEntryRef.current) ||
         isCaptureFlowBusy()
       ) {
-        showToast('Log and share your photo to continue');
+        showToast("Log and share your photo to continue");
         return;
       }
       // Guard: prevent duplicate concurrent navigation calls.
       if (navLockRef.current) return;
       navLockRef.current = true;
       try {
-      // Fire status check in the background � do NOT await it.
-      // Awaiting blocked the Diary nav for ~200-500 ms on every tap, and
-      // held navLockRef=true during that window so rapid taps were silently
-      // dropped. If the account has become inactive the periodic 60-second
-      // check (or the auth-state-change IIFE) will surface the modal shortly;
-      // we don't need to gate navigation on it here.
-      if (user) {
-        checkUserStatus(user).then((isActive) => {
-          if (!isActive) {
-            // Account became inactive while dashboard was opening � close it.
-            setShowDashboard(false);
-            setActiveOverlayPage((p) => (p === 'dashboard' ? null : p));
-          }
-        }).catch(() => {/* fail-open */});
-      }
+        // Fire status check in the background � do NOT await it.
+        // Awaiting blocked the Diary nav for ~200-500 ms on every tap, and
+        // held navLockRef=true during that window so rapid taps were silently
+        // dropped. If the account has become inactive the periodic 60-second
+        // check (or the auth-state-change IIFE) will surface the modal shortly;
+        // we don't need to gate navigation on it here.
+        if (user) {
+          checkUserStatus(user)
+            .then((isActive) => {
+              if (!isActive) {
+                // Account became inactive while dashboard was opening � close it.
+                setShowDashboard(false);
+                setActiveOverlayPage((p) => (p === "dashboard" ? null : p));
+              }
+            })
+            .catch(() => {
+              /* fail-open */
+            });
+        }
 
-      // Clear transient capture/analysis state when switching to dashboard.
-      // All setters are unconditional � setState(null) when already null is
-      // a no-op in React (Object.is bail-out), so no extra render fires.
-      // This also removes nutritionData/imagePreview/etc. from the dep array
-      // below, preventing showDashboardPage from being recreated (and the
-      // gallery-monitoring effect from re-initialising) on every AI result.
-      setNutritionData(null);
-      setImagePreview(null);
-      setWatchResult(null);
-      setEducationResult(null);
-      clearWeightState();
-      setSelectedImage(null);
-      setImageType(null);
+        // Clear transient capture/analysis state when switching to dashboard.
+        // All setters are unconditional � setState(null) when already null is
+        // a no-op in React (Object.is bail-out), so no extra render fires.
+        // This also removes nutritionData/imagePreview/etc. from the dep array
+        // below, preventing showDashboardPage from being recreated (and the
+        // gallery-monitoring effect from re-initialising) on every AI result.
+        setNutritionData(null);
+        setImagePreview(null);
+        setWatchResult(null);
+        setEducationResult(null);
+        clearWeightState();
+        setSelectedImage(null);
+        setImageType(null);
 
-      // Stage 16 (final) � Dashboard about to open.
-      // Any in-flight food save (savePromiseRef) continues in the background;
-      // performNutritionSave calls triggerNutritionRefresh after the DB write
-      // so the Dashboard refreshes automatically once the data is committed.
-      // Awaiting here caused the Diary nav to appear frozen for up to ~10 s
-      // (GPS timeout 5 s + DB write) when the user tapped Diary right after
-      // taking a photo.
-      _ctLog(16, 'showDashboardPage � setShowDashboard(true) about to fire', {
-        hadPendingSave: !!savePromiseRef.current,
-        preferredTab,
-      });
+        // Stage 16 (final) � Dashboard about to open.
+        // Any in-flight food save (savePromiseRef) continues in the background;
+        // performNutritionSave calls triggerNutritionRefresh after the DB write
+        // so the Dashboard refreshes automatically once the data is committed.
+        // Awaiting here caused the Diary nav to appear frozen for up to ~10 s
+        // (GPS timeout 5 s + DB write) when the user tapped Diary right after
+        // taking a photo.
+        _ctLog(16, "showDashboardPage � setShowDashboard(true) about to fire", {
+          hadPendingSave: !!savePromiseRef.current,
+          preferredTab,
+        });
 
-      // Use explicitly requested tab when provided (e.g., profile menu shortcuts).
-      // Never infer from imageTypeRef: after food/weight/education analysis the
-      // imageType ref still holds the last classification, which would force the
-      // Nutrition/Weight/Education tab even when the user explicitly taps Diary.
-      // Always defer to null so the Dashboard restores the last-used tab from
-      // localStorage � that is the correct behaviour for an explicit navigation.
-      if (
-        preferredTab === "weight" ||
-        preferredTab === "nutrition" ||
-        preferredTab === "education" ||
-        preferredTab === "diary"
-      ) {
-        setDashboardInitialTab(preferredTab);
-      } else {
-        setDashboardInitialTab(null); // Defer to last-used tab (localStorage)
-      }
-      // Urgent update — navigation flags are now used directly (no useDeferredValue),
-      // so this is an immediate render with no deferral possible.
-      // No tabVisitKey bump: remounts reset scroll/search; keep-alive preserves state.
-      setShowDashboard(true);
-      setActiveOverlayPage('dashboard');
-      Session.setCurrentPage("dashboard");
-      // Push a browser history entry so the native back button can return to home.
-      window.history.pushState({ wvPage: 'dashboard' }, '');
+        // Use explicitly requested tab when provided (e.g., profile menu shortcuts).
+        // Never infer from imageTypeRef: after food/weight/education analysis the
+        // imageType ref still holds the last classification, which would force the
+        // Nutrition/Weight/Education tab even when the user explicitly taps Diary.
+        // Always defer to null so the Dashboard restores the last-used tab from
+        // localStorage � that is the correct behaviour for an explicit navigation.
+        if (
+          preferredTab === "weight" ||
+          preferredTab === "nutrition" ||
+          preferredTab === "education" ||
+          preferredTab === "diary"
+        ) {
+          setDashboardInitialTab(preferredTab);
+        } else {
+          setDashboardInitialTab(null); // Defer to last-used tab (localStorage)
+        }
+        // Urgent update — navigation flags are now used directly (no useDeferredValue),
+        // so this is an immediate render with no deferral possible.
+        // No tabVisitKey bump: remounts reset scroll/search; keep-alive preserves state.
+        setShowDashboard(true);
+        setActiveOverlayPage("dashboard");
+        Session.setCurrentPage("dashboard");
+        // Push a browser history entry so the native back button can return to home.
+        window.history.pushState({ wvPage: "dashboard" }, "");
       } finally {
         navLockRef.current = false;
       }
@@ -2876,10 +2968,10 @@ function WellnessValleyApp() {
     // Guard: only pop if the current entry is a tracked page (not already
     // at 'main' or an unknown external entry).
     const currentWvPage = window.history.state?.wvPage;
-    if (currentWvPage && currentWvPage !== 'main') {
+    if (currentWvPage && currentWvPage !== "main") {
       window.history.back();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- all setters are stable; refs are not reactive
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- all setters are stable; refs are not reactive
   }, []);
 
   // -- Cross-tab navigation helper -------------------------------------------
@@ -2888,232 +2980,264 @@ function WellnessValleyApp() {
   //   � first open from Home  ? pushState (adds an entry)
   //   � tab switch from another sub-page ? replaceState (keeps back ? Home clean)
   //   � go Home from sub-page ? history.back() (pops the sub-page entry)
-  const navigateTo = useCallback((targetPage) => {
-    // Only hard onboarding UI blocks tabs. Soft resolve-flag flaps must not
-    // silently ignore icon taps (felt like "touched but nothing happened").
-    if (onboardingHardBlockingRef.current && targetPage !== 'home') {
-      return;
-    }
-    // Lock while Classify UI is open, pending snapshot exists, or capture
-    // upload/open is in flight (covers Use-photo → Manual Entry race).
-    if (
-      Session.isClassifyCaptureNavLocked(showManualEntryRef.current) ||
-      isCaptureFlowBusy()
-    ) {
-      showToast('Log and share your photo to continue');
-      return;
-    }
-
-    // DB nav ACL — only for main nav page keys (not profile / admin / wellness-score).
-    if (
-      isFlagEnabled('ff.nav-page-access')
-      && NAV_PAGE_KEYS.includes(targetPage)
-    ) {
-      const fallback = resolveNavTargetOrFallback(targetPage, navAccessPagesRef.current);
-      if (fallback != null) {
-        if (fallback === targetPage) return;
-        targetPage = fallback;
+  const navigateTo = useCallback(
+    (targetPage) => {
+      // Only hard onboarding UI blocks tabs. Soft resolve-flag flaps must not
+      // silently ignore icon taps (felt like "touched but nothing happened").
+      if (onboardingHardBlockingRef.current && targetPage !== "home") {
+        return;
       }
-    }
+      // Lock while Classify UI is open, pending snapshot exists, or capture
+      // upload/open is in flight (covers Use-photo → Manual Entry race).
+      if (
+        Session.isClassifyCaptureNavLocked(showManualEntryRef.current) ||
+        isCaptureFlowBusy()
+      ) {
+        showToast("Log and share your photo to continue");
+        return;
+      }
 
-    const currentWvPage = window.history.state?.wvPage;
-    const isOnSubPage = currentWvPage && currentWvPage !== 'main';
+      // DB nav ACL — only for main nav page keys (not profile / admin / wellness-score).
+      if (
+        isFlagEnabled("ff.nav-page-access") &&
+        NAV_PAGE_KEYS.includes(targetPage)
+      ) {
+        const fallback = resolveNavTargetOrFallback(
+          targetPage,
+          navAccessPagesRef.current,
+        );
+        if (fallback != null) {
+          if (fallback === targetPage) return;
+          targetPage = fallback;
+        }
+      }
 
-    if (targetPage === 'home') {
-      // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
-      setActiveOverlayPage(null);
+      const currentWvPage = window.history.state?.wvPage;
+      const isOnSubPage = currentWvPage && currentWvPage !== "main";
+
+      if (targetPage === "home") {
+        // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
+        setActiveOverlayPage(null);
+        setShowActivityTimeReport(false);
+        setShowTestimonials(false);
+        setShowEvents(false);
+        setShowBroadcast(false);
+        setShowCreateEvent(false);
+        setShowPaidFeatures(false);
+        setShowMapBusiness(false);
+        setShowReports(false);
+        setShowAdminConfigSetup(false);
+        setShowManualEntry(false);
+        setManualEntryPayload(null);
+        setShowWellnessScore(false);
+        setShowProfilePage(false);
+        enrollmentHistoryPushedRef.current = false;
+        Session.setCurrentPage("main");
+        if (isOnSubPage) {
+          refreshOnTabFocus();
+          window.history.back();
+        }
+        return;
+      }
+
+      if (targetPage === "dashboard") {
+        // Clear any pending AI error / photo preview so they don't linger
+        // when the user switches to the Diary tab, causing layout glitches.
+        setError(null);
+        setImagePreview(null);
+        lastImageFileRef.current = null;
+        // Close exclusive overlays only — do not unmount other keep-alive tabs.
+        setShowActivityTimeReport(false);
+        setShowAdminConfigSetup(false);
+        setShowManualEntry(false);
+        setManualEntryPayload(null);
+        setShowWellnessScore(false);
+        setShowProfilePage(false);
+        enrollmentHistoryPushedRef.current = false;
+        if (isOnSubPage) {
+          // Replace history so back still → Home. No tabVisitKey bump (preserves scroll).
+          window.history.replaceState({ wvPage: "dashboard" }, "");
+          Session.setCurrentPage("dashboard");
+          setShowDashboard(true);
+          setActiveOverlayPage("dashboard");
+        } else {
+          showDashboardPage();
+        }
+        return;
+      }
+
+      // For counselling / enrollment / physical-club / activity-report / etc:
+      // Close exclusive overlays only. Keep-alive tabs stay mounted under display:none.
+      // Replace history when switching tabs; push when opening from Home.
       setShowActivityTimeReport(false);
+      setShowTestimonials(false);
+      setShowEvents(false);
+      setShowBroadcast(false);
+      setShowCreateEvent(false);
+      setShowPaidFeatures(false);
+      setShowMapBusiness(false);
+      setShowReports(false);
       setShowAdminConfigSetup(false);
       setShowManualEntry(false);
       setManualEntryPayload(null);
       setShowWellnessScore(false);
       setShowProfilePage(false);
       enrollmentHistoryPushedRef.current = false;
-      Session.setCurrentPage('main');
-      if (isOnSubPage) {
-        refreshOnTabFocus();
-        window.history.back();
-      }
-      return;
-    }
 
-    if (targetPage === 'dashboard') {
-      // Clear any pending AI error / photo preview so they don't linger
-      // when the user switches to the Diary tab, causing layout glitches.
-      setError(null);
-      setImagePreview(null);
-      lastImageFileRef.current = null;
-      // Close exclusive overlays only — do not unmount other keep-alive tabs.
-      setShowActivityTimeReport(false);
-      setShowAdminConfigSetup(false);
-      setShowManualEntry(false);
-      setManualEntryPayload(null);
-      setShowWellnessScore(false);
-      setShowProfilePage(false);
-      enrollmentHistoryPushedRef.current = false;
+      const historyPage =
+        targetPage === "wellness-score-report"
+          ? "reports"
+          : targetPage === "wellness-score-setup" ||
+              targetPage === "ai-credits-setup" ||
+              targetPage === "page-access-setup"
+            ? "admin-config-setup"
+            : targetPage;
+      // Soft refetch keys are for intentional remounts / pull-refresh — not tab switches.
+      // Bumping here remounted list state and wiped scroll/search on every tab return.
+
       if (isOnSubPage) {
-        // Replace history so back still → Home. No tabVisitKey bump (preserves scroll).
-        window.history.replaceState({ wvPage: 'dashboard' }, '');
-        Session.setCurrentPage('dashboard');
-        setShowDashboard(true);
-        setActiveOverlayPage('dashboard');
+        window.history.replaceState({ wvPage: historyPage }, "");
       } else {
-        showDashboardPage();
+        window.history.pushState({ wvPage: historyPage }, "");
       }
-      return;
-    }
 
-    // For counselling / enrollment / physical-club / activity-report / etc:
-    // Close exclusive overlays only. Keep-alive tabs stay mounted under display:none.
-    // Replace history when switching tabs; push when opening from Home.
-    setShowActivityTimeReport(false);
-    setShowAdminConfigSetup(false);
-    setShowManualEntry(false);
-    setManualEntryPayload(null);
-    setShowWellnessScore(false);
-    setShowProfilePage(false);
-    enrollmentHistoryPushedRef.current = false;
-
-    const historyPage = targetPage === 'wellness-score-report'
-      ? 'reports'
-      : (targetPage === 'wellness-score-setup' || targetPage === 'ai-credits-setup' || targetPage === 'page-access-setup')
-        ? 'admin-config-setup'
-        : targetPage;
-    // Soft refetch keys are for intentional remounts / pull-refresh — not tab switches.
-    // Bumping here remounted list state and wiped scroll/search on every tab return.
-
-    if (isOnSubPage) {
-      window.history.replaceState({ wvPage: historyPage }, '');
-    } else {
-      window.history.pushState({ wvPage: historyPage }, '');
-    }
-
-    switch (targetPage) {
-      case 'counselling':
-        setShowWellnessCounselling(true);
-        setActiveOverlayPage('counselling');
-        break;
-      case 'enrollment':
-        enrollmentHistoryPushedRef.current = true;
-        setShowUniversityEnrollment(true);
-        setActiveOverlayPage('enrollment');
-        break;
-      case 'physical-club':
-        setShowNutritionCentersMap(true);
-        setActiveOverlayPage('physical-club');
-        break;
-      case 'activity-report':
-        // Merged Attendance Report (ActivityReport): education attendance default tab.
-        setShowActivityReport(true);
-        setActiveOverlayPage('activity-report');
-        break;
-      case 'activity-time-report':
-        setShowActivityTimeReport(true);
-        setActiveOverlayPage('activity-time-report');
-        break;
-      case 'testimonials':
-        setShowTestimonials(true);
-        setActiveOverlayPage('testimonials');
-        break;
-      case 'events':
-        if (isFlagEnabled('ff.events')) {
-          setShowEvents(true);
-          setActiveOverlayPage('events');
-        }
-        break;
-      case 'broadcast':
-        if (isFlagEnabled('ff.broadcast')) {
-          setShowBroadcast(true);
-          setActiveOverlayPage('broadcast');
-        }
-        break;
-      case 'create-event':
-        if (isFlagEnabled('ff.create-event')) {
-          const canCreate = canAccessNavPage(navAccessPagesRef.current, 'create-event');
-          setEventsInitialTab(canCreate ? 'create' : 'events');
-          setShowEvents(true);
-          setActiveOverlayPage('events');
-        }
-        break;
-      case 'event-check-in':
-        if (isFlagEnabled('ff.create-event')) {
-          setCreateEventTab('checkin');
-          setShowCreateEvent(true);
-          setActiveOverlayPage('event-check-in');
-        }
-        break;
-      case 'paid-features':
-        if (isFlagEnabled('ff.coach-portfolio')) {
-          setShowPaidFeatures(true);
-          setActiveOverlayPage('paid-features');
-        }
-        break;
-      case 'map-business':
-        if (isFlagEnabled('ff.gbp-listing')) {
-          setShowMapBusiness(true);
-          setActiveOverlayPage('map-business');
-        }
-        break;
-      case 'reports':
-        if (isFlagEnabled('ff.reports-module') && canAccessReportsModule(userRole)) {
-          setReportsDashboardTab(REPORT_DASHBOARD_TABS.IDEAL_WEIGHT);
-          setShowReports(true);
-          setActiveOverlayPage('reports');
-        }
-        break;
-      case 'wellness-score-report':
-        // Legacy history key → Reports Dashboard / Wellness Score tab
-        if (isFlagEnabled('ff.reports-module') && canAccessReportsModule(userRole)) {
-          setReportsDashboardTab(REPORT_DASHBOARD_TABS.WELLNESS_SCORE);
-          setShowReports(true);
-          setActiveOverlayPage('reports');
-        }
-        break;
-      case 'profile':
-        setShowProfilePage(true);
-        setActiveOverlayPage('profile');
-        break;
-      case 'wellness-score':
-        setWellnessScoreSession((n) => n + 1);
-        setShowWellnessScore(true);
-        setActiveOverlayPage('wellness-score');
-        break;
-      case 'wellness-score-setup':
-      case 'admin-config-setup':
-        if (isAdminLikeRole(userRole)) {
-          setAdminConfigTab(ADMIN_CONFIG_TABS.WELLNESS_SCORE);
-          setShowAdminConfigSetup(true);
-          setActiveOverlayPage('admin-config-setup');
-        }
-        break;
-      case 'ai-credits-setup':
-        if (isAdminLikeRole(userRole)) {
-          setAdminConfigTab(ADMIN_CONFIG_TABS.AI_CONFIG);
-          setShowAdminConfigSetup(true);
-          setActiveOverlayPage('admin-config-setup');
-        }
-        break;
-      case 'page-access-setup':
-        if (isAdminLikeRole(userRole)) {
-          setAdminConfigTab(ADMIN_CONFIG_TABS.PAGE_ACCESS);
-          setShowAdminConfigSetup(true);
-          setActiveOverlayPage('admin-config-setup');
-        }
-        break;
-      case 'manual-entry':
-        startTransition(() => {
-          setShowManualEntry(true);
-          setActiveOverlayPage('manual-entry');
-        });
-        break;
-      default:
-        break;
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- setters/refs stable; showDashboardPage stable
-  }, [showDashboardPage, userRole, refreshOnTabFocus]);
+      switch (targetPage) {
+        case "counselling":
+          setShowWellnessCounselling(true);
+          setActiveOverlayPage("counselling");
+          break;
+        case "enrollment":
+          enrollmentHistoryPushedRef.current = true;
+          setShowUniversityEnrollment(true);
+          setActiveOverlayPage("enrollment");
+          break;
+        case "physical-club":
+          setShowNutritionCentersMap(true);
+          setActiveOverlayPage("physical-club");
+          break;
+        case "activity-report":
+          // Merged Attendance Report (ActivityReport): education attendance default tab.
+          setShowActivityReport(true);
+          setActiveOverlayPage("activity-report");
+          break;
+        case "activity-time-report":
+          setShowActivityTimeReport(true);
+          setActiveOverlayPage("activity-time-report");
+          break;
+        case "testimonials":
+          setShowTestimonials(true);
+          setActiveOverlayPage("testimonials");
+          break;
+        case "events":
+          if (isFlagEnabled("ff.events")) {
+            setShowEvents(true);
+            setActiveOverlayPage("events");
+          }
+          break;
+        case "broadcast":
+          if (isFlagEnabled("ff.broadcast")) {
+            setShowBroadcast(true);
+            setActiveOverlayPage("broadcast");
+          }
+          break;
+        case "create-event":
+          if (isFlagEnabled("ff.create-event")) {
+            const canCreate = canAccessNavPage(
+              navAccessPagesRef.current,
+              "create-event",
+            );
+            setEventsInitialTab(canCreate ? "create" : "events");
+            setShowEvents(true);
+            setActiveOverlayPage("events");
+          }
+          break;
+        case "event-check-in":
+          if (isFlagEnabled("ff.create-event")) {
+            setCreateEventTab("checkin");
+            setShowCreateEvent(true);
+            setActiveOverlayPage("event-check-in");
+          }
+          break;
+        case "paid-features":
+          if (isFlagEnabled("ff.coach-portfolio")) {
+            setShowPaidFeatures(true);
+            setActiveOverlayPage("paid-features");
+          }
+          break;
+        case "map-business":
+          if (isFlagEnabled("ff.gbp-listing")) {
+            setShowMapBusiness(true);
+            setActiveOverlayPage("map-business");
+          }
+          break;
+        case "reports":
+          if (
+            isFlagEnabled("ff.reports-module") &&
+            canAccessReportsModule(userRole)
+          ) {
+            setReportsDashboardTab(REPORT_DASHBOARD_TABS.IDEAL_WEIGHT);
+            setShowReports(true);
+            setActiveOverlayPage("reports");
+          }
+          break;
+        case "wellness-score-report":
+          // Legacy history key → Reports Dashboard / Wellness Score tab
+          if (
+            isFlagEnabled("ff.reports-module") &&
+            canAccessReportsModule(userRole)
+          ) {
+            setReportsDashboardTab(REPORT_DASHBOARD_TABS.WELLNESS_SCORE);
+            setShowReports(true);
+            setActiveOverlayPage("reports");
+          }
+          break;
+        case "profile":
+          setShowProfilePage(true);
+          setActiveOverlayPage("profile");
+          break;
+        case "wellness-score":
+          setWellnessScoreSession((n) => n + 1);
+          setShowWellnessScore(true);
+          setActiveOverlayPage("wellness-score");
+          break;
+        case "wellness-score-setup":
+        case "admin-config-setup":
+          if (isAdminLikeRole(userRole)) {
+            setAdminConfigTab(ADMIN_CONFIG_TABS.WELLNESS_SCORE);
+            setShowAdminConfigSetup(true);
+            setActiveOverlayPage("admin-config-setup");
+          }
+          break;
+        case "ai-credits-setup":
+          if (isAdminLikeRole(userRole)) {
+            setAdminConfigTab(ADMIN_CONFIG_TABS.AI_CONFIG);
+            setShowAdminConfigSetup(true);
+            setActiveOverlayPage("admin-config-setup");
+          }
+          break;
+        case "page-access-setup":
+          if (isAdminLikeRole(userRole)) {
+            setAdminConfigTab(ADMIN_CONFIG_TABS.PAGE_ACCESS);
+            setShowAdminConfigSetup(true);
+            setActiveOverlayPage("admin-config-setup");
+          }
+          break;
+        case "manual-entry":
+          startTransition(() => {
+            setShowManualEntry(true);
+            setActiveOverlayPage("manual-entry");
+          });
+          break;
+        default:
+          break;
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- setters/refs stable; showDashboardPage stable
+    },
+    [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus],
+  );
 
   useEffect(() => {
-    const openProfile = () => navigateTo('profile');
+    const openProfile = () => navigateTo("profile");
     window.addEventListener(OPEN_COMMUNITY_POSITION_EVENT, openProfile);
     window.addEventListener(OPEN_PROFILE_INTRO_EVENT, openProfile);
     return () => {
@@ -3169,13 +3293,14 @@ function WellnessValleyApp() {
     try {
       // Soft ask only — never set activePermission / GpsRequired / Exit gates
       // after Deny (App Store 5.1.1(iv)).
-      const PERMISSIONS = ['location', 'notifications'];
+      const PERMISSIONS = ["location", "notifications"];
 
       for (const type of PERMISSIONS) {
         const config = PermissionManager.PERMISSION_CONFIG[type];
 
         // Fast path: already granted — skip without touching the OS.
-        const { granted: alreadyGranted, canRequest } = await PermissionManager.checkPermission(type);
+        const { granted: alreadyGranted, canRequest } =
+          await PermissionManager.checkPermission(type);
         if (alreadyGranted) continue;
 
         // Already declined (iOS permanent / Android don't-ask-again) — respect it.
@@ -3188,18 +3313,19 @@ function WellnessValleyApp() {
         }
 
         // (No required types remain in this loop — kept for safety.)
-        const { granted: nowGranted } = await PermissionManager.requestPermission(type);
+        const { granted: nowGranted } =
+          await PermissionManager.requestPermission(type);
         if (!nowGranted) continue;
       }
 
       setActivePermission(null);
       setShowGpsRequired(false);
-      localStorage.setItem('wv.permissionsGranted', '1');
+      localStorage.setItem("wv.permissionsGranted", "1");
       setPermissionsReady(true);
     } finally {
       _permissionFlowRunningRef.current = false;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Background location cache: keep latest GPS + club/city ready so photo
@@ -3233,16 +3359,19 @@ function WellnessValleyApp() {
    */
   // Legacy "Allow Again" handler — soft permissions no longer use this gate
   // (App Store 5.1.1(iv)). Kept so PermissionDeniedModal wiring stays safe.
-  const handlePermissionAllow = useCallback(async (type) => {
-    setPermissionDialogLoading(true);
-    try {
-      setActivePermission(null);
-      _permissionFlowRunningRef.current = false;
-      await advancePermissionFlow();
-    } finally {
-      setPermissionDialogLoading(false);
-    }
-  }, [advancePermissionFlow]);
+  const handlePermissionAllow = useCallback(
+    async (type) => {
+      setPermissionDialogLoading(true);
+      try {
+        setActivePermission(null);
+        _permissionFlowRunningRef.current = false;
+        await advancePermissionFlow();
+      } finally {
+        setPermissionDialogLoading(false);
+      }
+    },
+    [advancePermissionFlow],
+  );
 
   const handleInactiveModalClose = async () => {
     setShowInactiveModal(false);
@@ -3470,7 +3599,6 @@ function WellnessValleyApp() {
                 Session.setCurrentPage("main");
                 setShowScreenTime(false);
               }
-
             }
           },
         );
@@ -3480,9 +3608,8 @@ function WellnessValleyApp() {
           return;
         }
 
-        const { GalleryMonitorPlugin } = await import(
-          "./shared/plugins/galleryMonitorPlugin"
-        );
+        const { GalleryMonitorPlugin } =
+          await import("./shared/plugins/galleryMonitorPlugin");
         notificationHandle = await GalleryMonitorPlugin.addListener(
           "notificationClicked",
           (data) => {
@@ -3558,13 +3685,17 @@ function WellnessValleyApp() {
     // silent:true suppresses the profileChecking gate (Gate 3) so the app
     // never shows the loading spinner when the check runs in the background
     // (e.g. OTP cache-restore validation on startup).
-    async (userEmail, userObj, { afterSave = false, silent = false, allowRemainingProfile = false } = {}) => {
+    async (
+      userEmail,
+      userObj,
+      { afterSave = false, silent = false, allowRemainingProfile = false } = {},
+    ) => {
       const uid =
-        userObj?.id
-        || userObj?.UserId
-        || userObj?.userId
-        || Session.getDbUserId()
-        || null;
+        userObj?.id ||
+        userObj?.UserId ||
+        userObj?.userId ||
+        Session.getDbUserId() ||
+        null;
       if (!userEmail && !uid) return;
       if (!silent) setProfileChecking(true);
 
@@ -3601,23 +3732,25 @@ function WellnessValleyApp() {
         setFieldCollectionNonce((n) => n + 1);
         if (!silent) setProfileChecking(false);
       };
-      const fieldCollectionOwnsFlow = isFlagEnabled('ff.field-collection')
-        && fieldCollectionLiveRef.current;
+      const fieldCollectionOwnsFlow =
+        isFlagEnabled("ff.field-collection") && fieldCollectionLiveRef.current;
 
       if (result.status === "complete") {
         const uid =
-          userObj?.id
-          || userObj?.UserId
-          || userObj?.userId
-          || result.data?.userId
-          || Session.getDbUserId()
-          || null;
+          userObj?.id ||
+          userObj?.UserId ||
+          userObj?.userId ||
+          result.data?.userId ||
+          Session.getDbUserId() ||
+          null;
         identityConfirmedRef.current = true;
         // BCM lead: show Complete Profile once so the member can review
         // prefilled height/weight/etc. before Transformation Photos / home.
         // Server bcmProfileReviewed survives APK reinstall; localStorage is cache.
         const bcmReviewedOnServer = result.data?.bcmProfileReviewed === true;
-        const bcmReviewedLocally = uid ? Session.isBcmProfileReviewed(uid) : false;
+        const bcmReviewedLocally = uid
+          ? Session.isBcmProfileReviewed(uid)
+          : false;
         if (bcmReviewedOnServer && uid) {
           Session.markBcmProfileReviewed(uid);
         }
@@ -3626,10 +3759,11 @@ function WellnessValleyApp() {
           bcmProfileReviewed: bcmReviewedOnServer || bcmReviewedLocally,
         });
         if (fieldCollectionOwnsFlow) {
-          const sponsorDone = allowRemainingProfile
-            || sponsorReadyRef.current
-            || Session.isSetupSkipped()
-            || Session.isCoachOtpVerified();
+          const sponsorDone =
+            allowRemainingProfile ||
+            sponsorReadyRef.current ||
+            Session.isSetupSkipped() ||
+            Session.isCoachOtpVerified();
           if (sponsorDone) {
             handOffToFieldCollection();
             return;
@@ -3645,7 +3779,9 @@ function WellnessValleyApp() {
           return;
         }
         if (forceBcmReview && uid && !transformationPhotosGateRef.current) {
-          debugLog("📋 [Profile] BCM lead — showing Complete Profile for review");
+          debugLog(
+            "📋 [Profile] BCM lead — showing Complete Profile for review",
+          );
           setIdentityResolved(true);
           setShowOnboardingIdentity(false);
           setShowCompleteProfile(true);
@@ -3703,8 +3839,8 @@ function WellnessValleyApp() {
         setShowOnboardingIdentity(false);
 
         if (
-          fieldCollectionOwnsFlow
-          && (allowRemainingProfile || Session.isSetupSkipped())
+          fieldCollectionOwnsFlow &&
+          (allowRemainingProfile || Session.isSetupSkipped())
         ) {
           handOffToFieldCollection();
           return;
@@ -3720,10 +3856,11 @@ function WellnessValleyApp() {
         } else {
           profileCompletedRef.current = false;
           const setupAlreadyDone =
-            allowRemainingProfile
-            || Session.isSetupSkipped();
+            allowRemainingProfile || Session.isSetupSkipped();
           if (setupAlreadyDone) {
-            debugLog("?? [Profile] Remaining fields missing — showing CompleteProfilePage");
+            debugLog(
+              "?? [Profile] Remaining fields missing — showing CompleteProfilePage",
+            );
             setShowCompleteProfile(true);
             setShowOnboardingTransformationPhotos(false);
           } else {
@@ -3757,7 +3894,7 @@ function WellnessValleyApp() {
       allowRemainingProfile: Session.isSetupSkipped(),
     });
     return undefined;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- restore legacy gates once
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restore legacy gates once
   }, [fieldCollectionLive]);
 
   // Email users: run profile completeness as the first gate (before activity / coach).
@@ -3768,7 +3905,7 @@ function WellnessValleyApp() {
     if (!email) return;
     // Always ask the API — session "complete" flags may be stale after new required fields (gender/photo).
     checkProfileCompletion(email, user, { silent: true });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: user/auth only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: user/auth only
   }, [user?.id, user?.email, isOtpVerified, checkProfileCompletion]);
 
   // Consent gate: ask only when DB has no ConsentAcceptedAt for this UserId.
@@ -3776,7 +3913,8 @@ function WellnessValleyApp() {
     if (!isFlagEnabled("ff.consent-gate")) return;
     if (!user || !isOtpVerified) return;
     const userId = user.id || user.UserId || user.userId;
-    const email = (user.email && user.email.trim()) || Session.getUserEmail() || "";
+    const email =
+      (user.email && user.email.trim()) || Session.getUserEmail() || "";
     if (!userId && !email) return;
     let cancelled = false;
     (async () => {
@@ -3795,8 +3933,10 @@ function WellnessValleyApp() {
         // fail-soft
       }
     })();
-    return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: identity only
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: identity only
   }, [user?.id, user?.UserId, user?.email, isOtpVerified]);
 
   // Profile avatar comes from Centre transformation photo — do not force a separate upload.
@@ -3819,7 +3959,11 @@ function WellnessValleyApp() {
       });
 
       // Never open MandatoryProfilePictureModal — profile photo is set separately from Centre.
-      if (result.status === "valid" || result.status === "snoozed" || result.status === "missing") {
+      if (
+        result.status === "valid" ||
+        result.status === "snoozed" ||
+        result.status === "missing"
+      ) {
         return;
       }
       if (result.error) {
@@ -3988,10 +4132,15 @@ function WellnessValleyApp() {
             const isActive = await checkUserStatus(user);
             if (!isActive) return; // inactive/not-found modal already triggered
 
-            if (!userEmail && !(user.id || user.UserId || user.userId || Session.getDbUserId())) {
+            if (
+              !userEmail &&
+              !(user.id || user.UserId || user.userId || Session.getDbUserId())
+            ) {
               return;
             }
-            debugLog("?? [Auth State] Checking profile completeness (coach setup deferred to sequenced gate)...");
+            debugLog(
+              "?? [Auth State] Checking profile completeness (coach setup deferred to sequenced gate)...",
+            );
 
             // Check if user manually skipped setup (localStorage first for quick bypass)
             if (Session.isSetupSkipped()) {
@@ -4002,7 +4151,9 @@ function WellnessValleyApp() {
 
             // Always profile first. Coach selection / OTP are owned by the
             // setup-check effect which waits for physical activity to finish.
-            await checkProfileCompletion(userEmail || null, user, { silent: true });
+            await checkProfileCompletion(userEmail || null, user, {
+              silent: true,
+            });
           })();
           return; // Skip fall-through setUser/setAuthLoading � already called above
         } else {
@@ -4072,8 +4223,10 @@ function WellnessValleyApp() {
       });
     }
 
-    return () => { mounted = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, advancePermissionFlow, handleSaveUserCache]);
 
   // Fetch education time window from DB so ImageUpload uses live values (no hardcoding)
@@ -4156,10 +4309,7 @@ function WellnessValleyApp() {
                 setUserContext(context);
                 debugLog("? [OTP Restore] User context stored in state");
               } catch (error) {
-                console.error(
-                  "? [OTP Restore] Failed to load context:",
-                  error,
-                );
+                console.error("? [OTP Restore] Failed to load context:", error);
               } finally {
                 setUserContextLoading(false);
               }
@@ -4189,7 +4339,9 @@ function WellnessValleyApp() {
                   email: userEmail || undefined,
                 });
                 if (consent.ok) {
-                  if (shouldOpenConsentGate(consent.consentRequired, parsedUser)) {
+                  if (
+                    shouldOpenConsentGate(consent.consentRequired, parsedUser)
+                  ) {
                     setShowConsentGate(true);
                   } else {
                     setShowConsentGate(false);
@@ -4197,11 +4349,21 @@ function WellnessValleyApp() {
                     Session.setOtpUser(refreshed);
                     setUser(refreshed);
                   }
-                } else if (shouldOpenConsentGate(parsedUser?.consentRequired === true, parsedUser)) {
+                } else if (
+                  shouldOpenConsentGate(
+                    parsedUser?.consentRequired === true,
+                    parsedUser,
+                  )
+                ) {
                   setShowConsentGate(true);
                 }
               } catch {
-                if (shouldOpenConsentGate(parsedUser?.consentRequired === true, parsedUser)) {
+                if (
+                  shouldOpenConsentGate(
+                    parsedUser?.consentRequired === true,
+                    parsedUser,
+                  )
+                ) {
                   setShowConsentGate(true);
                 }
               }
@@ -4259,7 +4421,11 @@ function WellnessValleyApp() {
         if (attachResult.ok && attachResult.user) {
           user.id = attachResult.user.id;
           user.UserId = attachResult.user.id;
-          setUser({ ...user, id: attachResult.user.id, UserId: attachResult.user.id });
+          setUser({
+            ...user,
+            id: attachResult.user.id,
+            UserId: attachResult.user.id,
+          });
         }
         // Status check ? shows inactive modal if account was deactivated.
         await checkUserStatus(user, isInactiveReactivationFlow);
@@ -4303,7 +4469,8 @@ function WellnessValleyApp() {
           // all typed input (height, phone, diet, selected photo).
           if (_profileGateActiveRef.current) return;
           const userEmail = user.email || user.Email;
-          const uid = user.id || user.UserId || user.userId || Session.getDbUserId();
+          const uid =
+            user.id || user.UserId || user.userId || Session.getDbUserId();
           if (userEmail || uid) {
             debugLog(
               "?? [Foreground] App resumed ? running immediate profile check",
@@ -4381,7 +4548,9 @@ function WellnessValleyApp() {
 
         // Case B: dialog is visible � check if user granted from Settings.
         if (activePermission !== null) {
-          const { granted } = await PermissionManager.checkPermission(activePermission.type);
+          const { granted } = await PermissionManager.checkPermission(
+            activePermission.type,
+          );
           if (!cancelled && granted) {
             setActivePermission(null);
             // Reset lock so advancePermissionFlow can continue with remaining perms.
@@ -4406,109 +4575,135 @@ function WellnessValleyApp() {
 
     return () => {
       cancelled = true;
-      try { handle?.remove?.(); } catch { /* ignore */ }
+      try {
+        handle?.remove?.();
+      } catch {
+        /* ignore */
+      }
     };
-  // Re-register when any of these change so the handler has fresh closure values.
-  }, [user, showGpsRequired, activePermission, permissionsReady, advancePermissionFlow]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Re-register when any of these change so the handler has fresh closure values.
+  }, [
+    user,
+    showGpsRequired,
+    activePermission,
+    permissionsReady,
+    advancePermissionFlow,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sponsor setup / OTP — after display name, before remaining profile + activity.
   // May run with userId only when email is collected later on CompleteProfile.
-  const resolveCoachSetupStatus = useCallback(async (userEmail, { openRemainingProfile = true, userId = null } = {}) => {
-    const email = (userEmail || '').trim();
-    const uid = userId || user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
-    if (!email && !uid) return;
-    const epoch = ++coachSetupEpochRef.current;
+  const resolveCoachSetupStatus = useCallback(
+    async (userEmail, { openRemainingProfile = true, userId = null } = {}) => {
+      const email = (userEmail || "").trim();
+      const uid =
+        userId ||
+        user?.id ||
+        user?.UserId ||
+        user?.userId ||
+        Session.getDbUserId() ||
+        null;
+      if (!email && !uid) return;
+      const epoch = ++coachSetupEpochRef.current;
 
-    const openRemaining = async () => {
-      if (!openRemainingProfile) return;
-      // Photos gate owns the next screen after Complete Profile — do not force CompleteProfile
-      // again (both flags true ⇒ neither overlay mounts; Profile tab stays blocked).
-      if (transformationPhotosGateRef.current) return;
-      // Shared gate supports email or userId (phone users without Profile KYC email).
-      await checkProfileCompletion(email || null, user, {
-        silent: true,
-        allowRemainingProfile: true,
-      });
-    };
+      const openRemaining = async () => {
+        if (!openRemainingProfile) return;
+        // Photos gate owns the next screen after Complete Profile — do not force CompleteProfile
+        // again (both flags true ⇒ neither overlay mounts; Profile tab stays blocked).
+        if (transformationPhotosGateRef.current) return;
+        // Shared gate supports email or userId (phone users without Profile KYC email).
+        await checkProfileCompletion(email || null, user, {
+          silent: true,
+          allowRemainingProfile: true,
+        });
+      };
 
-    // Demo phone must always re-check the server. A prior Cashfree login may
-    // have left localStorage setupSkipped=true and would otherwise skip coach UI.
-    const phoneHint =
-      user?.phoneNumber || user?.PhoneNumber || user?.phone || user?.Phone || "";
-    const demoPhoneNeedsCoach = isDemoPhone(phoneHint);
-    if (demoPhoneNeedsCoach) {
-      Session.clearSetupSkipped();
-      Session.clearCoachOtpVerified();
-    }
-
-    if (Session.isSetupSkipped() && !demoPhoneNeedsCoach) {
-      Session.markSetupSkipped();
-      markSponsorReady(true);
-      await openRemaining();
-      return;
-    }
-    try {
-      const status = await fetchSetupStatus({
-        apiBaseUrl,
-        email: email || undefined,
-        userId: email ? undefined : uid,
-      });
-      if (epoch !== coachSetupEpochRef.current) return;
-      authFsm.send({
-        type: authFsm.E.SETUP_STATUS_RESOLVED,
-        result: status.result,
-        isDemo: email.toLowerCase() === DEMO_EMAIL,
-        coachOtpVerified: Session.isCoachOtpVerified(),
-      });
-
-      if (status.result === "skipped") {
-        // Stale Cashfree skip in DB: force coach UI only until a coach is linked.
-        if (demoPhoneNeedsCoach && !status.raw?.hasUpline) {
-          Session.clearSetupSkipped();
-          markSponsorReady(false);
-          setShowValidateOTP(false);
-          setShowSetupWizard(true);
-        } else {
-          Session.markSetupSkipped();
-          markSponsorReady(true);
-          setShowSetupWizard(false);
-          setShowValidateOTP(false);
-          await openRemaining();
-        }
-      } else if (status.result === "pendingOtp") {
-        if (email.toLowerCase() === DEMO_EMAIL) {
-          await silentlyCompleteDemoSetup(email);
-          markSponsorReady(true);
-          setShowSetupWizard(false);
-          setShowValidateOTP(false);
-          await openRemaining();
-        } else if (!isInactiveReactivationFlowRef.current) {
-          markSponsorReady(false);
-          setShowSetupWizard(false);
-          setShowValidateOTP(true);
-        }
-      } else if (status.result === "incomplete") {
-        if (email.toLowerCase() === DEMO_EMAIL) {
-          await silentlyCompleteDemoSetup(email);
-          markSponsorReady(true);
-          setShowSetupWizard(false);
-          setShowValidateOTP(false);
-          await openRemaining();
-        } else {
-          markSponsorReady(false);
-          setShowValidateOTP(false);
-          setShowSetupWizard(true);
-        }
-      } else if (status.result === "complete") {
-        markSponsorReady(true);
-        setShowSetupWizard(false);
-        setShowValidateOTP(false);
-        await openRemaining();
+      // Demo phone must always re-check the server. A prior Cashfree login may
+      // have left localStorage setupSkipped=true and would otherwise skip coach UI.
+      const phoneHint =
+        user?.phoneNumber ||
+        user?.PhoneNumber ||
+        user?.phone ||
+        user?.Phone ||
+        "";
+      const demoPhoneNeedsCoach = isDemoPhone(phoneHint);
+      if (demoPhoneNeedsCoach) {
+        Session.clearSetupSkipped();
+        Session.clearCoachOtpVerified();
       }
-    } catch (setupError) {
-      console.warn("?? [Setup Check] Failed to check setup status:", setupError);
-    }
-  }, [apiBaseUrl, checkProfileCompletion, user, markSponsorReady]);
+
+      if (Session.isSetupSkipped() && !demoPhoneNeedsCoach) {
+        Session.markSetupSkipped();
+        markSponsorReady(true);
+        await openRemaining();
+        return;
+      }
+      try {
+        const status = await fetchSetupStatus({
+          apiBaseUrl,
+          email: email || undefined,
+          userId: email ? undefined : uid,
+        });
+        if (epoch !== coachSetupEpochRef.current) return;
+        authFsm.send({
+          type: authFsm.E.SETUP_STATUS_RESOLVED,
+          result: status.result,
+          isDemo: email.toLowerCase() === DEMO_EMAIL,
+          coachOtpVerified: Session.isCoachOtpVerified(),
+        });
+
+        if (status.result === "skipped") {
+          // Stale Cashfree skip in DB: force coach UI only until a coach is linked.
+          if (demoPhoneNeedsCoach && !status.raw?.hasUpline) {
+            Session.clearSetupSkipped();
+            markSponsorReady(false);
+            setShowValidateOTP(false);
+            setShowSetupWizard(true);
+          } else {
+            Session.markSetupSkipped();
+            markSponsorReady(true);
+            setShowSetupWizard(false);
+            setShowValidateOTP(false);
+            await openRemaining();
+          }
+        } else if (status.result === "pendingOtp") {
+          if (email.toLowerCase() === DEMO_EMAIL) {
+            await silentlyCompleteDemoSetup(email);
+            markSponsorReady(true);
+            setShowSetupWizard(false);
+            setShowValidateOTP(false);
+            await openRemaining();
+          } else if (!isInactiveReactivationFlowRef.current) {
+            markSponsorReady(false);
+            setShowSetupWizard(false);
+            setShowValidateOTP(true);
+          }
+        } else if (status.result === "incomplete") {
+          if (email.toLowerCase() === DEMO_EMAIL) {
+            await silentlyCompleteDemoSetup(email);
+            markSponsorReady(true);
+            setShowSetupWizard(false);
+            setShowValidateOTP(false);
+            await openRemaining();
+          } else {
+            markSponsorReady(false);
+            setShowValidateOTP(false);
+            setShowSetupWizard(true);
+          }
+        } else if (status.result === "complete") {
+          markSponsorReady(true);
+          setShowSetupWizard(false);
+          setShowValidateOTP(false);
+          await openRemaining();
+        }
+      } catch (setupError) {
+        console.warn(
+          "?? [Setup Check] Failed to check setup status:",
+          setupError,
+        );
+      }
+    },
+    [apiBaseUrl, checkProfileCompletion, user, markSponsorReady],
+  );
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return undefined;
@@ -4522,7 +4717,8 @@ function WellnessValleyApp() {
         if (_profileGateActiveRef.current) return;
         if (showOnboardingIdentity) return;
         const userEmail = user.email || user.Email || Session.getUserEmail();
-        const uid = user.id || user.UserId || user.userId || Session.getDbUserId();
+        const uid =
+          user.id || user.UserId || user.userId || Session.getDbUserId();
         if (!userEmail && !uid) return;
         void resolveCoachSetupStatus(userEmail, {
           userId: uid,
@@ -4538,7 +4734,11 @@ function WellnessValleyApp() {
 
     return () => {
       cancelled = true;
-      try { handle?.remove?.(); } catch { /* ignore */ }
+      try {
+        handle?.remove?.();
+      } catch {
+        /* ignore */
+      }
     };
   }, [user, isOtpVerified, showOnboardingIdentity, resolveCoachSetupStatus]);
 
@@ -4552,17 +4752,18 @@ function WellnessValleyApp() {
     }
     // Do not re-enter sponsor/remaining while photos or activity overlays own the flow.
     if (
-      showOnboardingTransformationPhotos
-      || transformationPhotosGateRef.current
-      ||       showPhysicalActivitySetup
-      || showCompleteProfile
+      showOnboardingTransformationPhotos ||
+      transformationPhotosGateRef.current ||
+      showPhysicalActivitySetup ||
+      showCompleteProfile
     ) {
       setCoachSetupResolved(true);
       return undefined;
     }
 
     const userEmail = user.email || user.Email;
-    const userId = user.id || user.UserId || user.userId || Session.getDbUserId();
+    const userId =
+      user.id || user.UserId || user.userId || Session.getDbUserId();
     if (!userEmail && !userId) {
       setCoachSetupResolved(false);
       return undefined;
@@ -4582,7 +4783,9 @@ function WellnessValleyApp() {
       if (!cancelled) setCoachSetupResolved(true);
     })();
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [
     user,
     isUserActive,
@@ -4696,35 +4899,49 @@ function WellnessValleyApp() {
   useEffect(() => {
     const email = user?.email || user?.Email;
     const phoneNumber = user?.phoneNumber || user?.PhoneNumber || user?.phone;
-    const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId();
+    const uid =
+      user?.id || user?.UserId || user?.userId || Session.getDbUserId();
     if (!email && !uid) return;
 
     const cached = email ? getCachedProfileUserName(email) : null;
     if (hasValidProfileName(cached, { email, phoneNumber })) {
-      setSavedUserName((prev) => (
-        hasValidProfileName(prev, { email, phoneNumber }) ? prev : cached
-      ));
+      setSavedUserName((prev) =>
+        hasValidProfileName(prev, { email, phoneNumber }) ? prev : cached,
+      );
       return;
     }
-    const authName = (user?.userName || user?.username || user?.displayName || '').trim();
+    const authName = (
+      user?.userName ||
+      user?.username ||
+      user?.displayName ||
+      ""
+    ).trim();
     if (hasValidProfileName(authName, { email, phoneNumber })) {
-      setSavedUserName((prev) => (
-        hasValidProfileName(prev, { email, phoneNumber }) ? prev : authName
-      ));
+      setSavedUserName((prev) =>
+        hasValidProfileName(prev, { email, phoneNumber }) ? prev : authName,
+      );
     } else {
       // Never keep phone placeholder names like user_91… in the greeting.
-      setSavedUserName((prev) => (
-        hasValidProfileName(prev, { email, phoneNumber }) ? prev : null
-      ));
+      setSavedUserName((prev) =>
+        hasValidProfileName(prev, { email, phoneNumber }) ? prev : null,
+      );
     }
   }, [
-    user?.email, user?.Email, user?.username, user?.userName, user?.displayName,
-    user?.phoneNumber, user?.PhoneNumber, user?.phone, user?.id,
+    user?.email,
+    user?.Email,
+    user?.username,
+    user?.userName,
+    user?.displayName,
+    user?.phoneNumber,
+    user?.PhoneNumber,
+    user?.phone,
+    user?.id,
   ]);
 
   useEffect(() => {
     const email = user?.email || user?.Email;
-    const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId();
+    const uid =
+      user?.id || user?.UserId || user?.userId || Session.getDbUserId();
     if ((!email && !uid) || !apiBaseUrl) {
       setSavedProfileImage(null);
       return undefined;
@@ -4742,32 +4959,38 @@ function WellnessValleyApp() {
         ) {
           setShowConsentGate(true);
         }
-        
+
         if (data?.success && data?.data) {
           setSavedProfileImage(
-            data.data.profileImage
-              || user?.photoURL
-              || user?.ProfileImage
-              || null
+            data.data.profileImage ||
+              user?.photoURL ||
+              user?.ProfileImage ||
+              null,
           );
         } else {
-          setSavedProfileImage(
-            user?.photoURL
-              || user?.ProfileImage
-              || null
-          );
+          setSavedProfileImage(user?.photoURL || user?.ProfileImage || null);
         }
 
         const profileName = data?.success ? data?.data?.userName : null;
         const profilePhone = data?.data?.phoneNumber || phoneNumber;
         const profileEmail = data?.data?.email || email;
-        if (hasValidProfileName(profileName, { email: profileEmail, phoneNumber: profilePhone })) {
+        if (
+          hasValidProfileName(profileName, {
+            email: profileEmail,
+            phoneNumber: profilePhone,
+          })
+        ) {
           setSavedUserName(profileName);
           if (profileEmail) cacheProfileUserName(profileEmail, profileName);
         } else {
-          const cached = profileEmail ? getCachedProfileUserName(profileEmail) : null;
+          const cached = profileEmail
+            ? getCachedProfileUserName(profileEmail)
+            : null;
           setSavedUserName(
-            hasValidProfileName(cached, { email: profileEmail, phoneNumber: profilePhone })
+            hasValidProfileName(cached, {
+              email: profileEmail,
+              phoneNumber: profilePhone,
+            })
               ? cached
               : null,
           );
@@ -4777,10 +5000,20 @@ function WellnessValleyApp() {
         if (isAbortError(err)) return;
         setSavedProfileImage(null);
         const cached = email ? getCachedProfileUserName(email) : null;
-        setSavedUserName(hasValidProfileName(cached, { email, phoneNumber }) ? cached : null);
+        setSavedUserName(
+          hasValidProfileName(cached, { email, phoneNumber }) ? cached : null,
+        );
       });
     return cancel;
-  }, [user?.email, user?.Email, user?.phoneNumber, user?.PhoneNumber, user?.phone, user?.id, apiBaseUrl]);
+  }, [
+    user?.email,
+    user?.Email,
+    user?.phoneNumber,
+    user?.PhoneNumber,
+    user?.phone,
+    user?.id,
+    apiBaseUrl,
+  ]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -4888,28 +5121,54 @@ function WellnessValleyApp() {
    */
   // Weight capture state + save pipeline (hooks/useWeightCapture.js)
   const {
-    weightResult, setWeightResult,
-    savedWeightId, setSavedWeightId, savedWeightIdRef,
-    weightDiff, setWeightDiff,
-    showWeightCelebration, setShowWeightCelebration, weightCelebrationMessage,
-    weightEntrySaved, setWeightEntrySaved,
-    pendingWeightImage, setPendingWeightImage,
-    showWeightProgressModal, setShowWeightProgressModal,
+    weightResult,
+    setWeightResult,
+    savedWeightId,
+    setSavedWeightId,
+    savedWeightIdRef,
+    weightDiff,
+    setWeightDiff,
+    showWeightCelebration,
+    setShowWeightCelebration,
+    weightCelebrationMessage,
+    weightEntrySaved,
+    setWeightEntrySaved,
+    pendingWeightImage,
+    setPendingWeightImage,
+    showWeightProgressModal,
+    setShowWeightProgressModal,
     weightProgressCheck,
     lastWeight,
-    isEditingWeight, setIsEditingWeight,
-    editWeightValue, setEditWeightValue,
-    isSavingWeightEdit, weightEditError,
-    showDuplicateWeightModal, setShowDuplicateWeightModal,
-    duplicateWeightInfo, setDuplicateWeightInfo,
-    pendingWeightSaveData, setPendingWeightSaveData,
-    saveWeightEntry, performWeightSave, handleWeightEditSave, fetchLastWeight,
+    isEditingWeight,
+    setIsEditingWeight,
+    editWeightValue,
+    setEditWeightValue,
+    isSavingWeightEdit,
+    weightEditError,
+    showDuplicateWeightModal,
+    setShowDuplicateWeightModal,
+    duplicateWeightInfo,
+    setDuplicateWeightInfo,
+    pendingWeightSaveData,
+    setPendingWeightSaveData,
+    saveWeightEntry,
+    performWeightSave,
+    handleWeightEditSave,
+    fetchLastWeight,
     clearWeightState,
   } = useWeightCapture({
-    user, apiBaseUrl, foodCaptureIdRef, captureLocationByIdRef,
-    setAlertModal, setSaveLoading, setLoadingState,
-    setBmrUpdateKey, handleLeaderboardRefresh, setError, refreshIdealWeight,
-    onLocationPermissionNeeded: () => setMediaPermissionNeeded('location'),
+    user,
+    apiBaseUrl,
+    foodCaptureIdRef,
+    captureLocationByIdRef,
+    setAlertModal,
+    setSaveLoading,
+    setLoadingState,
+    setBmrUpdateKey,
+    handleLeaderboardRefresh,
+    setError,
+    refreshIdealWeight,
+    onLocationPermissionNeeded: () => setMediaPermissionNeeded("location"),
   });
 
   // Ref-sync: keep weightResultRef current so mount-only resume listener can
@@ -5203,7 +5462,7 @@ function WellnessValleyApp() {
     if (!captureId || !imageBase64 || !user?.id) return;
     setUnknownShareView((v) => ({ ...v, retrying: true, error: null }));
     let reservationId = null;
-    const creditsEnabled = isFlagEnabled('ff.ai-credits');
+    const creditsEnabled = isFlagEnabled("ff.ai-credits");
     try {
       if (creditsEnabled) {
         const reserved = await reserveAiCredit({ userId: user.id, apiBaseUrl });
@@ -5223,7 +5482,9 @@ function WellnessValleyApp() {
       // Same orchestrate path as Manual Entry AI Mode; credit-gated when flag ON.
       const detectedType = await orchestrateAnalyzeImage(file, {
         captureId: String(captureId),
-        userId: user ? String(await getUserId(user).catch(() => null) || user.id) : null,
+        userId: user
+          ? String((await getUserId(user).catch(() => null)) || user.id)
+          : null,
         userName: user?.userName || user?.username || user?.name || null,
         userEmail: user?.email || user?.Email || null,
         reservationId,
@@ -5257,7 +5518,7 @@ function WellnessValleyApp() {
               userId: user.id,
               reservationId,
               apiBaseUrl,
-              reason: 'unknown_share_food_unrecognized',
+              reason: "unknown_share_food_unrecognized",
             });
           }
           setUnknownShareView((v) => ({
@@ -5336,7 +5597,7 @@ function WellnessValleyApp() {
           userId: user.id,
           reservationId,
           apiBaseUrl,
-          reason: 'unknown_share_retry_failed',
+          reason: "unknown_share_retry_failed",
         });
       }
       setUnknownShareView((v) => ({
@@ -5460,21 +5721,25 @@ function WellnessValleyApp() {
   const startBackgroundCaptureAi = useCallback(
     ({ captureId, imageBase64, userId: uid, reservationId = null }) => {
       const ownerUserId = uid || user?.id || null;
-      const hasReservedCredit = isFlagEnabled('ff.ai-credits') && !!reservationId;
+      const hasReservedCredit =
+        isFlagEnabled("ff.ai-credits") && !!reservationId;
       if (!captureId || !imageBase64) {
         if (hasReservedCredit && ownerUserId) {
           void releaseReservedAiCredit({
             userId: ownerUserId,
             reservationId,
             apiBaseUrl,
-            reason: 'missing_capture_inputs',
+            reason: "missing_capture_inputs",
           });
         }
-        console.error('[Background AI] missing captureId or imageBase64 — orchestrate skipped', {
-          hasReservedCredit,
-          ownerUserId,
-          reservationId,
-        });
+        console.error(
+          "[Background AI] missing captureId or imageBase64 — orchestrate skipped",
+          {
+            hasReservedCredit,
+            ownerUserId,
+            reservationId,
+          },
+        );
         return;
       }
 
@@ -5485,7 +5750,10 @@ function WellnessValleyApp() {
         currentAttempt: 1,
         totalAttempts: 3,
       });
-      triggerNutritionRefresh({ immediate: true, source: 'capture-ai-started' });
+      triggerNutritionRefresh({
+        immediate: true,
+        source: "capture-ai-started",
+      });
 
       void (async () => {
         const pendingSharePromise = Promise.resolve({ id: captureId });
@@ -5493,25 +5761,26 @@ function WellnessValleyApp() {
         try {
           file = base64ToImageFile(imageBase64);
         } catch (err) {
-          console.error('[Background AI] file build failed:', err);
+          console.error("[Background AI] file build failed:", err);
           if (hasReservedCredit && ownerUserId) {
             await releaseReservedAiCredit({
               userId: ownerUserId,
               reservationId,
               apiBaseUrl,
-              reason: 'image_file_build_failed',
+              reason: "image_file_build_failed",
             });
           }
-          updatePendingCaptureType(pendingSharePromise, 'unknown');
+          updatePendingCaptureType(pendingSharePromise, "unknown");
           clearCaptureAnalyzing(captureId);
           return;
         }
 
         let detectedType;
         try {
-          const dbOwnerUserId = user && ownerUserId === user.id 
-             ? await getUserId(user).catch(() => null) || ownerUserId 
-             : ownerUserId;
+          const dbOwnerUserId =
+            user && ownerUserId === user.id
+              ? (await getUserId(user).catch(() => null)) || ownerUserId
+              : ownerUserId;
 
           detectedType = await orchestrateAnalyzeImage(file, {
             userId: dbOwnerUserId ? String(dbOwnerUserId) : null,
@@ -5529,18 +5798,21 @@ function WellnessValleyApp() {
             },
           });
         } catch (orchErr) {
-          console.error('[Background AI] orchestrate failed:', orchErr);
+          console.error("[Background AI] orchestrate failed:", orchErr);
           if (hasReservedCredit && ownerUserId) {
             await releaseReservedAiCredit({
               userId: ownerUserId,
               reservationId,
               apiBaseUrl,
-              reason: 'orchestrate_failed',
+              reason: "orchestrate_failed",
             });
           }
-          updatePendingCaptureType(pendingSharePromise, 'unknown');
+          updatePendingCaptureType(pendingSharePromise, "unknown");
           clearCaptureAnalyzing(captureId);
-          triggerNutritionRefresh({ immediate: true, source: 'capture-analysis-failed' });
+          triggerNutritionRefresh({
+            immediate: true,
+            source: "capture-analysis-failed",
+          });
           return;
         }
 
@@ -5554,7 +5826,8 @@ function WellnessValleyApp() {
           fastNutrition: detectedType?.fastNutrition,
         };
         const foodOk =
-          detectedType?.type === 'food' && hasRecognizedFood(detectedType.details);
+          detectedType?.type === "food" &&
+          hasRecognizedFood(detectedType.details);
 
         const settleCredit = async () => {
           if (!hasReservedCredit || !ownerUserId) return;
@@ -5580,14 +5853,16 @@ function WellnessValleyApp() {
 
         try {
           if (foodOk) {
-            const analysisResult = buildAnalysisFromGeminiAnalysis(detectedType.details);
+            const analysisResult = buildAnalysisFromGeminiAnalysis(
+              detectedType.details,
+            );
             const allowShake = await allowHerbalifeShakePost({
               userId: ownerUserId,
               analysisResult,
             });
             if (!allowShake) {
-              await releaseCredit('shake_repost_declined');
-              updatePendingCaptureType(pendingSharePromise, 'unknown');
+              await releaseCredit("shake_repost_declined");
+              updatePendingCaptureType(pendingSharePromise, "unknown");
               clearCaptureAnalyzing(captureId);
               return;
             }
@@ -5605,36 +5880,50 @@ function WellnessValleyApp() {
               analysisResult,
             });
             clearCaptureAnalyzing(captureId);
-            triggerNutritionRefresh({ immediate: true, source: 'capture-food-saved' });
-            void refreshDailyWellnessScoreAfterSave({ user, userId: ownerUserId, apiBaseUrl });
-            showToast('Food saved to Diary');
+            triggerNutritionRefresh({
+              immediate: true,
+              source: "capture-food-saved",
+            });
+            void refreshDailyWellnessScoreAfterSave({
+              user,
+              userId: ownerUserId,
+              apiBaseUrl,
+            });
+            showToast("Food saved to Diary");
             return;
           }
 
           if (
-            detectedType?.type === 'weight' &&
+            detectedType?.type === "weight" &&
             detectedType.details?.weightValue
           ) {
             await saveWeight({
               userId: ownerUserId,
               weightValue: detectedType.details.weightValue,
-              unit: detectedType.details.unit || 'kg',
+              unit: detectedType.details.unit || "kg",
               captureId,
               imageBase64ToSave: imageBase64,
             });
             await settleCredit();
             clearCaptureAnalyzing(captureId);
-            triggerNutritionRefresh({ immediate: true, source: 'capture-weight-saved' });
-            void refreshDailyWellnessScoreAfterSave({ user, userId: ownerUserId, apiBaseUrl });
-            showToast('Weight saved to Diary');
+            triggerNutritionRefresh({
+              immediate: true,
+              source: "capture-weight-saved",
+            });
+            void refreshDailyWellnessScoreAfterSave({
+              user,
+              userId: ownerUserId,
+              apiBaseUrl,
+            });
+            showToast("Weight saved to Diary");
             return;
           }
 
-          if (detectedType?.type === 'education') {
+          if (detectedType?.type === "education") {
             await saveEducationLog(
               {
-                platform: detectedType.details?.platform || 'Online Meeting',
-                topic: detectedType.details?.topic || 'Education Meeting',
+                platform: detectedType.details?.platform || "Online Meeting",
+                topic: detectedType.details?.topic || "Education Meeting",
                 confidence: detectedType.confidence,
               },
               imageBase64,
@@ -5645,42 +5934,62 @@ function WellnessValleyApp() {
             );
             await settleCredit();
             clearCaptureAnalyzing(captureId);
-            triggerNutritionRefresh({ immediate: true, source: 'capture-education-saved' });
-            void refreshDailyWellnessScoreAfterSave({ user, userId: ownerUserId, apiBaseUrl });
+            triggerNutritionRefresh({
+              immediate: true,
+              source: "capture-education-saved",
+            });
+            void refreshDailyWellnessScoreAfterSave({
+              user,
+              userId: ownerUserId,
+              apiBaseUrl,
+            });
             return;
           }
 
-          if (detectedType?.type === 'smartwatch') {
+          if (detectedType?.type === "smartwatch") {
             await saveWatchActivityLog({
               userId: ownerUserId,
               imageBase64,
               caloriesBurned: detectedType.details?.caloriesBurned || 0,
-              source: detectedType.details?.source || 'Smartwatch',
+              source: detectedType.details?.source || "Smartwatch",
               captureId,
             });
             await settleCredit();
             clearCaptureAnalyzing(captureId);
-            triggerNutritionRefresh({ immediate: true, source: 'capture-watch-saved' });
-            void refreshDailyWellnessScoreAfterSave({ user, userId: ownerUserId, apiBaseUrl });
+            triggerNutritionRefresh({
+              immediate: true,
+              source: "capture-watch-saved",
+            });
+            void refreshDailyWellnessScoreAfterSave({
+              user,
+              userId: ownerUserId,
+              apiBaseUrl,
+            });
             return;
           }
 
           // No domain save for unknown/other — do not permanently consume credit.
           await releaseCredit(
             detectedType?.details?.defaulted === true
-              ? 'orchestrate_defaulted'
-              : 'capture_unidentified',
+              ? "orchestrate_defaulted"
+              : "capture_unidentified",
           );
-          updatePendingCaptureType(pendingSharePromise, 'unknown');
+          updatePendingCaptureType(pendingSharePromise, "unknown");
           clearCaptureAnalyzing(captureId);
-          triggerNutritionRefresh({ immediate: true, source: 'capture-unknown' });
-          showToast('Couldn’t identify — open Diary to log manually');
+          triggerNutritionRefresh({
+            immediate: true,
+            source: "capture-unknown",
+          });
+          showToast("Couldn’t identify — open Diary to log manually");
         } catch (saveErr) {
-          console.error('[Background AI] save failed:', saveErr);
-          await releaseCredit('capture_save_failed');
-          updatePendingCaptureType(pendingSharePromise, 'unknown');
+          console.error("[Background AI] save failed:", saveErr);
+          await releaseCredit("capture_save_failed");
+          updatePendingCaptureType(pendingSharePromise, "unknown");
           clearCaptureAnalyzing(captureId);
-          triggerNutritionRefresh({ immediate: true, source: 'capture-ai-save-failed' });
+          triggerNutritionRefresh({
+            immediate: true,
+            source: "capture-ai-save-failed",
+          });
         }
       })();
     },
@@ -5751,7 +6060,7 @@ function WellnessValleyApp() {
           ...locationFields,
           ...stripLocationDiagnostics(fields),
         };
-        console.warn('[EDU-SAVE-LOCATION]', {
+        console.warn("[EDU-SAVE-LOCATION]", {
           status: locationStatus,
           errorCode: locationErrorCode,
           errorDetail: locationErrorDetail,
@@ -5761,8 +6070,8 @@ function WellnessValleyApp() {
           captureId: captureIdForLoc,
         });
       } else {
-        console.warn('[EDU-SAVE-LOCATION]', {
-          status: 'success',
+        console.warn("[EDU-SAVE-LOCATION]", {
+          status: "success",
           usedCaptureTimeLocation: true,
           captureId: captureIdForLoc,
           hasCoords: true,
@@ -5770,15 +6079,18 @@ function WellnessValleyApp() {
       }
       if (gpsDenied) {
         // Soft notice only — never Allow Again / Exit (App Store 5.1.1(iv)).
-        setMediaPermissionNeeded('location');
+        setMediaPermissionNeeded("location");
       }
 
       // selectedClub (from club-selection modal) overrides the auto-detected club.
-      const finalCenterId = selectedClub?.id || locationFields.nutritionCenterId;
+      const finalCenterId =
+        selectedClub?.id || locationFields.nutritionCenterId;
       const finalCenterName =
         selectedClub?.center_name || locationFields.centerName;
       const finalPlatform =
-        locationFields.attendanceType === "club" ? "Club" : educationData.platform;
+        locationFields.attendanceType === "club"
+          ? "Club"
+          : educationData.platform;
 
       // Use captureTimestamp (passed directly) ? imageTimestamp state ? current time
       // Using the direct parameter avoids reading stale React state
@@ -5790,8 +6102,8 @@ function WellnessValleyApp() {
         captureTimestamp
           ? "(from EXIF param)"
           : imageTimestamp
-          ? "(from state)"
-          : "(current time)",
+            ? "(from state)"
+            : "(current time)",
       );
 
       const storageImage = imageBase64
@@ -5837,7 +6149,9 @@ function WellnessValleyApp() {
       // Refresh discipline scores and leaderboards after education save
       handleLeaderboardRefresh();
 
-      debugLog(`   ?? Attendance: ${locationFields.attendanceType.toUpperCase()}`);
+      debugLog(
+        `   ?? Attendance: ${locationFields.attendanceType.toUpperCase()}`,
+      );
       if (finalCenterName) {
         debugLog(`   ?? Club: ${finalCenterName}`);
       }
@@ -6072,7 +6386,7 @@ function WellnessValleyApp() {
       });
       if (!silent) setSaveLoading(true);
       // Stage 8 � performNutritionSave entered
-      _ctLog(8, 'performNutritionSave entered', {
+      _ctLog(8, "performNutritionSave entered", {
         userId: saveData.userId,
         hasImageBase64: !!saveData.imageBase64,
         hasCaptureTimestamp: !!saveData.captureTimestamp,
@@ -6095,8 +6409,8 @@ function WellnessValleyApp() {
         }
       }
       // Stage 9 � pendingSharePromise resolved (captureId now settled)
-      _ctLog(9, 'pendingSharePromise settled', {
-        captureIdAfterSettle: resolvedCaptureId ?? 'null',
+      _ctLog(9, "pendingSharePromise settled", {
+        captureIdAfterSettle: resolvedCaptureId ?? "null",
         pendingShareRefCleared: useGlobalCaptureRefs
           ? pendingSharePromiseRef.current == null
           : true,
@@ -6112,15 +6426,20 @@ function WellnessValleyApp() {
         ? captureLocationByIdRef.current.get(captureIdForLoc)
         : null;
       const _gpsStart = Date.now();
-      _ctLog(10, 'GPS started', {
-        hasCaptureTimeLocation: !!(stashedLocation?.latitude && stashedLocation?.longitude),
+      _ctLog(10, "GPS started", {
+        hasCaptureTimeLocation: !!(
+          stashedLocation?.latitude && stashedLocation?.longitude
+        ),
       });
       let clubLocationFields = stashedLocation
         ? stripLocationDiagnostics(stashedLocation)
         : {};
       let gpsDenied = false;
       if (!clubLocationFields.latitude || !clubLocationFields.longitude) {
-        const resolved = await resolveLocationFields(apiBaseUrl, saveData.userId);
+        const resolved = await resolveLocationFields(
+          apiBaseUrl,
+          saveData.userId,
+        );
         const {
           permissionDenied,
           locationStatus,
@@ -6135,7 +6454,7 @@ function WellnessValleyApp() {
           ...clubLocationFields,
           ...stripLocationDiagnostics(fields),
         };
-        console.warn('[FOOD-SAVE-LOCATION]', {
+        console.warn("[FOOD-SAVE-LOCATION]", {
           status: locationStatus,
           errorCode: locationErrorCode,
           errorDetail: locationErrorDetail,
@@ -6145,11 +6464,13 @@ function WellnessValleyApp() {
           captureId: captureIdForLoc,
         });
         if (captureIdForLoc) {
-          captureLocationByIdRef.current.set(captureIdForLoc, { ...clubLocationFields });
+          captureLocationByIdRef.current.set(captureIdForLoc, {
+            ...clubLocationFields,
+          });
         }
       } else {
-        console.warn('[FOOD-SAVE-LOCATION]', {
-          status: 'success',
+        console.warn("[FOOD-SAVE-LOCATION]", {
+          status: "success",
           errorCode: null,
           errorDetail: null,
           usedCaptureTimeLocation: true,
@@ -6158,15 +6479,19 @@ function WellnessValleyApp() {
           hasCity: !!clubLocationFields.city,
         });
       }
-      _ctLog(11, 'GPS finished', {
+      _ctLog(11, "GPS finished", {
         attendanceType: clubLocationFields.attendanceType,
-        hasCoords: !!(clubLocationFields.latitude && clubLocationFields.longitude),
+        hasCoords: !!(
+          clubLocationFields.latitude && clubLocationFields.longitude
+        ),
         gpsLatencyMs: Date.now() - _gpsStart,
-        locationError: gpsDenied ? 'PERMISSION_DENIED' : null,
-        usedCaptureTimeLocation: !!(stashedLocation?.latitude && stashedLocation?.longitude),
+        locationError: gpsDenied ? "PERMISSION_DENIED" : null,
+        usedCaptureTimeLocation: !!(
+          stashedLocation?.latitude && stashedLocation?.longitude
+        ),
       });
       if (!silent && gpsDenied) {
-        setMediaPermissionNeeded('location');
+        setMediaPermissionNeeded("location");
       }
 
       const saveRes = await saveNutritionAnalysis({
@@ -6187,7 +6512,7 @@ function WellnessValleyApp() {
       debugLog(`?? [PERF] Database save: ${Date.now() - saveStart}ms`);
 
       // Stage 13 � backend response received (DB write committed)
-      _ctLog(13, 'backend response received (DB committed)', {
+      _ctLog(13, "backend response received (DB committed)", {
         foodRowId: saveRes?.id ?? saveRes?.insertId ?? null,
         success: saveRes?.success ?? true,
         saveLatencyMs: Date.now() - saveStart,
@@ -6210,8 +6535,8 @@ function WellnessValleyApp() {
 
       // Signal HomeNutritionCarousel to re-fetch today's stats live.
       // Stage 14 � triggerNutritionRefresh about to be called
-      _ctLog(14, 'triggerNutritionRefresh called', {
-        source: 'camera-save',
+      _ctLog(14, "triggerNutritionRefresh called", {
+        source: "camera-save",
         foodRowId: saveRes?.id ?? saveRes?.insertId ?? null,
       });
       triggerNutritionRefresh({ immediate: true, source: "camera-save" });
@@ -6271,8 +6596,8 @@ function WellnessValleyApp() {
           imagePath: saveFile.name,
           imageBase64: saveProcessedImage,
           analysisResult:
-            analysisResult && typeof analysisResult === 'object'
-              ? { ...analysisResult, source: analysisResult.source || 'ai' }
+            analysisResult && typeof analysisResult === "object"
+              ? { ...analysisResult, source: analysisResult.source || "ai" }
               : analysisResult,
           deviceInfo: window.navigator.userAgent,
           userEmail: saveUser?.email || saveUser?.Email || "unknown",
@@ -6342,7 +6667,10 @@ function WellnessValleyApp() {
         // but capture promotion failed) leaves data in DB that the Dashboard
         // should discover. If nothing was written the fetch returns the same
         // empty result � no harm done.
-        triggerNutritionRefresh({ immediate: true, source: "camera-save-error" });
+        triggerNutritionRefresh({
+          immediate: true,
+          source: "camera-save-error",
+        });
       }
     })(); // void � caller captures the returned promise into savePromiseRef
   };
@@ -6425,10 +6753,7 @@ function WellnessValleyApp() {
           pendingWeightSaveData.captureTimestamp || null,
         );
       } catch (err) {
-        console.error(
-          "? Weight save error after duplicate confirmation:",
-          err,
-        );
+        console.error("? Weight save error after duplicate confirmation:", err);
       } finally {
         // Close modal and reset state after save completes
         setShowDuplicateWeightModal(false);
@@ -6460,7 +6785,11 @@ function WellnessValleyApp() {
     }
   };
 
-  const handleImageSelect = async (file, exifTimestamp = null, selectOptions = {}) => {
+  const handleImageSelect = async (
+    file,
+    exifTimestamp = null,
+    selectOptions = {},
+  ) => {
     if (imageProcessingInProgress.current) {
       debugLog("Image processing already in progress, skipping duplicate call");
       return;
@@ -6582,7 +6911,10 @@ function WellnessValleyApp() {
     const _ct1Id = Math.random().toString(36).slice(2, 8).toUpperCase();
     captureTraceRef.current = { id: _ct1Id, t0: Date.now(), traceId: null };
     window.__captureTrace = { id: _ct1Id, t0: Date.now() };
-    _ctLog(1, 'handleImageSelect entered', { fileSize: file?.size, hasExif: !!exifTimestamp });
+    _ctLog(1, "handleImageSelect entered", {
+      fileSize: file?.size,
+      hasExif: !!exifTimestamp,
+    });
 
     // ? PERFORMANCE TRACKING
     const perfStart = Date.now();
@@ -6610,7 +6942,10 @@ function WellnessValleyApp() {
         `?? [PERF] Opening Manual Entry ASAP (+${Date.now() - perfStart}ms) — compress + capture POST in background`,
       );
 
-      manualEntrySessionRef.current = { clientKey: instantToken, abandoned: false };
+      manualEntrySessionRef.current = {
+        clientKey: instantToken,
+        abandoned: false,
+      };
       // Open classify sync so Android paints the photo immediately.
       // Chunk is prefetched above; Suspense only flashes if the import is still pending.
       setManualEntryPayload({
@@ -6621,7 +6956,7 @@ function WellnessValleyApp() {
       });
       showManualEntryRef.current = true;
       setShowManualEntry(true);
-      window.history.pushState({ wvPage: 'manual-entry' }, '');
+      window.history.pushState({ wvPage: "manual-entry" }, "");
 
       // Soft account gate — if inactive, close classify and stop upload.
       const isActive = await statusPromise;
@@ -6680,7 +7015,9 @@ function WellnessValleyApp() {
           userId: user?.id ?? null,
           exifTimestamp: exifTimestamp ?? null,
         });
-        showToast(`No internet — photo queued${n > 0 ? ` (${n} waiting)` : ''}, will analyse when online`);
+        showToast(
+          `No internet — photo queued${n > 0 ? ` (${n} waiting)` : ""}, will analyse when online`,
+        );
         setCaptureFlowBusy(false);
         return;
       }
@@ -6699,17 +7036,17 @@ function WellnessValleyApp() {
         cacheAgeMs,
         ...captureLocationFields
       } = captureLocation || {
-        attendanceType: 'remote',
-        locationStatus: 'failed',
-        locationErrorCode: 'NO_CACHED_LOCATION',
-        locationErrorDetail: 'No cached location available at capture time',
+        attendanceType: "remote",
+        locationStatus: "failed",
+        locationErrorCode: "NO_CACHED_LOCATION",
+        locationErrorDetail: "No cached location available at capture time",
       };
       const hasCoords = !!(
         captureLocationFields.latitude && captureLocationFields.longitude
       );
       // Client console (device) — also sent to Vercel via POST /captures diagnostics.
-      console.warn('[CAPTURE-LOCATION]', {
-        status: locationStatus || (hasCoords ? 'success' : 'failed'),
+      console.warn("[CAPTURE-LOCATION]", {
+        status: locationStatus || (hasCoords ? "success" : "failed"),
         errorCode: locationErrorCode || null,
         errorDetail: locationErrorDetail || null,
         attendanceType: captureLocationFields.attendanceType,
@@ -6722,8 +7059,8 @@ function WellnessValleyApp() {
         latencyMs: locationLatencyMs ?? 0,
         gpsAccuracyM: gpsAccuracyM ?? null,
       });
-      _ctLog('loc', 'capture-time location from cache', {
-        locationStatus: locationStatus || (hasCoords ? 'success' : 'failed'),
+      _ctLog("loc", "capture-time location from cache", {
+        locationStatus: locationStatus || (hasCoords ? "success" : "failed"),
         locationErrorCode: locationErrorCode || null,
         locationErrorDetail: locationErrorDetail || null,
         attendanceType: captureLocationFields.attendanceType,
@@ -6736,7 +7073,7 @@ function WellnessValleyApp() {
       // Soft hint only when cache never got a fix (watcher still warming / denied).
       // Do not block the photo save.
       if (captureGpsDenied && !hasCoords) {
-        setMediaPermissionNeeded('location');
+        setMediaPermissionNeeded("location");
       }
 
       let resolvedUserIdForOrchestrate = user?.id;
@@ -6745,7 +7082,10 @@ function WellnessValleyApp() {
           resolvedUserIdForOrchestrate = await getUserId(user);
         } catch (_) {}
       }
-      if (resolvedUserIdForOrchestrate && resolvedUserIdForOrchestrate !== user?.id) {
+      if (
+        resolvedUserIdForOrchestrate &&
+        resolvedUserIdForOrchestrate !== user?.id
+      ) {
         setManualEntryPayload((prev) => {
           if (!prev || prev.clientKey !== instantToken) return prev;
           return { ...prev, userId: resolvedUserIdForOrchestrate };
@@ -6764,12 +7104,14 @@ function WellnessValleyApp() {
       // 4xx (auth, bad request) are not retried — they won't self-heal.
       const CAPTURE_MAX_ATTEMPTS = 3;
       let captureLastErr = null;
-      for (let capAttempt = 1; capAttempt <= CAPTURE_MAX_ATTEMPTS; capAttempt++) {
+      for (
+        let capAttempt = 1;
+        capAttempt <= CAPTURE_MAX_ATTEMPTS;
+        capAttempt++
+      ) {
         try {
           const capUserId =
-            resolvedUserIdForOrchestrate ||
-            user?.id ||
-            (await getUserId(user));
+            resolvedUserIdForOrchestrate || user?.id || (await getUserId(user));
           if (!capUserId) {
             throw new Error("Unable to resolve user account");
           }
@@ -6791,9 +7133,11 @@ function WellnessValleyApp() {
                 city: captureLocationFields.city ?? null,
                 village: captureLocationFields.village ?? null,
                 attendanceType: captureLocationFields.attendanceType ?? null,
-                nutritionCenterId: captureLocationFields.nutritionCenterId ?? null,
+                nutritionCenterId:
+                  captureLocationFields.nutritionCenterId ?? null,
                 centerName: captureLocationFields.centerName ?? null,
-                locationStatus: locationStatus || (hasCoords ? 'success' : 'failed'),
+                locationStatus:
+                  locationStatus || (hasCoords ? "success" : "failed"),
                 locationErrorCode: locationErrorCode || null,
                 locationErrorDetail: locationErrorDetail || null,
                 locationLatencyMs: locationLatencyMs ?? 0,
@@ -6809,9 +7153,9 @@ function WellnessValleyApp() {
             throw err;
           }
           // Accept flat { ok, data } or accidental nested { httpStatus, body }.
-        const capRaw = await capRes.json();
+          const capRaw = await capRes.json();
           const capData = capRaw?.body?.ok != null ? capRaw.body : capRaw;
-        const capDuration = Date.now() - captureApiStart;
+          const capDuration = Date.now() - captureApiStart;
           if (!capData.ok || !capData.data?.id) {
             throw new Error("Capture save returned no id");
           }
@@ -6830,7 +7174,7 @@ function WellnessValleyApp() {
               Date.now() - perfStart
             }ms from capture start) — token ready (attempt ${capAttempt})`,
           );
-          _ctLog(2, 'capture row created', {
+          _ctLog(2, "capture row created", {
             captureRowId: captureShare.id,
             shareCode: capData.data.shareCode || capData.data.token,
             latencyMs: capDuration,
@@ -6840,10 +7184,11 @@ function WellnessValleyApp() {
           break; // success
         } catch (capErr) {
           captureLastErr = capErr;
-          const retryable = capErr?._retryable !== false && capAttempt < CAPTURE_MAX_ATTEMPTS;
+          const retryable =
+            capErr?._retryable !== false && capAttempt < CAPTURE_MAX_ATTEMPTS;
           debugLog(
             `?? [PERF] POST /captures attempt ${capAttempt} FAILED: ${capErr?.message || capErr}${
-              retryable ? ` — retrying in 1s` : ''
+              retryable ? ` — retrying in 1s` : ""
             }`,
           );
           if (!retryable) break;
@@ -6878,12 +7223,8 @@ function WellnessValleyApp() {
 
       // User left classify before POST finished — discard orphan unknown capture.
       const session = manualEntrySessionRef.current;
-      if (
-        session?.clientKey === instantToken &&
-        session.abandoned
-      ) {
-        const discardUserId =
-          resolvedUserIdForOrchestrate ?? user?.id ?? null;
+      if (session?.clientKey === instantToken && session.abandoned) {
+        const discardUserId = resolvedUserIdForOrchestrate ?? user?.id ?? null;
         if (discardUserId) {
           void deleteCapture({
             captureId: captureShare.id,
@@ -6915,7 +7256,8 @@ function WellnessValleyApp() {
           ...prev,
           captureId: captureShare.id,
           imageBase64: processedImage,
-          userId: prev.userId ?? resolvedUserIdForOrchestrate ?? user?.id ?? null,
+          userId:
+            prev.userId ?? resolvedUserIdForOrchestrate ?? user?.id ?? null,
         };
       });
       // Defer large localStorage write so it does not compete with first classify paint.
@@ -6949,7 +7291,6 @@ function WellnessValleyApp() {
       );
 
       return;
-
     } catch (err) {
       // Better error handling for undefined or missing error messages
       let errorMessage = "Unknown error occurred";
@@ -7462,7 +7803,9 @@ function WellnessValleyApp() {
           "? [saveUserToBackend] User saved successfully, isNewUser:",
           data.isNewUser,
         );
-        if (shouldOpenConsentGate(data.user?.consentRequired === true, data.user)) {
+        if (
+          shouldOpenConsentGate(data.user?.consentRequired === true, data.user)
+        ) {
           setShowConsentGate(true);
         }
 
@@ -7512,9 +7855,6 @@ function WellnessValleyApp() {
       // ? Set React gate FIRST ? this immediately shows Login screen
       // and blocks any Firebase re-auth callbacks from re-logging in
       setForceLoggedOut(true);
-      if (typeof document !== 'undefined') {
-        document.documentElement.classList.remove('premium-theme');
-      }
 
       // Clear the fresh sign-in flag immediately to prevent re-login issues
       sessionStorage.removeItem("freshGoogleSignIn");
@@ -7618,7 +7958,11 @@ function WellnessValleyApp() {
     try {
       const preview = otpUserRaw ? JSON.parse(otpUserRaw) : null;
       const phoneHint =
-        preview?.phoneNumber || preview?.PhoneNumber || preview?.phone || preview?.Phone || "";
+        preview?.phoneNumber ||
+        preview?.PhoneNumber ||
+        preview?.phone ||
+        preview?.Phone ||
+        "";
       if (isDemoPhone(phoneHint)) {
         Session.clearSetupSkipped();
         Session.clearCoachOtpVerified();
@@ -7704,7 +8048,10 @@ function WellnessValleyApp() {
         // so we never flash Login → consent/home.
         const needsConsent =
           isFlagEnabled("ff.consent-gate") &&
-          shouldOpenConsentGate(parsedUser?.consentRequired === true, parsedUser);
+          shouldOpenConsentGate(
+            parsedUser?.consentRequired === true,
+            parsedUser,
+          );
         setShowConsentGate(needsConsent);
         setUser(snapshotUserWithDbId(parsedUser));
         setIsOtpVerified(true);
@@ -7780,8 +8127,11 @@ function WellnessValleyApp() {
         policy={versionPolicy.policy}
         onUpdateNow={mandatoryUpdate.retryUpdate}
         playUnavailable={mandatoryUpdate.playUnavailable}
-        androidUpdating={mandatoryUpdate.phase === 'play_flow' || mandatoryUpdate.phase === 'starting'}
-        awaitingRetry={mandatoryUpdate.phase === 'awaiting_retry'}
+        androidUpdating={
+          mandatoryUpdate.phase === "play_flow" ||
+          mandatoryUpdate.phase === "starting"
+        }
+        awaitingRetry={mandatoryUpdate.phase === "awaiting_retry"}
       />
     );
   }
@@ -7807,33 +8157,33 @@ function WellnessValleyApp() {
       <>
         {alertModalPortal}
         <Suspense
-        fallback={
-          <div
-            className="fixed inset-0 z-[999999] flex items-center justify-center bg-white"
-            aria-busy="true"
-            aria-label="Loading verification screen"
-          >
-            <LoadingSpinner />
-          </div>
-        }
-      >
-        <ValidateOTP
-          key="reactivation"
-          isReactivationFlow
-          userEmail={
-            user?.email || user?.Email || Session.getUserEmail() || ""
+          fallback={
+            <div
+              className="fixed inset-0 z-[999999] flex items-center justify-center bg-white"
+              aria-busy="true"
+              aria-label="Loading verification screen"
+            >
+              <LoadingSpinner />
+            </div>
           }
-          coachName={inactiveCoachName || undefined}
-          onClose={() => {
-            isInactiveReactivationFlowRef.current = false;
-            setShowValidateOTP(false);
-            setIsInactiveReactivationFlow(false);
-            handleSignOut();
-          }}
-          onSuccess={handleInactiveReactivationSuccess}
-          onLogout={handleSignOut}
-        />
-      </Suspense>
+        >
+          <ValidateOTP
+            key="reactivation"
+            isReactivationFlow
+            userEmail={
+              user?.email || user?.Email || Session.getUserEmail() || ""
+            }
+            coachName={inactiveCoachName || undefined}
+            onClose={() => {
+              isInactiveReactivationFlowRef.current = false;
+              setShowValidateOTP(false);
+              setIsInactiveReactivationFlow(false);
+              handleSignOut();
+            }}
+            onSuccess={handleInactiveReactivationSuccess}
+            onLogout={handleSignOut}
+          />
+        </Suspense>
       </>
     );
   }
@@ -7902,9 +8252,13 @@ function WellnessValleyApp() {
     isOtpVerified
   ) {
     const consentUserId = user.id || user.UserId || user.userId;
-    const consentEmail = user.email || user.Email || Session.getUserEmail() || "";
+    const consentEmail =
+      user.email || user.Email || Session.getUserEmail() || "";
     const consentPhone = user.phone || user.PhoneNumber || "";
-    const identityLabel = consentPhone || consentEmail || (consentUserId ? `User #${consentUserId}` : "");
+    const identityLabel =
+      consentPhone ||
+      consentEmail ||
+      (consentUserId ? `User #${consentUserId}` : "");
     return (
       <ConsentForm
         mode="post-auth"
@@ -7937,7 +8291,11 @@ function WellnessValleyApp() {
             setUser((prev) => {
               if (!prev) return prev;
               const next = { ...prev, consentRequired: false };
-              try { Session.setOtpUser(next); } catch { /* non-fatal */ }
+              try {
+                Session.setOtpUser(next);
+              } catch {
+                /* non-fatal */
+              }
               return next;
             });
             setShowConsentGate(false);
@@ -7946,8 +8304,8 @@ function WellnessValleyApp() {
               isOpen: true,
               title: "Consent required",
               message:
-                err?.message
-                || "Could not save your consent. Please try again.",
+                err?.message ||
+                "Could not save your consent. Please try again.",
               type: "error",
               confirmText: "OK",
             });
@@ -8093,139 +8451,152 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage={null}
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
         />
         <div className="ios-scroll-body">
-          <ProfilePageErrorBoundary onBack={() => navigateTo('home')}>
-          <UserProfilePage
-            user={user}
-            userRole={userRole}
-            allowedPages={navAccessPages}
-            onBack={() => navigateTo('home')}
-            onSignOut={handleSignOut}
-            onProfileUpdate={(profileData) => {
-              const email = profileData?.email
-                || user?.email
-                || Session.getUserEmail()
-                || "";
-              if (profileData?.email) {
-                Session.setUserEmail(profileData.email);
-              }
-              if (profileData?.adopted && profileData?.userId) {
-                Session.setDbUserId(profileData.userId);
-                clearUserIdCache();
-              }
-              // Persist otpUser so refresh restores the recovered account
-              // (same pattern as OnboardingIdentityPage). Without this, refresh
-              // reloads the pre-recover id/email from localStorage.
-              if (profileData?.email || profileData?.adopted) {
-                const cachedRaw = Session.getOtpUserRaw();
-                if (cachedRaw) {
-                  try {
-                    const cached = JSON.parse(cachedRaw);
-                    Session.setOtpUser({
-                      ...cached,
-                      ...(profileData.email
-                        ? { email: profileData.email, Email: profileData.email }
+          <ProfilePageErrorBoundary onBack={() => navigateTo("home")}>
+            <UserProfilePage
+              user={user}
+              userRole={userRole}
+              allowedPages={navAccessPages}
+              onBack={() => navigateTo("home")}
+              onSignOut={handleSignOut}
+              onProfileUpdate={(profileData) => {
+                const email =
+                  profileData?.email ||
+                  user?.email ||
+                  Session.getUserEmail() ||
+                  "";
+                if (profileData?.email) {
+                  Session.setUserEmail(profileData.email);
+                }
+                if (profileData?.adopted && profileData?.userId) {
+                  Session.setDbUserId(profileData.userId);
+                  clearUserIdCache();
+                }
+                // Persist otpUser so refresh restores the recovered account
+                // (same pattern as OnboardingIdentityPage). Without this, refresh
+                // reloads the pre-recover id/email from localStorage.
+                if (profileData?.email || profileData?.adopted) {
+                  const cachedRaw = Session.getOtpUserRaw();
+                  if (cachedRaw) {
+                    try {
+                      const cached = JSON.parse(cachedRaw);
+                      Session.setOtpUser({
+                        ...cached,
+                        ...(profileData.email
+                          ? {
+                              email: profileData.email,
+                              Email: profileData.email,
+                            }
+                          : {}),
+                        ...(profileData.adopted && profileData.userId
+                          ? {
+                              id: profileData.userId,
+                              UserId: profileData.userId,
+                              userId: profileData.userId,
+                            }
+                          : {}),
+                        ...(profileData.phone
+                          ? {
+                              phone: profileData.phone,
+                              phoneNumber: profileData.phone,
+                              PhoneNumber: profileData.phone,
+                            }
+                          : {}),
+                        ...(profileData.name?.trim()
+                          ? {
+                              username: profileData.name.trim(),
+                              userName: profileData.name.trim(),
+                              UserName: profileData.name.trim(),
+                            }
+                          : {}),
+                      });
+                    } catch {
+                      /* non-fatal */
+                    }
+                  }
+                }
+                if (profileData?.email || profileData?.adopted) {
+                  setUser((prevUser) => {
+                    if (!prevUser) return prevUser;
+                    return {
+                      ...prevUser,
+                      email: profileData.email || prevUser.email,
+                      Email: profileData.email || prevUser.Email,
+                      ...(profileData.name?.trim()
+                        ? {
+                            username: profileData.name.trim(),
+                            userName: profileData.name.trim(),
+                            displayName: profileData.name.trim(),
+                          }
                         : {}),
                       ...(profileData.adopted && profileData.userId
                         ? {
-                          id: profileData.userId,
-                          UserId: profileData.userId,
-                          userId: profileData.userId,
-                        }
+                            id: profileData.userId,
+                            UserId: profileData.userId,
+                            userId: profileData.userId,
+                            phone: profileData.phone || prevUser.phone,
+                            phoneNumber:
+                              profileData.phone || prevUser.phoneNumber,
+                          }
                         : {}),
-                      ...(profileData.phone
-                        ? {
-                          phone: profileData.phone,
-                          phoneNumber: profileData.phone,
-                          PhoneNumber: profileData.phone,
-                        }
-                        : {}),
-                      ...(profileData.name?.trim()
-                        ? {
-                          username: profileData.name.trim(),
-                          userName: profileData.name.trim(),
-                          UserName: profileData.name.trim(),
-                        }
-                        : {}),
-                    });
-                  } catch { /* non-fatal */ }
+                    };
+                  });
                 }
-              }
-              if (profileData?.email || profileData?.adopted) {
-                setUser((prevUser) => {
-                  if (!prevUser) return prevUser;
-                  return {
-                    ...prevUser,
-                    email: profileData.email || prevUser.email,
-                    Email: profileData.email || prevUser.Email,
-                    ...(profileData.name?.trim()
-                      ? {
-                        username: profileData.name.trim(),
-                        userName: profileData.name.trim(),
-                        displayName: profileData.name.trim(),
-                      }
-                      : {}),
-                    ...(profileData.adopted && profileData.userId
-                      ? {
-                        id: profileData.userId,
-                        UserId: profileData.userId,
-                        userId: profileData.userId,
-                        phone: profileData.phone || prevUser.phone,
-                        phoneNumber: profileData.phone || prevUser.phoneNumber,
-                      }
-                      : {}),
-                  };
+                profileCompletedRef.current = false;
+                // silent: stay on My Profile — non-silent sets profileChecking and
+                // swaps the whole app to the auth bridge (looks like a full reload).
+                checkProfileCompletion(email, user, {
+                  afterSave: true,
+                  silent: true,
                 });
-              }
-              profileCompletedRef.current = false;
-              // silent: stay on My Profile — non-silent sets profileChecking and
-              // swaps the whole app to the auth bridge (looks like a full reload).
-              checkProfileCompletion(email, user, { afterSave: true, silent: true });
-              if (profileData?.name?.trim()) {
-                setSavedUserName(profileData.name.trim());
-                if (email) cacheProfileUserName(email, profileData.name);
-              }
-              // Keep share cards + any prop-drilled avatars on the same photo source.
-              if (profileData?.profileImage) {
-                setSavedProfileImage(profileData.profileImage);
-                setUser((prevUser) => ({
-                  ...prevUser,
-                  profileImage: profileData.profileImage,
-                  ProfileImage: profileData.profileImage,
-                  photoURL: profileData.profileImage,
-                }));
-              }
-              if (profileData?.bmr || profileData?.physicalActivityLevel) {
-                setBmrUpdateKey((prev) => prev + 1);
-              }
-              if (profileData?.physicalActivityLevel) {
-                physicalActivityConfirmedRef.current = true;
-              }
-              if (profileData?.teamSearchRefresh) {
-                setTeamSearchRefreshKey((k) => k + 1);
-              }
-              // Increment profileKey so Header re-fetches avatar/name
-              setHeaderProfileKey((k) => k + 1);
-              // Refresh Home cards under the profile overlay (no full-app gate).
-              triggerNutritionRefresh({ immediate: true, source: 'profile-update' });
-              setBodyParamsRefreshKey((k) => k + 1);
-            }}
-          />
+                if (profileData?.name?.trim()) {
+                  setSavedUserName(profileData.name.trim());
+                  if (email) cacheProfileUserName(email, profileData.name);
+                }
+                // Keep share cards + any prop-drilled avatars on the same photo source.
+                if (profileData?.profileImage) {
+                  setSavedProfileImage(profileData.profileImage);
+                  setUser((prevUser) => ({
+                    ...prevUser,
+                    profileImage: profileData.profileImage,
+                    ProfileImage: profileData.profileImage,
+                    photoURL: profileData.profileImage,
+                  }));
+                }
+                if (profileData?.bmr || profileData?.physicalActivityLevel) {
+                  setBmrUpdateKey((prev) => prev + 1);
+                }
+                if (profileData?.physicalActivityLevel) {
+                  physicalActivityConfirmedRef.current = true;
+                }
+                if (profileData?.teamSearchRefresh) {
+                  setTeamSearchRefreshKey((k) => k + 1);
+                }
+                // Increment profileKey so Header re-fetches avatar/name
+                setHeaderProfileKey((k) => k + 1);
+                // Refresh Home cards under the profile overlay (no full-app gate).
+                triggerNutritionRefresh({
+                  immediate: true,
+                  source: "profile-update",
+                });
+                setBodyParamsRefreshKey((k) => k + 1);
+              }}
+            />
           </ProfilePageErrorBoundary>
         </div>
       </div>
@@ -8246,25 +8617,26 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="dashboard"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8290,7 +8662,7 @@ function WellnessValleyApp() {
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
@@ -8307,25 +8679,26 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="counselling"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8339,11 +8712,11 @@ function WellnessValleyApp() {
                 setHeaderProfileKey((k) => k + 1);
                 setBmrUpdateKey((k) => k + 1);
               }}
-              onBack={() => navigateTo('home')}
+              onBack={() => navigateTo("home")}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
@@ -8360,25 +8733,26 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="enrollment"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8394,13 +8768,13 @@ function WellnessValleyApp() {
               onBack={() => {
                 enrollmentHistoryPushedRef.current = false;
                 setActiveOverlayPage(null);
-                window.history.replaceState({ wvPage: 'main' }, '');
-                Session.setCurrentPage('main');
+                window.history.replaceState({ wvPage: "main" }, "");
+                Session.setCurrentPage("main");
               }}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
@@ -8417,25 +8791,26 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="activity-report"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8445,13 +8820,13 @@ function WellnessValleyApp() {
               user={user}
               userRole={userRole}
               apiBaseUrl={apiBaseUrl}
-              tabVisitKey={tabVisitKeys['activity-report'] ?? 0}
+              tabVisitKey={tabVisitKeys["activity-report"] ?? 0}
               teamSearchRefreshKey={teamSearchRefreshKey}
-              onBack={() => navigateTo('home')}
+              onBack={() => navigateTo("home")}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
@@ -8463,25 +8838,26 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="activity-report"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8494,9 +8870,10 @@ function WellnessValleyApp() {
               onBack={() => {
                 setShowActivityTimeReport(false);
                 setActiveOverlayPage(null);
-                Session.setCurrentPage('main');
+                Session.setCurrentPage("main");
                 const currentWvPage = window.history.state?.wvPage;
-                if (currentWvPage && currentWvPage !== 'main') window.history.back();
+                if (currentWvPage && currentWvPage !== "main")
+                  window.history.back();
               }}
             />
           </Suspense>
@@ -8513,61 +8890,59 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-[#e8f5e9]"
       >
-          <Header
-            user={user}
-            userRole={userRole}
-            allowedPages={navAccessPages}
-            activePage="physical-club"
-            onShowHome={() => navigateTo('home')}
-            onShowEvents={() => navigateTo('events')}
-            onShowBackgroundHistory={() => navigateTo('dashboard')}
-            onShowWellnessEnrollment={() => navigateTo('enrollment')}
-            onShowWellnessCounselling={() => navigateTo('counselling')}
-            onShowNutritionCentersMap={() => navigateTo('physical-club')}
-            onShowActivityReport={() => navigateTo('activity-report')}
-            onShowTestimonials={() => navigateTo('testimonials')}
-            onShowBroadcast={() => navigateTo('broadcast')}
-            onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-            onShowEventCheckIn={() => navigateTo('event-check-in')}
-            onShowReports={() => navigateTo('reports')}
-            onOpenProfile={() => navigateTo('profile')}
-            profileKey={headerProfileKey}
+        <Header
+          user={user}
+          userRole={userRole}
+          allowedPages={navAccessPages}
+          activePage="physical-club"
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
+          profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
-          />
-          <div className="ios-scroll-body">
-            <Suspense fallback={<LoadingSpinner message="Loading nutrition centers map..." />}>
-              <NutritionCentersMap
-                embedded
-                user={user}
-                tabVisitKey={tabVisitKeys['physical-club'] ?? 0}
-                mineFocusKey={clubMineFocusKey}
-                savedCenter={savedClub}
-                onSavedCenterConsumed={() => setSavedClub(null)}
-                onBack={() => navigateTo('home')}
-                onEditCenter={(center) => {
-                  setForceCompleteClub(false);
-                  setEditCenterData(center);
-                  setShowRegisterCenter(true);
-                }}
-                onForceCompleteCenter={(center) => {
-                  setForceCompleteClub(true);
-                  setEditCenterData(center);
-                  setShowRegisterCenter(true);
-                }}
-                onRegisterCenter={() => {
-                  setForceCompleteClub(false);
-                  setEditCenterData(null);
-                  setShowRegisterCenter(true);
-                }}
-              />
-            </Suspense>
-          </div>
+        />
+        <div className="ios-scroll-body">
+          <Suspense
+            fallback={
+              <LoadingSpinner message="Loading nutrition centers map..." />
+            }
+          >
+            <NutritionCentersMap
+              embedded
+              user={user}
+              tabVisitKey={tabVisitKeys["physical-club"] ?? 0}
+              mineFocusKey={clubMineFocusKey}
+              savedCenter={savedClub}
+              onSavedCenterConsumed={() => setSavedClub(null)}
+              onBack={() => navigateTo("home")}
+              onEditCenter={(center) => {
+                setEditCenterData(center);
+                setShowRegisterCenter(true);
+              }}
+              onRegisterCenter={() => {
+                setEditCenterData(null);
+                setShowRegisterCenter(true);
+              }}
+            />
+          </Suspense>
+        </div>
         {showRegisterCenter && (
           <Suspense fallback={null}>
             <NutritionCenterRegistration
@@ -8584,7 +8959,7 @@ function WellnessValleyApp() {
             />
           </Suspense>
         )}
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
@@ -8601,54 +8976,57 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="testimonials"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
         <div className="ios-scroll-body">
-          <Suspense fallback={<LoadingSpinner message="Loading testimonials�" />}>
+          <Suspense
+            fallback={<LoadingSpinner message="Loading testimonials�" />}
+          >
             <TestimonialsPage
               user={{
                 userId: user?.id ?? userContext?.userId ?? null,
                 userName:
-                  savedUserName
-                  || user?.userName
-                  || user?.username
-                  || user?.displayName
-                  || user?.name
-                  || null,
+                  savedUserName ||
+                  user?.userName ||
+                  user?.username ||
+                  user?.displayName ||
+                  user?.name ||
+                  null,
                 profileImage: savedProfileImage || user?.photoURL || null,
                 phoneNumber: user?.phoneNumber || user?.PhoneNumber || null,
               }}
               userRole={userRole}
               tabVisitKey={tabVisitKeys.testimonials ?? 0}
-              onBack={() => navigateTo('home')}
+              onBack={() => navigateTo("home")}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
-  if (showEvents && isFlagEnabled('ff.events')) {
+  if (showEvents && isFlagEnabled("ff.events")) {
     keepAlivePanels.push(
       <KeepAlivePanel
         key="ka-events"
@@ -8661,34 +9039,39 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="events"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
         <div className="ios-scroll-body">
-          <EventsPage user={user} initialTab={eventsInitialTab} allowedPages={navAccessPages} />
+          <EventsPage
+            user={user}
+            initialTab={eventsInitialTab}
+            allowedPages={navAccessPages}
+          />
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
-  if (showBroadcast && isFlagEnabled('ff.broadcast')) {
+  if (showBroadcast && isFlagEnabled("ff.broadcast")) {
     keepAlivePanels.push(
       <KeepAlivePanel
         key="ka-broadcast"
@@ -8701,38 +9084,41 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="broadcast"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
         <div className="ios-scroll-body">
-          <Suspense fallback={<LoadingSpinner message="Loading BroadCast..." />}>
+          <Suspense
+            fallback={<LoadingSpinner message="Loading BroadCast..." />}
+          >
             <BroadcastPage />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
-  if (showCreateEvent && isFlagEnabled('ff.create-event')) {
+  if (showCreateEvent && isFlagEnabled("ff.create-event")) {
     keepAlivePanels.push(
       <KeepAlivePanel
         key="ka-create-event"
@@ -8744,39 +9130,44 @@ function WellnessValleyApp() {
           user={user}
           userRole={userRole}
           allowedPages={navAccessPages}
-          activePage={createEventTab === 'checkin' ? 'event-check-in' : 'create-event'}
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          activePage={
+            createEventTab === "checkin" ? "event-check-in" : "create-event"
+          }
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
         <div className="ios-scroll-body">
-          <Suspense fallback={<LoadingSpinner message="Loading Create Event..." />}>
+          <Suspense
+            fallback={<LoadingSpinner message="Loading Create Event..." />}
+          >
             <CreateEventPage user={user} initialTab={createEventTab} />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
-  if (showPaidFeatures && isFlagEnabled('ff.coach-portfolio')) {
+  if (showPaidFeatures && isFlagEnabled("ff.coach-portfolio")) {
     keepAlivePanels.push(
       <KeepAlivePanel
         key="ka-paid-features"
@@ -8789,41 +9180,43 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="paid-features"
-          onShowHome={() => navigateTo('home')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
         <div className="ios-scroll-body">
-          <Suspense fallback={<LoadingSpinner message="Loading Paid Feature..." />}>
+          <Suspense
+            fallback={<LoadingSpinner message="Loading Paid Feature..." />}
+          >
             <PaidFeaturesPage
               userId={user?.id || user?.UserId || user?.userId || null}
               allowedPages={navAccessPages}
-              onClose={() => navigateTo('home')}
+              onClose={() => navigateTo("home")}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
-
   }
 
-  if (showMapBusiness && isFlagEnabled('ff.gbp-listing')) {
+  if (showMapBusiness && isFlagEnabled("ff.gbp-listing")) {
     keepAlivePanels.push(
       <KeepAlivePanel
         key="ka-map-business"
@@ -8836,41 +9229,48 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="map-business"
-          onShowHome={() => navigateTo('home')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
         <div className="ios-scroll-body">
-          <Suspense fallback={<LoadingSpinner message="Loading Google Map Business..." />}>
+          <Suspense
+            fallback={
+              <LoadingSpinner message="Loading Google Map Business..." />
+            }
+          >
             <MapBusinessNavPage
               userId={user?.id || user?.UserId || user?.userId || null}
-              onClose={() => navigateTo('home')}
+              onClose={() => navigateTo("home")}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
   if (showAdminConfigSetup && adminLikeRole) {
     exclusiveOverlay = exclusiveOverlay ?? (
-      <Suspense fallback={<LoadingSpinner message="Loading Admin Config Setup..." />}>
+      <Suspense
+        fallback={<LoadingSpinner message="Loading Admin Config Setup..." />}
+      >
         <AdminConfigSetup
           user={user}
           apiBaseUrl={apiBaseUrl}
@@ -8882,7 +9282,8 @@ function WellnessValleyApp() {
             void reloadNavAccess();
             refreshOnTabFocus();
             const currentWvPage = window.history.state?.wvPage;
-            if (currentWvPage && currentWvPage !== 'main') window.history.back();
+            if (currentWvPage && currentWvPage !== "main")
+              window.history.back();
           }}
         />
       </Suspense>
@@ -8924,15 +9325,16 @@ function WellnessValleyApp() {
             }
             keepHomeFoodPreviewRef.current = false;
             setActiveOverlayPage(null);
-            Session.setCurrentPage('main');
+            Session.setCurrentPage("main");
             // Always land on Home — history.back() can pop to a stale Diary entry.
-            window.history.replaceState({ wvPage: 'main' }, '');
+            window.history.replaceState({ wvPage: "main" }, "");
           }}
           onSaved={async (shareMeta) => {
             // Read image before onBack clears payload (exit awaits onSaved then onBack).
             // Do NOT refresh score here — ManualEntryPage refreshes after DB promote/save
             // so Home + sheet do not lock in a pre-save total.
-            const image = shareMeta?.shareImage || manualEntryPayload?.imageBase64;
+            const image =
+              shareMeta?.shareImage || manualEntryPayload?.imageBase64;
             if (shareMeta?.aiHomeResult?.cardData) {
               keepHomeFoodPreviewRef.current = true;
               const {
@@ -8942,24 +9344,28 @@ function WellnessValleyApp() {
                 foodNames,
               } = shareMeta.aiHomeResult;
               setNutritionData(cardData);
-              setImageType('food');
+              setImageType("food");
               setImagePreview(aiImage || image);
               setSelectedImage(null);
               setSavedNutritionMealId(mealId || null);
-              setDetectedFoodNames(
-                Array.isArray(foodNames) ? foodNames : [],
-              );
+              setDetectedFoodNames(Array.isArray(foodNames) ? foodNames : []);
               processedImageRef.current = aiImage || image || null;
             }
             await shareCaptureAfterClassify(image, {
               activityCaption: shareMeta?.activityCaption || null,
-              currentMarathonDay0Weight: shareMeta?.currentMarathonDay0Weight ?? null,
+              currentMarathonDay0Weight:
+                shareMeta?.currentMarathonDay0Weight ?? null,
               wellnessScore: shareMeta?.wellnessScore ?? null,
             });
           }}
           onToast={(msg) => showToast(msg)}
           originalCapturedAt={manualEntryPayload.originalCapturedAt ?? null}
-          onStartBackgroundAi={({ reservationId, captureId, imageBase64, userId: uid }) => {
+          onStartBackgroundAi={({
+            reservationId,
+            captureId,
+            imageBase64,
+            userId: uid,
+          }) => {
             startBackgroundCaptureAi({
               captureId,
               imageBase64,
@@ -8972,9 +9378,11 @@ function WellnessValleyApp() {
     );
   }
 
-  if (showWellnessScore && isFlagEnabled('ff.wellness-score-sheet')) {
+  if (showWellnessScore && isFlagEnabled("ff.wellness-score-sheet")) {
     exclusiveOverlay = exclusiveOverlay ?? (
-      <Suspense fallback={<LoadingSpinner message="Loading Wellness Score..." />}>
+      <Suspense
+        fallback={<LoadingSpinner message="Loading Wellness Score..." />}
+      >
         <WellnessScorePage
           key={wellnessScoreSession}
           user={user}
@@ -9002,12 +9410,15 @@ function WellnessValleyApp() {
             // Record activity first, then seed with that watermark so the
             // Home invalidate+refetch restores this pin instead of wiping it
             // (old order seeded then refresh cleared the seed → Home stayed stale).
-            triggerNutritionRefresh({ immediate: true, source: 'wellness-score-closed' });
+            triggerNutritionRefresh({
+              immediate: true,
+              source: "wellness-score-closed",
+            });
             if (
-              rangeOpts.scoreData
-              && rangeOpts.userId
-              && rangeOpts.scoreDate
-              && !rangeOpts.isMultiDay
+              rangeOpts.scoreData &&
+              rangeOpts.userId &&
+              rangeOpts.scoreDate &&
+              !rangeOpts.isMultiDay
             ) {
               seedDailyWellnessScoreCache(
                 rangeOpts.userId,
@@ -9016,7 +9427,8 @@ function WellnessValleyApp() {
               );
             }
             const currentWvPage = window.history.state?.wvPage;
-            if (currentWvPage && currentWvPage !== 'main') window.history.back();
+            if (currentWvPage && currentWvPage !== "main")
+              window.history.back();
           }}
         />
       </Suspense>
@@ -9024,9 +9436,9 @@ function WellnessValleyApp() {
   }
 
   if (
-    showReports
-    && isFlagEnabled('ff.reports-module')
-    && canAccessReportsModule(userRole)
+    showReports &&
+    isFlagEnabled("ff.reports-module") &&
+    canAccessReportsModule(userRole)
   ) {
     keepAlivePanels.push(
       <KeepAlivePanel
@@ -9040,25 +9452,26 @@ function WellnessValleyApp() {
           userRole={userRole}
           allowedPages={navAccessPages}
           activePage="reports"
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onOpenProfile={() => navigateTo('profile')}
+          onShowHome={() => navigateTo("home")}
+          onShowEvents={() => navigateTo("events")}
+          onShowBackgroundHistory={() => navigateTo("dashboard")}
+          onShowWellnessEnrollment={() => navigateTo("enrollment")}
+          onShowWellnessCounselling={() => navigateTo("counselling")}
+          onShowNutritionCentersMap={() => navigateTo("physical-club")}
+          onShowActivityReport={() => navigateTo("activity-report")}
+          onShowTestimonials={() => navigateTo("testimonials")}
+          onShowBroadcast={() => navigateTo("broadcast")}
+          onShowCreateEvent={() => navigateTo("create-event")}
+          onShowPaidFeatures={() => navigateTo("paid-features")}
+          onShowMapBusiness={() => navigateTo("map-business")}
+          onShowEventCheckIn={() => navigateTo("event-check-in")}
+          onShowReports={() => navigateTo("reports")}
+          onOpenProfile={() => navigateTo("profile")}
           profileKey={headerProfileKey}
           isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
+            lastWeight && idealWeight
+              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9070,11 +9483,11 @@ function WellnessValleyApp() {
               tabVisitKey={tabVisitKeys.reports ?? 0}
               teamSearchRefreshKey={teamSearchRefreshKey}
               initialTab={reportsDashboardTab}
-              onLeave={() => navigateTo('home')}
+              onLeave={() => navigateTo("home")}
             />
           </Suspense>
         </div>
-      </KeepAlivePanel>
+      </KeepAlivePanel>,
     );
   }
 
@@ -9084,104 +9497,116 @@ function WellnessValleyApp() {
     <>
       <NetworkStatusNotice />
       <div
-        style={{ display: overlayVisible ? 'none' : undefined }}
+        style={{ display: overlayVisible ? "none" : undefined }}
         aria-hidden={overlayVisible}
       >
-    <LocationGuard>
-      <div
-        className="ios-full-page"
-        style={{
-          background: 'var(--wv-page-wash)',
-        }}
-      >
-        {/* -- Permission denied modal (canRequest: true) ---------------------
+        <LocationGuard>
+          <div
+            className="ios-full-page"
+            style={{
+              background: "var(--wv-page-wash)",
+            }}
+          >
+            {/* -- Permission denied modal (canRequest: true) ---------------------
           Location only. Camera must NEVER use this gate (App Store 5.1.1(iv)).
           Small overlay card: "<Perm> permission is required to continue."
           [ Allow Again ] immediately re-invokes the native OS dialog.
           [ Exit ] closes the app. */}
-        {/* Legacy hard gates disabled for Camera/Photos/Location (5.1.1(iv)).
+            {/* Legacy hard gates disabled for Camera/Photos/Location (5.1.1(iv)).
           Soft Settings notices use CameraPermissionNeededModal below. */}
-        {false && activePermission?.canRequest === true && (
-          <PermissionDeniedModal
-            type={activePermission.type}
-            config={PermissionManager.PERMISSION_CONFIG[activePermission.type]}
-            onAllow={() => handlePermissionAllow(activePermission.type)}
-            onExit={() => { import('@capacitor/app').then(({ App: CApp }) => CApp.exitApp()); }}
-            loading={permissionDialogLoading}
-          />
-        )}
-        {false && activePermission?.canRequest === false && (
-          <PermissionBlockedPage
-            type={activePermission.type}
-            config={PermissionManager.PERMISSION_CONFIG[activePermission.type]}
-            onOpenSettings={() => PermissionManager.openAppSettings()}
-            onExit={() => { import('@capacitor/app').then(({ App: CApp }) => CApp.exitApp()); }}
-          />
-        )}
+            {false && activePermission?.canRequest === true && (
+              <PermissionDeniedModal
+                type={activePermission.type}
+                config={
+                  PermissionManager.PERMISSION_CONFIG[activePermission.type]
+                }
+                onAllow={() => handlePermissionAllow(activePermission.type)}
+                onExit={() => {
+                  import("@capacitor/app").then(({ App: CApp }) =>
+                    CApp.exitApp(),
+                  );
+                }}
+                loading={permissionDialogLoading}
+              />
+            )}
+            {false && activePermission?.canRequest === false && (
+              <PermissionBlockedPage
+                type={activePermission.type}
+                config={
+                  PermissionManager.PERMISSION_CONFIG[activePermission.type]
+                }
+                onOpenSettings={() => PermissionManager.openAppSettings()}
+                onExit={() => {
+                  import("@capacitor/app").then(({ App: CApp }) =>
+                    CApp.exitApp(),
+                  );
+                }}
+              />
+            )}
 
-        {/* Camera feature-use notice — dismissible; Settings link only.
+            {/* Camera feature-use notice — dismissible; Settings link only.
           Shown when the user taps Take Photo after Camera was denied.
           Never "Allow Again" / never Exit / never blocks the whole app. */}
-        {mediaPermissionNeeded && (
-          <CameraPermissionNeededModal
-            kind={mediaPermissionNeeded}
-            onOpenSettings={async () => {
-              try {
-                if (mediaPermissionNeeded === 'location') {
-                  await nativeLifecycle.openLocationPermissionSettings();
-                } else {
-                  await PermissionManager.openAppSettings();
-                }
-              } catch (err) {
-                console.warn('[App] openAppSettings failed:', err);
-              } finally {
-                setMediaPermissionNeeded(null);
-              }
-            }}
-            onDismiss={() => setMediaPermissionNeeded(null)}
-          />
-        )}
+            {mediaPermissionNeeded && (
+              <CameraPermissionNeededModal
+                kind={mediaPermissionNeeded}
+                onOpenSettings={async () => {
+                  try {
+                    if (mediaPermissionNeeded === "location") {
+                      await nativeLifecycle.openLocationPermissionSettings();
+                    } else {
+                      await PermissionManager.openAppSettings();
+                    }
+                  } catch (err) {
+                    console.warn("[App] openAppSettings failed:", err);
+                  } finally {
+                    setMediaPermissionNeeded(null);
+                  }
+                }}
+                onDismiss={() => setMediaPermissionNeeded(null)}
+              />
+            )}
 
-        {/* GPS hard-block disabled (App Store 5.1.1(iv) — do not trap the app).
+            {/* GPS hard-block disabled (App Store 5.1.1(iv) — do not trap the app).
           Location Services issues are handled at feature use with a soft notice. */}
-        {false && showGpsRequired && (
-          <GpsRequiredModal
-            platform={Capacitor.getPlatform()}
-            onOpenSettings={() => nativeLifecycle.openLocationSettings()}
-          />
-        )}
-        {/* Launch overlay � covers the home screen from app start until the
+            {false && showGpsRequired && (
+              <GpsRequiredModal
+                platform={Capacitor.getPlatform()}
+                onOpenSettings={() => nativeLifecycle.openLocationSettings()}
+              />
+            )}
+            {/* Launch overlay � covers the home screen from app start until the
           native camera overlay appears. Looks identical to the native splash
           (white + centred logo) so the transition is seamless: native splash
           fades, our overlay is already there, then camera opens on top.
           Dismissed right before openCamera() is called (see camera effect). */}
-        {showLaunchOverlay && (
-          <div
-            aria-hidden="true"
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 10000,
-              background: "#ffffff",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <img
-              src={wellnessValleyIcon}
-              alt=""
-              style={{ width: 120, height: 120, objectFit: "contain" }}
-            />
-          </div>
-        )}
+            {showLaunchOverlay && (
+              <div
+                aria-hidden="true"
+                style={{
+                  position: "fixed",
+                  inset: 0,
+                  zIndex: 10000,
+                  background: "#ffffff",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <img
+                  src={wellnessValleyIcon}
+                  alt=""
+                  style={{ width: 120, height: 120, objectFit: "contain" }}
+                />
+              </div>
+            )}
 
-        {/* ? Share-pending overlay � covers the home screen during the brief
+            {/* ? Share-pending overlay � covers the home screen during the brief
           window between native-camera close and WhatsApp share-sheet open.
           Glitter animations keep the user engaged so they don't navigate away. */}
-        {sharingPendingImage && (
-          <>
-            <style>{`
+            {sharingPendingImage && (
+              <>
+                <style>{`
             @keyframes _wb_shimmer {
               0%   { transform: translateX(-120%) skewX(-18deg); }
               100% { transform: translateX(350%)  skewX(-18deg); }
@@ -9210,1188 +9635,1357 @@ function WellnessValleyApp() {
             }
           `}</style>
 
-            <div
-              aria-hidden="true"
-              style={{
-                position: "fixed",
-                inset: 0,
-                zIndex: 9999,
-                background: "linear-gradient(160deg,#0a0a0a 0%,#111 100%)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "16px 12px 32px",
-                gap: 0,
-              }}
-            >
-              {/* -- Photo with shimmer + glow ring -- */}
-              <div
-                style={{
-                  position: "relative",
-                  maxWidth: "100%",
-                  width: "100%",
-                  flex: "1 1 auto",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 18,
-                  animation: "_wb_glow_pulse 2s ease-in-out infinite",
-                  overflow: "hidden",
-                }}
-              >
-                <img
-                  src={sharingPendingImage}
-                  alt=""
-                  style={{
-                    maxWidth: "100%",
-                    maxHeight: "100%",
-                    width: "100%",
-                    objectFit: "contain",
-                    display: "block",
-                    borderRadius: 18,
-                  }}
-                />
-
-                {/* Shimmer sweep */}
                 <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    overflow: "hidden",
-                    borderRadius: 18,
-                    pointerEvents: "none",
-                  }}
-                >
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      left: 0,
-                      width: "45%",
-                      height: "100%",
-                      background:
-                        "linear-gradient(90deg,transparent 0%,rgba(255,255,255,0.22) 50%,transparent 100%)",
-                      animation: "_wb_shimmer 1.7s ease-in-out infinite",
-                      animationDelay: "0.4s",
-                    }}
-                  />
-                </div>
-
-                {/* Sparkle particles � distributed across image width */}
-                {[
-                  { color: "#FFD700", left: "8%", delay: 0 },
-                  { color: "#FF69B4", left: "20%", delay: 0.25 },
-                  { color: "#00CFFF", left: "35%", delay: 0.1 },
-                  { color: "#7CFC00", left: "50%", delay: 0.45 },
-                  { color: "#FFD700", left: "63%", delay: 0.15 },
-                  { color: "#FF8C00", left: "76%", delay: 0.35 },
-                  { color: "#E88EFF", left: "88%", delay: 0.05 },
-                  { color: "#00CFFF", left: "30%", delay: 0.55 },
-                  { color: "#FFD700", left: "55%", delay: 0.65 },
-                  { color: "#FF69B4", left: "72%", delay: 0.3 },
-                ].map((p, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      position: "absolute",
-                      bottom: "8%",
-                      left: p.left,
-                      width: 7,
-                      height: 7,
-                      borderRadius: "50%",
-                      background: p.color,
-                      boxShadow: `0 0 6px 2px ${p.color}99`,
-                      animation: `_wb_sparkle ${
-                        1.3 + i * 0.12
-                      }s ease-out infinite`,
-                      animationDelay: `${p.delay}s`,
-                      pointerEvents: "none",
-                    }}
-                  />
-                ))}
-              </div>
-
-              {/* -- Bottom status pill -- */}
-              <div
-                style={{
-                  marginTop: 24,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                  background: "rgba(255,255,255,0.10)",
-                  backdropFilter: "blur(12px)",
-                  WebkitBackdropFilter: "blur(12px)",
-                  borderRadius: 999,
-                  padding: "11px 24px",
-                  border: "1px solid rgba(255,255,255,0.18)",
-                  animation:
-                    "_wb_pill_in 0.45s cubic-bezier(0.34,1.56,0.64,1) both",
-                  animationDelay: "0.1s",
-                  boxShadow: "0 4px 24px rgba(0,0,0,0.4)",
-                  flexShrink: 0,
-                }}
-              >
-                <Sparkles
-                  size={20}
-                  color="#FFD700"
                   aria-hidden="true"
                   style={{
-                    flexShrink: 0,
-                    animation: "_wb_stars_spin 3s linear infinite",
+                    position: "fixed",
+                    inset: 0,
+                    zIndex: 9999,
+                    background: "linear-gradient(160deg,#0a0a0a 0%,#111 100%)",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: "16px 12px 32px",
+                    gap: 0,
+                  }}
+                >
+                  {/* -- Photo with shimmer + glow ring -- */}
+                  <div
+                    style={{
+                      position: "relative",
+                      maxWidth: "100%",
+                      width: "100%",
+                      flex: "1 1 auto",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 18,
+                      animation: "_wb_glow_pulse 2s ease-in-out infinite",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <img
+                      src={sharingPendingImage}
+                      alt=""
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        width: "100%",
+                        objectFit: "contain",
+                        display: "block",
+                        borderRadius: 18,
+                      }}
+                    />
+
+                    {/* Shimmer sweep */}
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        overflow: "hidden",
+                        borderRadius: 18,
+                        pointerEvents: "none",
+                      }}
+                    >
+                      <div
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          left: 0,
+                          width: "45%",
+                          height: "100%",
+                          background:
+                            "linear-gradient(90deg,transparent 0%,rgba(255,255,255,0.22) 50%,transparent 100%)",
+                          animation: "_wb_shimmer 1.7s ease-in-out infinite",
+                          animationDelay: "0.4s",
+                        }}
+                      />
+                    </div>
+
+                    {/* Sparkle particles � distributed across image width */}
+                    {[
+                      { color: "#FFD700", left: "8%", delay: 0 },
+                      { color: "#FF69B4", left: "20%", delay: 0.25 },
+                      { color: "#00CFFF", left: "35%", delay: 0.1 },
+                      { color: "#7CFC00", left: "50%", delay: 0.45 },
+                      { color: "#FFD700", left: "63%", delay: 0.15 },
+                      { color: "#FF8C00", left: "76%", delay: 0.35 },
+                      { color: "#E88EFF", left: "88%", delay: 0.05 },
+                      { color: "#00CFFF", left: "30%", delay: 0.55 },
+                      { color: "#FFD700", left: "55%", delay: 0.65 },
+                      { color: "#FF69B4", left: "72%", delay: 0.3 },
+                    ].map((p, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          position: "absolute",
+                          bottom: "8%",
+                          left: p.left,
+                          width: 7,
+                          height: 7,
+                          borderRadius: "50%",
+                          background: p.color,
+                          boxShadow: `0 0 6px 2px ${p.color}99`,
+                          animation: `_wb_sparkle ${
+                            1.3 + i * 0.12
+                          }s ease-out infinite`,
+                          animationDelay: `${p.delay}s`,
+                          pointerEvents: "none",
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  {/* -- Bottom status pill -- */}
+                  <div
+                    style={{
+                      marginTop: 24,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      background: "rgba(255,255,255,0.10)",
+                      backdropFilter: "blur(12px)",
+                      WebkitBackdropFilter: "blur(12px)",
+                      borderRadius: 999,
+                      padding: "11px 24px",
+                      border: "1px solid rgba(255,255,255,0.18)",
+                      animation:
+                        "_wb_pill_in 0.45s cubic-bezier(0.34,1.56,0.64,1) both",
+                      animationDelay: "0.1s",
+                      boxShadow: "0 4px 24px rgba(0,0,0,0.4)",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Sparkles
+                      size={20}
+                      color="#FFD700"
+                      aria-hidden="true"
+                      style={{
+                        flexShrink: 0,
+                        animation: "_wb_stars_spin 3s linear infinite",
+                      }}
+                    />
+
+                    <span
+                      style={{
+                        color: "#fff",
+                        fontSize: 14,
+                        fontWeight: 700,
+                        letterSpacing: 0.3,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      Getting ready to share
+                    </span>
+
+                    {/* Bouncing dots */}
+                    <div
+                      style={{ display: "flex", gap: 5, alignItems: "center" }}
+                    >
+                      {[0, 1, 2].map((i) => (
+                        <div
+                          key={i}
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: "50%",
+                            background: "#FFD700",
+                            boxShadow: "0 0 4px 1px #FFD70088",
+                            animation: "_wb_dot 1.3s ease-in-out infinite",
+                            animationDelay: `${i * 0.22}s`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+            <Header
+              user={user}
+              userRole={userRole}
+              allowedPages={navAccessPages}
+              onShowBackgroundHistory={() => navigateTo("dashboard")}
+              onShowHome={() => navigateTo("home")}
+              onShowEvents={() => navigateTo("events")}
+              onShowWellnessEnrollment={() => navigateTo("enrollment")}
+              onShowWellnessCounselling={() => navigateTo("counselling")}
+              onShowNutritionCentersMap={() => navigateTo("physical-club")}
+              onShowActivityReport={() => navigateTo("activity-report")}
+              onShowTestimonials={() => navigateTo("testimonials")}
+              onShowBroadcast={() => navigateTo("broadcast")}
+              onShowCreateEvent={() => navigateTo("create-event")}
+              onShowPaidFeatures={() => navigateTo("paid-features")}
+              onShowMapBusiness={() => navigateTo("map-business")}
+              onShowEventCheckIn={() => navigateTo("event-check-in")}
+              onShowReports={() => navigateTo("reports")}
+              onShowWellnessScoreSetup={() =>
+                navigateTo("wellness-score-setup")
+              }
+              wellnessScoreSetupEnabled={
+                ["admin", "developer"].includes(userRole) &&
+                isFlagEnabled("ff.wellness-score-sheet")
+              }
+              activePage={
+                showDashboard
+                  ? "dashboard"
+                  : showUniversityEnrollment
+                    ? "enrollment"
+                    : showWellnessCounselling
+                      ? "counselling"
+                      : showNutritionCentersMap
+                        ? "physical-club"
+                        : showActivityReport || showActivityTimeReport
+                          ? "activity-report"
+                          : showTestimonials
+                            ? "testimonials"
+                            : showEvents
+                              ? "events"
+                              : showBroadcast
+                                ? "broadcast"
+                                : showCreateEvent
+                                  ? createEventTab === "checkin"
+                                    ? "event-check-in"
+                                    : "create-event"
+                                  : showMapBusiness
+                                    ? "map-business"
+                                    : showPaidFeatures
+                                      ? "paid-features"
+                                      : showReports
+                                        ? "reports"
+                                        : showAdminConfigSetup
+                                          ? "admin-config-setup"
+                                          : "home"
+              }
+              onShowRegisterCenter={null}
+              onSignOut={handleSignOut}
+              onLeaderboardRefresh={handleLeaderboardRefresh}
+              onOpenProfile={() => {
+                if (onboardingHardBlockingRef.current) return;
+                navigateTo("profile");
+              }}
+              profileKey={headerProfileKey}
+              isIdealWeight={
+                lastWeight && idealWeight
+                  ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+                    Number(lastWeight) <= idealWeight.value + 0.5
+                  : undefined
+              }
+              // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED
+              // onToggleManualMode={toggleManualMode}  // AI TOGGLE DISABLED
+              onProfileSaved={(profileData) => {
+                const email = user?.email || Session.getUserEmail() || "";
+                profileCompletedRef.current = false;
+                // silent: avoid full-app auth bridge / profileChecking gate on save.
+                checkProfileCompletion(email, user, {
+                  afterSave: true,
+                  silent: true,
+                });
+                if (profileData?.name?.trim()) {
+                  setSavedUserName(profileData.name.trim());
+                  cacheProfileUserName(email, profileData.name);
+                }
+                // If a new BMR was saved, force NutritionDashboard to re-fetch it
+                if (profileData?.bmr || profileData?.physicalActivityLevel) {
+                  setBmrUpdateKey((prev) => prev + 1);
+                }
+                if (profileData?.physicalActivityLevel) {
+                  physicalActivityConfirmedRef.current = true;
+                }
+                triggerNutritionRefresh({
+                  immediate: true,
+                  source: "profile-saved",
+                });
+                setBodyParamsRefreshKey((k) => k + 1);
+              }}
+            />
+
+            <div
+              className="flex-1 overflow-y-auto px-2 xs:px-3 pt-0.5 flex flex-col"
+              style={{
+                paddingBottom: "max(env(safe-area-inset-bottom, 0px), 16px)",
+              }}
+            >
+              <div className="max-w-lg w-full mx-auto space-y-2 xs:space-y-3 py-1 flex-1 flex flex-col">
+                {/* Back button toast message */}
+                {toast.visible && (
+                  <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-1/2 transform -translate-x-1/2 bg-white text-gray-800 px-4 py-2 rounded-lg shadow-xl z-[9999] text-sm border border-gray-200 whitespace-nowrap">
+                    {toast.message}
+                  </div>
+                )}
+
+                {/* -- Hero banner: greeting + Camera / Gallery CTAs (sticky while home scrolls) -- */}
+                <div className="sticky top-0 z-20 -mx-2 xs:-mx-3 px-2 xs:px-3 pt-0.5 pb-1 bg-[var(--wv-page)]">
+                  <div
+                    className="mx-1 mt-0 rounded-2xl overflow-hidden shadow-lg"
+                    style={{ background: "var(--wv-hero)" }}
+                  >
+                    <div className="px-2 pt-1 pb-2">
+                      {/* Date pill */}
+                      <div className="flex items-center justify-between">
+                        {/* Date */}
+                        <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-300">
+                          {new Date().toLocaleDateString("en-US", {
+                            weekday: "short",
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </p>
+
+                        {/* Greeting */}
+                        <h2 className="text-xs font-bold text-white text-right inline-flex items-center justify-end gap-1 max-w-[65%] ml-auto">
+                          {(() => {
+                            const h = new Date().getHours();
+                            const phoneNumber =
+                              user?.phoneNumber ||
+                              user?.PhoneNumber ||
+                              user?.phone;
+                            const email = user?.email || user?.Email;
+                            const candidates = [
+                              savedUserName,
+                              user?.userName,
+                              user?.username,
+                              user?.displayName,
+                            ];
+                            const raw =
+                              candidates.find((n) =>
+                                hasValidProfileName(n, { email, phoneNumber }),
+                              ) || "";
+                            const firstName =
+                              String(raw).trim().split(/\s+/)[0] || "";
+
+                            const name = firstName
+                              ? firstName.charAt(0).toUpperCase() +
+                                firstName.slice(1).toLowerCase()
+                              : "";
+
+                            const greeting =
+                              h < 12
+                                ? "Good Morning"
+                                : h < 17
+                                  ? "Good Afternoon"
+                                  : "Good Evening";
+
+                            return (
+                              <>
+                                <span>
+                                  {name
+                                    ? `${greeting}, ${name}!`
+                                    : `${greeting}!`}
+                                </span>
+                                <EmojiOrNative
+                                  emoji="👋"
+                                  className="w-3.5 h-3.5"
+                                  nativeClassName="text-xs"
+                                />
+                              </>
+                            );
+                          })()}
+                        </h2>
+                      </div>
+
+                      {/* Camera — primary CTA opens camera directly; gallery icon for choosing existing photo */}
+                      <div className="mt-1.5 flex gap-3">
+                        <button
+                          onClick={() =>
+                            fileInputRef.current?.openCamera?.({
+                              userInitiated: true,
+                            })
+                          }
+                          disabled={loading}
+                          className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
+                          aria-label="Open camera"
+                        >
+                          <svg
+                            className="w-5 h-5 text-emerald-700"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+                            />
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
+                            />
+                          </svg>
+                          <span className="text-sm font-bold text-emerald-700">
+                            Take Photo
+                          </span>
+                        </button>
+                        <button
+                          onClick={() => fileInputRef.current?.openGallery?.()}
+                          disabled={loading}
+                          className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
+                          aria-label="Choose from gallery"
+                        >
+                          <svg
+                            className="w-5 h-5 text-emerald-700"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2}
+                            viewBox="0 0 24 24"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                            />
+                          </svg>
+                          <span className="text-sm font-bold text-emerald-700">
+                            Gallery
+                          </span>
+                        </button>
+                      </div>
+                      <EventCancelledHomeNotice
+                        user={user}
+                        onOpenBookings={() => {
+                          setEventsInitialTab("bookings");
+                          navigateTo("events");
+                        }}
+                      />
+                      <DetoxDayReminder user={user} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Today's Nutrition Carousel � Calories � Macros � Heart Healthy � Low Carb */}
+                <HomeNutritionCarousel
+                  user={user}
+                  apiBaseUrl={apiBaseUrl}
+                  bmrUpdateKey={bmrUpdateKey}
+                  nutritionRefreshKey={nutritionRefreshKey}
+                  watchBurnedCalories={watchBurnedCalories}
+                  dateRange={homeCarouselDateRange.dateRange}
+                  customStartDate={homeCarouselDateRange.customStartDate}
+                  customEndDate={homeCarouselDateRange.customEndDate}
+                  onDateRangeChange={(next) => {
+                    setHomeCarouselDateRange({
+                      dateRange: next.dateRange || "today",
+                      customStartDate: next.customStartDate ?? null,
+                      customEndDate: next.customEndDate ?? null,
+                    });
+                  }}
+                  onOpenWellnessScore={(rangeOpts = {}) => {
+                    const next = {
+                      dateRange:
+                        rangeOpts.dateRange ||
+                        homeCarouselDateRange.dateRange ||
+                        "today",
+                      customStartDate:
+                        rangeOpts.customStartDate ??
+                        homeCarouselDateRange.customStartDate ??
+                        null,
+                      customEndDate:
+                        rangeOpts.customEndDate ??
+                        homeCarouselDateRange.customEndDate ??
+                        null,
+                    };
+                    setWellnessScoreInitialRange(next);
+                    setHomeCarouselDateRange(next);
+                    const scoreDate = rangeOpts.scoreDate || null;
+                    const scoreData = rangeOpts.scoreData || null;
+                    const uid =
+                      user?.id || user?.UserId || user?.userId || null;
+                    if (scoreData && scoreDate && uid) {
+                      seedDailyWellnessScoreCache(uid, scoreDate, scoreData);
+                    }
+                    navigateTo("wellness-score");
+                  }}
+                  onOpenWellnessScoreSetup={
+                    ["admin", "developer"].includes(userRole)
+                      ? () => navigateTo("wellness-score-setup")
+                      : undefined
+                  }
+                />
+
+                <ImageUpload
+                  onImageSelect={handleImageSelect}
+                  imagePreview={imagePreview}
+                  loading={loading}
+                  loadingState={loadingState}
+                  imageType={imageType}
+                  detectedFoodNames={detectedFoodNames}
+                  ref={fileInputRef}
+                  onHelpClick={() => setShowHowToUse(!showHowToUse)}
+                  educationWindow={educationWindow}
+                  onCameraStateChange={handleCameraStateChange}
+                  onCameraPermissionNeeded={(kind = "camera") => {
+                    if (kind === "photos") setMediaPermissionNeeded("photos");
+                    else if (kind === "location")
+                      setMediaPermissionNeeded("location");
+                    else setMediaPermissionNeeded("camera");
                   }}
                 />
 
-                <span
-                  style={{
-                    color: "#fff",
-                    fontSize: 14,
-                    fontWeight: 700,
-                    letterSpacing: 0.3,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  Getting ready to share
-                </span>
-
-                {/* Bouncing dots */}
-                <div style={{ display: "flex", gap: 5, alignItems: "center" }}>
-                  {[0, 1, 2].map((i) => (
-                    <div
-                      key={i}
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: "50%",
-                        background: "#FFD700",
-                        boxShadow: "0 0 4px 1px #FFD70088",
-                        animation: "_wb_dot 1.3s ease-in-out infinite",
-                        animationDelay: `${i * 0.22}s`,
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-          </>
-        )}
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          onShowBackgroundHistory={() => navigateTo('dashboard')}
-          onShowHome={() => navigateTo('home')}
-          onShowEvents={() => navigateTo('events')}
-          onShowWellnessEnrollment={() => navigateTo('enrollment')}
-          onShowWellnessCounselling={() => navigateTo('counselling')}
-          onShowNutritionCentersMap={() => navigateTo('physical-club')}
-          onShowActivityReport={() => navigateTo('activity-report')}
-          onShowTestimonials={() => navigateTo('testimonials')}
-          onShowBroadcast={() => navigateTo('broadcast')}
-          onShowCreateEvent={() => navigateTo('create-event')}
-          onShowPaidFeatures={() => navigateTo('paid-features')}
-          onShowMapBusiness={() => navigateTo('map-business')}
-          onShowEventCheckIn={() => navigateTo('event-check-in')}
-          onShowReports={() => navigateTo('reports')}
-          onShowWellnessScoreSetup={() => navigateTo('wellness-score-setup')}
-          wellnessScoreSetupEnabled={['admin', 'developer'].includes(userRole) && isFlagEnabled('ff.wellness-score-sheet')}
-          activePage={
-            showDashboard ? 'dashboard' :
-            showUniversityEnrollment ? 'enrollment' :
-            showWellnessCounselling ? 'counselling' :
-            showNutritionCentersMap ? 'physical-club' :
-            showActivityReport || showActivityTimeReport ? 'activity-report' :
-            showTestimonials ? 'testimonials' :
-            showEvents ? 'events' :
-            showBroadcast ? 'broadcast' :
-            showCreateEvent ? (createEventTab === 'checkin' ? 'event-check-in' : 'create-event') :
-            showMapBusiness ? 'map-business' :
-            showPaidFeatures ? 'paid-features' :
-            showReports ? 'reports' :
-            showAdminConfigSetup ? 'admin-config-setup' :
-            'home'
-          }
-          onShowRegisterCenter={null}
-          onSignOut={handleSignOut}
-          onLeaderboardRefresh={handleLeaderboardRefresh}
-          onOpenProfile={() => {
-            if (onboardingHardBlockingRef.current) return;
-            navigateTo('profile');
-          }}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            (lastWeight && idealWeight)
-              ? (Number(lastWeight) >= (idealWeight.min - 0.5) && Number(lastWeight) <= (idealWeight.value + 0.5))
-              : undefined
-          }
-          // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED
-          // onToggleManualMode={toggleManualMode}  // AI TOGGLE DISABLED
-          onProfileSaved={(profileData) => {
-            const email = user?.email || Session.getUserEmail() || "";
-            profileCompletedRef.current = false;
-            // silent: avoid full-app auth bridge / profileChecking gate on save.
-            checkProfileCompletion(email, user, { afterSave: true, silent: true });
-            if (profileData?.name?.trim()) {
-              setSavedUserName(profileData.name.trim());
-              cacheProfileUserName(email, profileData.name);
-            }
-            // If a new BMR was saved, force NutritionDashboard to re-fetch it
-            if (profileData?.bmr || profileData?.physicalActivityLevel) {
-              setBmrUpdateKey((prev) => prev + 1);
-            }
-            if (profileData?.physicalActivityLevel) {
-              physicalActivityConfirmedRef.current = true;
-            }
-            triggerNutritionRefresh({ immediate: true, source: 'profile-saved' });
-            setBodyParamsRefreshKey((k) => k + 1);
-          }}
-        />
-
-        <div
-          className="flex-1 overflow-y-auto px-2 xs:px-3 pt-0.5 flex flex-col"
-          style={{
-            paddingBottom: "max(env(safe-area-inset-bottom, 0px), 16px)",
-          }}
-        >
-          <div className="max-w-lg w-full mx-auto space-y-2 xs:space-y-3 py-1 flex-1 flex flex-col">
-            {/* Back button toast message */}
-            {toast.visible && (
-              <div className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] left-1/2 transform -translate-x-1/2 bg-white text-gray-800 px-4 py-2 rounded-lg shadow-xl z-[9999] text-sm border border-gray-200 whitespace-nowrap">
-                {toast.message}
-              </div>
-            )}
-
-            {/* -- Hero banner: greeting + Camera / Gallery CTAs (sticky while home scrolls) -- */}
-            <div className="sticky top-0 z-20 -mx-2 xs:-mx-3 px-2 xs:px-3 pt-0.5 pb-1 bg-[var(--wv-page)]">
-            <div className="mx-1 mt-0 rounded-2xl overflow-hidden shadow-lg"
-                style={{ background: 'var(--wv-hero)' }}>
-                <div className="px-2 pt-1 pb-2">
-                  {/* Date pill */}
-                  <div className="flex items-center justify-between">
-                    {/* Date */}
-                    <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-300">
-                      {new Date().toLocaleDateString('en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </p>
-
-                    {/* Greeting */}
-                   <h2 className="text-xs font-bold text-white text-right inline-flex items-center justify-end gap-1 max-w-[65%] ml-auto">
-  {(() => {
-    const h = new Date().getHours();
-    const phoneNumber = user?.phoneNumber || user?.PhoneNumber || user?.phone;
-    const email = user?.email || user?.Email;
-    const candidates = [
-      savedUserName,
-      user?.userName,
-      user?.username,
-      user?.displayName,
-    ];
-    const raw = candidates.find((n) => hasValidProfileName(n, { email, phoneNumber })) || '';
-    const firstName = String(raw).trim().split(/\s+/)[0] || '';
-
-    const name = firstName
-      ? firstName.charAt(0).toUpperCase() + firstName.slice(1).toLowerCase()
-      : '';
-
-    const greeting =
-      h < 12
-        ? 'Good Morning'
-        : h < 17
-        ? 'Good Afternoon'
-        : 'Good Evening';
-
-    return (
-      <>
-        <span>{name ? `${greeting}, ${name}!` : `${greeting}!`}</span>
-        <EmojiOrNative emoji="👋" className="w-3.5 h-3.5" nativeClassName="text-xs" />
-      </>
-    );
-  })()}
-</h2>
-                  </div>
-
-                  {/* Camera — primary CTA opens camera directly; gallery icon for choosing existing photo */}
-                  <div className="mt-1.5 flex gap-3">
-                    <button
-                      onClick={() => fileInputRef.current?.openCamera?.({ userInitiated: true })}
-                      disabled={loading}
-                      className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
-                      aria-label="Open camera"
-                    >
-                      <svg className="w-5 h-5 text-emerald-700" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                      <span className="text-sm font-bold text-emerald-700">Take Photo</span>
-                    </button>
-                    <button
-                      onClick={() => fileInputRef.current?.openGallery?.()}
-                      disabled={loading}
-                      className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
-                      aria-label="Choose from gallery"
-                    >
-                      <svg className="w-5 h-5 text-emerald-700" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                      </svg>
-                      <span className="text-sm font-bold text-emerald-700">Gallery</span>
-                    </button>
-                  </div>
-                  <EventCancelledHomeNotice
-                    user={user}
-                    onOpenBookings={() => {
-                      setEventsInitialTab('bookings');
-                      navigateTo('events');
-                    }}
-                  />
-                  <DetoxDayReminder user={user} />
-                </div>
-              </div>
-            </div>
-
-            {/* Today's Nutrition Carousel � Calories � Macros � Heart Healthy � Low Carb */}
-            <HomeNutritionCarousel
-              user={user}
-              apiBaseUrl={apiBaseUrl}
-              bmrUpdateKey={bmrUpdateKey}
-              nutritionRefreshKey={nutritionRefreshKey}
-              watchBurnedCalories={watchBurnedCalories}
-              dateRange={homeCarouselDateRange.dateRange}
-              customStartDate={homeCarouselDateRange.customStartDate}
-              customEndDate={homeCarouselDateRange.customEndDate}
-              onDateRangeChange={(next) => {
-                setHomeCarouselDateRange({
-                  dateRange: next.dateRange || 'today',
-                  customStartDate: next.customStartDate ?? null,
-                  customEndDate: next.customEndDate ?? null,
-                });
-              }}
-              onOpenWellnessScore={(rangeOpts = {}) => {
-                const next = {
-                  dateRange: rangeOpts.dateRange || homeCarouselDateRange.dateRange || 'today',
-                  customStartDate: rangeOpts.customStartDate ?? homeCarouselDateRange.customStartDate ?? null,
-                  customEndDate: rangeOpts.customEndDate ?? homeCarouselDateRange.customEndDate ?? null,
-                };
-                setWellnessScoreInitialRange(next);
-                setHomeCarouselDateRange(next);
-                const scoreDate = rangeOpts.scoreDate || null;
-                const scoreData = rangeOpts.scoreData || null;
-                const uid = user?.id || user?.UserId || user?.userId || null;
-                if (scoreData && scoreDate && uid) {
-                  seedDailyWellnessScoreCache(uid, scoreDate, scoreData);
-                }
-                navigateTo('wellness-score');
-              }}
-              onOpenWellnessScoreSetup={
-                ['admin', 'developer'].includes(userRole)
-                  ? () => navigateTo('wellness-score-setup')
-                  : undefined
-              }
-            />
-
-            <ImageUpload
-              onImageSelect={handleImageSelect}
-              imagePreview={imagePreview}
-              loading={loading}
-              loadingState={loadingState}
-              imageType={imageType}
-              detectedFoodNames={detectedFoodNames}
-              ref={fileInputRef}
-              onHelpClick={() => setShowHowToUse(!showHowToUse)}
-              educationWindow={educationWindow}
-              onCameraStateChange={handleCameraStateChange}
-              onCameraPermissionNeeded={(kind = 'camera') => {
-                if (kind === 'photos') setMediaPermissionNeeded('photos');
-                else if (kind === 'location') setMediaPermissionNeeded('location');
-                else setMediaPermissionNeeded('camera');
-              }}
-            />
-
-            {/* Share Image + Link button removed: auto-share fires directly
+                {/* Share Image + Link button removed: auto-share fires directly
               to WhatsApp as soon as food is identified (see auto-share
               useEffect above). The analysis stays visible after the user
               returns from WhatsApp so they can review their nutrition data. */}
 
-            {/* Hidden off-screen template captured to image for the instant-share
+                {/* Hidden off-screen template captured to image for the instant-share
               button. Matches the post-analysis NutritionCard share template
               (profile header + photo) minus the nutrition breakdown. */}
-            {imageType === "food" &&
-              (imagePreview || processedImageRef.current) && (
-                <FoodImageShareCard
-                  ref={foodShareCardRef}
-                  user={user}
-                  savedUserName={savedUserName}
-                  savedProfileImage={savedProfileImage}
-                  sharePhotoBase64={sharePhotoBase64}
-                  imageSrc={imagePreview || processedImageRef.current}
-                  foodNames={detectedFoodNames}
+                {imageType === "food" &&
+                  (imagePreview || processedImageRef.current) && (
+                    <FoodImageShareCard
+                      ref={foodShareCardRef}
+                      user={user}
+                      savedUserName={savedUserName}
+                      savedProfileImage={savedProfileImage}
+                      sharePhotoBase64={sharePhotoBase64}
+                      imageSrc={imagePreview || processedImageRef.current}
+                      foodNames={detectedFoodNames}
+                    />
+                  )}
+
+                {imageType === "food" && nutritionData && (
+                  <NutritionCard
+                    data={nutritionData}
+                    onDataUpdate={(updatedData) =>
+                      setNutritionData((prev) => ({ ...prev, ...updatedData }))
+                    }
+                    user={user}
+                    savedUserName={savedUserName}
+                    savedProfileImage={savedProfileImage}
+                    sharePhotoBase64={sharePhotoBase64}
+                    imagePreview={imagePreview}
+                    selectedImage={selectedImage}
+                    savedMealId={savedNutritionMealId}
+                    onClose={() => {
+                      setNutritionData(null);
+                      setImagePreview(null);
+                      setSelectedImage(null);
+                      setSavedNutritionMealId(null);
+                      foodCaptureIdRef.current = null;
+                      processedImageRef.current = null;
+                      foodShareImageDataUrlRef.current = null;
+                      setFoodShareUrl(null);
+                    }}
+                  />
+                )}
+
+                {/* Education Meeting Result */}
+                {imageType === "education" && educationResult && (
+                  <EducationLogCard
+                    educationData={educationResult}
+                    imagePreview={imagePreview}
+                    user={user}
+                    savedUserName={savedUserName}
+                    savedProfileImage={savedProfileImage}
+                    sharePhotoBase64={sharePhotoBase64}
+                    onClose={() => {
+                      setEducationResult(null);
+                      setImagePreview(null);
+                      setSelectedImage(null);
+                    }}
+                  />
+                )}
+
+                {/* Smartwatch / Fitness App Activity Result */}
+                {imageType === "smartwatch" && watchResult && (
+                  <WatchActivityCard
+                    watchData={watchResult}
+                    imagePreview={imagePreview}
+                    user={user}
+                    apiBaseUrl={apiBaseUrl}
+                    onSaved={({ caloriesBurned }) => {
+                      // Refresh Education tab
+                      setEducationRefreshKey((k) => k + 1);
+                      // Push burned calories to NutritionDashboard via Dashboard prop
+                      if (caloriesBurned > 0)
+                        setWatchBurnedCalories(caloriesBurned);
+                    }}
+                    onClose={() => {
+                      setWatchResult(null);
+                      setImagePreview(null);
+                      setSelectedImage(null);
+                      setImageType(null);
+                    }}
+                  />
+                )}
+
+                {/* Weight Loss Celebration - Shows confetti and joyful message on Home screen */}
+                <CelebrationConfetti
+                  show={showWeightCelebration}
+                  message={weightCelebrationMessage}
+                  onComplete={() => {
+                    setShowWeightCelebration(false);
+                  }}
                 />
-              )}
 
-            {imageType === "food" && nutritionData && (
-              <NutritionCard
-                data={nutritionData}
-                onDataUpdate={(updatedData) => setNutritionData((prev) => ({ ...prev, ...updatedData }))}
-                user={user}
-                savedUserName={savedUserName}
-                savedProfileImage={savedProfileImage}
-                sharePhotoBase64={sharePhotoBase64}
-                imagePreview={imagePreview}
-                selectedImage={selectedImage}
-                savedMealId={savedNutritionMealId}
-                onClose={() => {
-                  setNutritionData(null);
-                  setImagePreview(null);
-                  setSelectedImage(null);
-                  setSavedNutritionMealId(null);
-                  foodCaptureIdRef.current = null;
-                  processedImageRef.current = null;
-                  foodShareImageDataUrlRef.current = null;
-                  setFoodShareUrl(null);
-                }}
+                {imageType === "weight" && weightResult && (
+                  <>
+                    {/* Off-screen weight share card \xe2\x80\x94 captured by precaptureShareImage for instant share */}
+                    <WeightShareCard
+                      ref={weightAnalysisShareRef}
+                      user={user}
+                      savedUserName={savedUserName}
+                      savedProfileImage={savedProfileImage}
+                      sharePhotoBase64={sharePhotoBase64}
+                      imagePreview={imagePreview}
+                      weightResult={weightResult}
+                      weightDiff={weightDiff}
+                      idealWeight={idealWeight}
+                    />
+
+                    {/* Visible weight result card */}
+                    <WeightResultCard
+                      weightResult={weightResult}
+                      weightDiff={weightDiff}
+                      idealWeight={idealWeight}
+                      isEditingWeight={isEditingWeight}
+                      editWeightValue={editWeightValue}
+                      isSavingWeightEdit={isSavingWeightEdit}
+                      weightEditError={weightEditError}
+                      setEditWeightValue={setEditWeightValue}
+                      setIsEditingWeight={setIsEditingWeight}
+                      setWeightEditError={setWeightEditError}
+                      handleWeightEditSave={handleWeightEditSave}
+                    />
+                  </>
+                )}
+
+                {/* Saving Toast � hidden during async capture (photo already saved) */}
+                {saveLoading && loadingState !== "saved" && (
+                  <div className="fixed bottom-0 left-0 right-0 flex justify-center z-50">
+                    <div className="bg-green-600 text-white px-6 py-3 rounded-t-xl shadow-lg animate-pulse font-semibold">
+                      {imageType === "weight"
+                        ? "Saving your weight progress..."
+                        : imageType === "education"
+                          ? "Saving your study session..."
+                          : "Saving your nutrition analysis..."}
+                    </div>
+                  </div>
+                )}
+
+                {/* Error Toast � hidden during async capture; analysis errors live in Diary only */}
+                {saveError && loadingState !== "saved" && (
+                  <div className="fixed bottom-0 left-0 right-0 flex justify-center z-50">
+                    <div className="bg-red-600 text-white px-6 py-3 rounded-t-xl shadow-lg font-semibold">
+                      {saveError}
+                    </div>
+                  </div>
+                )}
+
+                {showHowToUse && (
+                  <div className="bg-white rounded-xl shadow-lg border border-green-200 p-4 relative">
+                    {" "}
+                    <button
+                      onClick={() => setShowHowToUse(false)}
+                      className="absolute top-4 right-4 text-gray-600 text-xl hover:text-gray-800 transition-colors focus:outline-none"
+                      aria-label="Close"
+                    >
+                      {" "}
+                      ?{" "}
+                    </button>{" "}
+                    <h3 className="font-semibold text-green-700 mb-2">
+                      ?? How to use:
+                    </h3>{" "}
+                    <div className="space-y-3">
+                      {" "}
+                      <div>
+                        {" "}
+                        <h4 className="font-medium text-green-600 mb-1">
+                          {" "}
+                          ?? Image Analysis:{" "}
+                        </h4>
+                        <ol className="text-sm text-gray-600 space-y-1 ml-4">
+                          <li>1. Take a clear photo of your food or weight</li>
+                          <li>
+                            2. Make sure the food or weight are well-lit and
+                            visible
+                          </li>
+                          <li>
+                            3. View detailed nutrition breakdown for detected
+                            foods or weights
+                          </li>
+                        </ol>
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-3 border-t border-gray-200">
+                      <h4 className="font-semibold text-green-700 mb-2">
+                        ?? Tips for better results:
+                      </h4>
+                      <ul className="text-xs text-gray-600 space-y-1">
+                        <li>? Take photos in good lighting conditions </li>
+                        <li>
+                          ? Ensure food items or weights are clearly visible
+                        </li>
+                        <li>? Avoid cluttered backgrounds </li>
+                        <li>
+                          ? For text queries, be specific about preparation
+                          methods{" "}
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                {/* Bottom leaderboard tiles — static (no marquee scroll) */}
+                <div className="space-y-2 xs:space-y-3 pt-1">
+                  {isFlagEnabled("ff.wellness-score-sheet") && (
+                    <WellnessScoreLeaderboard
+                      ref={wellnessLeaderboardRef}
+                      variant="tile"
+                      apiBaseUrl={apiBaseUrl}
+                      topN={10}
+                      userId={readNumericDbUserId(user)}
+                      email={
+                        user?.email ||
+                        user?.Email ||
+                        Session.getUserEmail() ||
+                        ""
+                      }
+                      viewerName={savedUserName}
+                    />
+                  )}
+                  <WeightLossLeaderboard
+                    ref={leaderboardRef}
+                    variant="tile"
+                    apiBaseUrl={apiBaseUrl}
+                    topN={LEADERBOARD_CONFIG.TOP_N}
+                    userId={readNumericDbUserId(user)}
+                    email={
+                      user?.email || user?.Email || Session.getUserEmail() || ""
+                    }
+                  />
+                </div>
+
+                {/* Safe-area bottom padding */}
+                <div
+                  style={{
+                    minHeight: "env(safe-area-inset-bottom, 12px)",
+                    height: "env(safe-area-inset-bottom, 12px)",
+                  }}
+                />
+              </div>
+              {/* end max-w-lg inner */}
+            </div>
+            {/* end flex-1 scroll area */}
+
+            {/* Inactive User Modal */}
+            {showInactiveModal && (
+              <InactiveUserModal
+                userEmail={user?.email || user?.Email || "your account"}
+                coachName={inactiveCoachName}
+                coachNameLoading={inactiveCoachNameLoading}
+                onClose={handleInactiveModalClose}
+                onContactCoach={handleContactCoach}
               />
             )}
 
-            {/* Education Meeting Result */}
-            {imageType === "education" && educationResult && (
-              <EducationLogCard
-                educationData={educationResult}
-                imagePreview={imagePreview}
-                user={user}
-                savedUserName={savedUserName}
-                savedProfileImage={savedProfileImage}
-                sharePhotoBase64={sharePhotoBase64}
-                onClose={() => {
-                  setEducationResult(null);
-                  setImagePreview(null);
-                  setSelectedImage(null);
-                }}
+            {/* Manual Mode Toast */}
+            {manualModeToast && (
+              <div
+                key={manualModeToast}
+                className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none animate-manual-toast"
+              >
+                <span
+                  className={`text-xs font-semibold tracking-wide ${
+                    manualModeToast === "enabled"
+                      ? "text-green-500"
+                      : "text-gray-400"
+                  }`}
+                >
+                  {manualModeToast === "enabled"
+                    ? "? Manual mode enabled"
+                    : "? Manual mode disabled"}
+                </span>
+              </div>
+            )}
+
+            {/* User Not Found Modal */}
+            {showUserNotFoundModal && (
+              <UserNotFoundModal
+                userEmail={user?.email || user?.Email || "your account"}
+                onClose={handleUserNotFoundModalClose}
               />
             )}
 
-            {/* Smartwatch / Fitness App Activity Result */}
-            {imageType === "smartwatch" && watchResult && (
-              <WatchActivityCard
-                watchData={watchResult}
-                imagePreview={imagePreview}
-                user={user}
-                apiBaseUrl={apiBaseUrl}
-                onSaved={({ caloriesBurned }) => {
-                  // Refresh Education tab
-                  setEducationRefreshKey((k) => k + 1);
-                  // Push burned calories to NutritionDashboard via Dashboard prop
-                  if (caloriesBurned > 0)
-                    setWatchBurnedCalories(caloriesBurned);
-                }}
-                onClose={() => {
-                  setWatchResult(null);
-                  setImagePreview(null);
-                  setSelectedImage(null);
-                  setImageType(null);
-                }}
-              />
-            )}
-
-            {/* Weight Loss Celebration - Shows confetti and joyful message on Home screen */}
-            <CelebrationConfetti
-              show={showWeightCelebration}
-              message={weightCelebrationMessage}
-              onComplete={() => {
-                setShowWeightCelebration(false);
+            {/* PR 3 � Unknown / low-confidence capture disambiguation modal */}
+            <UnknownCaptureModal
+              isOpen={unknownCaptureModal.open}
+              onClose={() =>
+                setUnknownCaptureModal({
+                  open: false,
+                  pendingSharePromise: null,
+                })
+              }
+              onPick={(chosenType) => {
+                // Re-tag the capture row to the user's choice so the share link
+                // resolves correctly and listAnalyses includes it in the right tab.
+                updatePendingCaptureType(
+                  unknownCaptureModal.pendingSharePromise,
+                  chosenType,
+                );
+                setUnknownCaptureModal({
+                  open: false,
+                  pendingSharePromise: null,
+                });
+                setImageType(chosenType);
+                if (chosenType === "food") {
+                  setManualMealType(
+                    getMealTypeFromTime(
+                      imageTimestamp ? new Date(imageTimestamp) : new Date(),
+                    ),
+                  );
+                  setShowManualFoodModal(true);
+                } else if (chosenType === "weight") {
+                  fetchLastWeight();
+                  setCurrentWeightImage(null);
+                  setShowManualWeightModal(true);
+                } else if (chosenType === "education") {
+                  setShowManualEducationModal(true);
+                }
               }}
             />
 
-            {imageType === "weight" && weightResult && (
-              <>
-                {/* Off-screen weight share card \xe2\x80\x94 captured by precaptureShareImage for instant share */}
-                <WeightShareCard
-                  ref={weightAnalysisShareRef}
+            {/* PR-E � Unknown capture share-link viewer (image + Retry / Edit / Delete) */}
+            <UnknownShareViewer
+              isOpen={unknownShareView.open}
+              imageBase64={unknownShareView.imageBase64}
+              imageUrl={unknownShareView.imageUrl}
+              canMutate={unknownShareView.canMutate}
+              retrying={unknownShareView.retrying}
+              error={unknownShareView.error}
+              onRetry={handleUnknownShareRetry}
+              onEdit={handleUnknownShareEdit}
+              onDelete={handleUnknownShareDelete}
+              onClose={() =>
+                setUnknownShareView({
+                  open: false,
+                  captureId: null,
+                  imageBase64: null,
+                  imageUrl: null,
+                  createdAt: null,
+                  canMutate: false,
+                  retrying: false,
+                  error: null,
+                })
+              }
+            />
+
+            {/* 2026-06-09 � undo banner for unknown capture deletion (share-link viewer) */}
+            {unknownShareUndo && (
+              <UnknownCaptureUndoBanner
+                captureId={unknownShareUndo.captureId}
+                userId={unknownShareUndo.userId}
+                imageBase64={unknownShareUndo.imageBase64}
+                expiresAt={unknownShareUndo.expiresAt}
+                onUndo={async ({ captureId, userId }) => {
+                  await undoDeleteCapture({ captureId, userId });
+                  setUnknownShareUndo(null);
+                  showToast("Restored");
+                }}
+                onExpire={() => {
+                  setUnknownShareUndo(null);
+                }}
+              />
+            )}
+
+            {/* PR-E � dedicated food search modal whose save promotes unknown ? food */}
+            <SmartFoodSearchModal
+              isOpen={shareEditView.open}
+              onClose={() => setShareEditView({ open: false, captureId: null })}
+              onSave={handleShareEditSave}
+              mealType={manualMealType}
+              apiBaseUrl={apiBaseUrl}
+              userId={user?.id}
+              timeLabel="What was in this photo?"
+            />
+
+            {/* Smart Food Search Modal (replaces ManualFoodEntryModal � shows history + global search) */}
+            <SmartFoodSearchModal
+              isOpen={showManualFoodModal}
+              onClose={() => {
+                setShowManualFoodModal(false);
+                setManualMealType("");
+              }}
+              onSave={handleManualFoodSave}
+              mealType={manualMealType}
+              apiBaseUrl={apiBaseUrl}
+              userId={user?.id}
+              timeLabel="It's food time! Do you want to add manually?"
+              altSwitchButtons={getAltSwitchButtons("food")}
+            />
+
+            {/* Manual Weight Entry Modal */}
+            <ManualWeightEntryModal
+              isOpen={showManualWeightModal}
+              onClose={() => {
+                setShowManualWeightModal(false);
+                setCurrentWeightImage(null);
+              }}
+              onSave={handleManualWeightSave}
+              imagePreview={currentWeightImage || imagePreview}
+              userId={user?.id}
+              lastWeight={lastWeight}
+              skipTypeSelect
+            />
+
+            {/* Manual Education Entry Modal */}
+            <ManualEducationEntryModal
+              isOpen={showManualEducationModal}
+              onClose={() => setShowManualEducationModal(false)}
+              onBack={() => {
+                setShowManualEducationModal(false);
+                if (manualModeActive) openBestManualModal();
+              }}
+              altSwitchButtons={getAltSwitchButtons("education")}
+              onSave={async (data) => {
+                setShowManualEducationModal(false);
+                setError(null);
+                // Clear uploaded image ? it's unrelated to this education log
+                setImagePreview(null);
+                setSelectedImage(null);
+                setImageType("education");
+                setLoadingState("saving");
+                setSaveLoading(true);
+                await saveEducationLog(
+                  {
+                    platform: data.platform,
+                    topic: data.topic,
+                    confidence: 0.9,
+                    participantCount: null,
+                  },
+                  null,
+                  null,
+                  null,
+                );
+              }}
+            />
+
+            {/* Manual Watch Entry Modal */}
+            <ManualWatchEntryModal
+              isOpen={showManualWatchModal}
+              onClose={() => setShowManualWatchModal(false)}
+              onBack={() => setShowManualWatchModal(false)}
+              onSave={async (data) => {
+                setShowManualWatchModal(false);
+                setError(null);
+                // Clear any uploaded image so the watch card doesn't show the wrong photo
+                setImagePreview(null);
+                setSelectedImage(null);
+                let resolvedUserId = user?.id;
+                if (!resolvedUserId) {
+                  try {
+                    resolvedUserId = await getUserId(user);
+                  } catch (err) {
+                    debugLog(
+                      "[getUserId] failed, continuing with null userId",
+                      {
+                        err: err?.message,
+                      },
+                    );
+                  }
+                }
+                setImageType("smartwatch");
+                setWatchResult({
+                  caloriesBurned: data.caloriesBurned,
+                  source: data.source,
+                  loggedAt: new Date().toISOString(),
+                  userId: resolvedUserId,
+                  isManualEntry: true,
+                });
+              }}
+            />
+
+            {/* Duplicate Food Modal */}
+            {showDuplicateModal && duplicateInfo && (
+              <DuplicateFoodModal
+                foodName={
+                  duplicateInfo.duplicateFoodName ||
+                  duplicateInfo.originalFoodName
+                }
+                mealType={duplicateInfo.mealType}
+                duplicateCount={duplicateInfo.duplicateCount}
+                onConfirm={handleDuplicateConfirm}
+                onCancel={handleDuplicateCancel}
+              />
+            )}
+
+            {/* Duplicate Weight Modal */}
+            {showDuplicateWeightModal && duplicateWeightInfo && (
+              <DuplicateFoodModal
+                isWeight={true}
+                weightValue={duplicateWeightInfo.existingWeight}
+                unit={duplicateWeightInfo.unit}
+                timeDifference={duplicateWeightInfo.timeDifference}
+                existingTime={duplicateWeightInfo.existingTime}
+                onConfirm={handleDuplicateWeightConfirm}
+                onCancel={handleDuplicateWeightCancel}
+              />
+            )}
+
+            {/* Club Selection Modal */}
+            <ClubSelectionModal
+              isOpen={showClubSelectionModal}
+              onClose={() => {
+                setShowClubSelectionModal(false);
+                setPendingEducationData(null);
+                setPendingWeightData(null);
+                setPendingFoodData(null);
+                setSaveLoading(false);
+                setLoadingState("idle");
+              }}
+              nearbyCenters={nearbyCenters}
+              onSelectClub={handleClubSelection}
+            />
+
+            {/* Custom Alert Modal (for image validation and other critical messages) */}
+            <CustomAlertModal
+              isOpen={alertModal.isOpen}
+              onClose={() => {
+                setAlertModal({ ...alertModal, isOpen: false });
+                // Clear all weight images when closing validation error modal
+                setImagePreview(null);
+                setCurrentWeightImage(null);
+                setPendingWeightImage(null);
+                // Clear error state to prevent error box from showing
+                setError(null);
+              }}
+              title={alertModal.title}
+              message={alertModal.message}
+              type={alertModal.type}
+              confirmText={alertModal.confirmText}
+              cancelText={alertModal.cancelText}
+              onConfirm={alertModal.onConfirm}
+            />
+
+            {/* Email Gate removed — name on Welcome; email + Community ID on Profile KYC */}
+
+            {showPhysicalActivitySetup &&
+              user &&
+              !showCompleteProfile &&
+              !showOnboardingTransformationPhotos &&
+              !transformationPhotosGateRef.current &&
+              !showOnboardingIdentity &&
+              !showSetupWizard &&
+              !showValidateOTP && (
+                <PhysicalActivitySetup
                   user={user}
-                  savedUserName={savedUserName}
-                  savedProfileImage={savedProfileImage}
-                  sharePhotoBase64={sharePhotoBase64}
-                  imagePreview={imagePreview}
-                  weightResult={weightResult}
-                  weightDiff={weightDiff}
-                  idealWeight={idealWeight}
-                />
-
-                {/* Visible weight result card */}
-                <WeightResultCard
-                  weightResult={weightResult}
-                  weightDiff={weightDiff}
-                  idealWeight={idealWeight}
-                  isEditingWeight={isEditingWeight}
-                  editWeightValue={editWeightValue}
-                  isSavingWeightEdit={isSavingWeightEdit}
-                  weightEditError={weightEditError}
-                  setEditWeightValue={setEditWeightValue}
-                  setIsEditingWeight={setIsEditingWeight}
-                  setWeightEditError={setWeightEditError}
-                  handleWeightEditSave={handleWeightEditSave}
-                />
-              </>
-            )}
-
-
-            {/* Saving Toast � hidden during async capture (photo already saved) */}
-            {saveLoading && loadingState !== "saved" && (
-              <div className="fixed bottom-0 left-0 right-0 flex justify-center z-50">
-                <div className="bg-green-600 text-white px-6 py-3 rounded-t-xl shadow-lg animate-pulse font-semibold">
-                  {imageType === "weight"
-                    ? "Saving your weight progress..."
-                    : imageType === "education"
-                    ? "Saving your study session..."
-                    : "Saving your nutrition analysis..."}
-                </div>
-              </div>
-            )}
-
-            {/* Error Toast � hidden during async capture; analysis errors live in Diary only */}
-            {saveError && loadingState !== "saved" && (
-              <div className="fixed bottom-0 left-0 right-0 flex justify-center z-50">
-                <div className="bg-red-600 text-white px-6 py-3 rounded-t-xl shadow-lg font-semibold">
-                  {saveError}
-                </div>
-              </div>
-            )}
-
-            {showHowToUse && (
-              <div className="bg-white rounded-xl shadow-lg border border-green-200 p-4 relative">
-                {" "}
-                <button
-                  onClick={() => setShowHowToUse(false)}
-                  className="absolute top-4 right-4 text-gray-600 text-xl hover:text-gray-800 transition-colors focus:outline-none"
-                  aria-label="Close"
-                >
-                  {" "}
-                  ?{" "}
-                </button>{" "}
-                <h3 className="font-semibold text-green-700 mb-2">
-                  ?? How to use:
-                </h3>{" "}
-                <div className="space-y-3">
-                  {" "}
-                  <div>
-                    {" "}
-                    <h4 className="font-medium text-green-600 mb-1">
-                      {" "}
-                      ?? Image Analysis:{" "}
-                    </h4>
-                    <ol className="text-sm text-gray-600 space-y-1 ml-4">
-                      <li>1. Take a clear photo of your food or weight</li>
-                      <li>
-                        2. Make sure the food or weight are well-lit and visible
-                      </li>
-                      <li>
-                        3. View detailed nutrition breakdown for detected foods
-                        or weights
-                      </li>
-                    </ol>
-                  </div>
-                </div>
-                <div className="mt-3 pt-3 border-t border-gray-200">
-                  <h4 className="font-semibold text-green-700 mb-2">
-                    ?? Tips for better results:
-                  </h4>
-                  <ul className="text-xs text-gray-600 space-y-1">
-                    <li>? Take photos in good lighting conditions </li>
-                    <li>? Ensure food items or weights are clearly visible</li>
-                    <li>? Avoid cluttered backgrounds </li>
-                    <li>
-                      ? For text queries, be specific about preparation methods{" "}
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            )}
-
-            {/* Bottom leaderboard tiles — static (no marquee scroll) */}
-            <div className="space-y-2 xs:space-y-3 pt-1">
-              {isFlagEnabled('ff.wellness-score-sheet') && (
-                <WellnessScoreLeaderboard
-                  ref={wellnessLeaderboardRef}
-                  variant="tile"
-                  apiBaseUrl={apiBaseUrl}
-                  topN={10}
-                  userId={readNumericDbUserId(user)}
-                  email={user?.email || user?.Email || Session.getUserEmail() || ''}
-                  viewerName={savedUserName}
+                  onComplete={async () => {
+                    const email =
+                      user?.email ||
+                      user?.Email ||
+                      Session.getUserEmail() ||
+                      "";
+                    physicalActivityConfirmedRef.current = true;
+                    setShowPhysicalActivitySetup(false);
+                    setPhysicalActivityResolved(true);
+                    setBmrUpdateKey((prev) => prev + 1);
+                    void email;
+                  }}
                 />
               )}
-              <WeightLossLeaderboard
-                ref={leaderboardRef}
-                variant="tile"
-                apiBaseUrl={apiBaseUrl}
-                topN={LEADERBOARD_CONFIG.TOP_N}
-                userId={readNumericDbUserId(user)}
-                email={user?.email || user?.Email || Session.getUserEmail() || ''}
-              />
-            </div>
 
-            {/* Safe-area bottom padding */}
-            <div style={{ minHeight: 'env(safe-area-inset-bottom, 12px)', height: 'env(safe-area-inset-bottom, 12px)' }} />
+            {/* Weight Progress Tips Modal (shows when weight moves opposite to goal) */}
+            <WeightProgressTipsModal
+              isOpen={showWeightProgressModal}
+              onClose={() => {
+                setShowWeightProgressModal(false);
+                weightProgressCheck.reset();
+              }}
+              onOpenGallery={() => {
+                fileInputRef.current?.openGallery?.();
+              }}
+              comparison={weightProgressCheck.comparison}
+              goalMode={weightProgressCheck.goalMode}
+              userName={savedUserName}
+            />
 
-          </div>{/* end max-w-lg inner */}
-        </div>{/* end flex-1 scroll area */}
-
-        {/* Inactive User Modal */}
-        {showInactiveModal && (
-          <InactiveUserModal
-            userEmail={user?.email || user?.Email || "your account"}
-            coachName={inactiveCoachName}
-            coachNameLoading={inactiveCoachNameLoading}
-            onClose={handleInactiveModalClose}
-            onContactCoach={handleContactCoach}
-          />
-        )}
-
-        {/* Manual Mode Toast */}
-        {manualModeToast && (
-          <div
-            key={manualModeToast}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none animate-manual-toast"
-          >
-            <span
-              className={`text-xs font-semibold tracking-wide ${
-                manualModeToast === "enabled"
-                  ? "text-green-500"
-                  : "text-gray-400"
-              }`}
-            >
-              {manualModeToast === "enabled"
-                ? "? Manual mode enabled"
-                : "? Manual mode disabled"}
-            </span>
-          </div>
-        )}
-
-
-        {/* User Not Found Modal */}
-        {showUserNotFoundModal && (
-          <UserNotFoundModal
-            userEmail={user?.email || user?.Email || "your account"}
-            onClose={handleUserNotFoundModalClose}
-          />
-        )}
-
-        {/* PR 3 � Unknown / low-confidence capture disambiguation modal */}
-        <UnknownCaptureModal
-          isOpen={unknownCaptureModal.open}
-          onClose={() =>
-            setUnknownCaptureModal({ open: false, pendingSharePromise: null })
-          }
-          onPick={(chosenType) => {
-            // Re-tag the capture row to the user's choice so the share link
-            // resolves correctly and listAnalyses includes it in the right tab.
-            updatePendingCaptureType(
-              unknownCaptureModal.pendingSharePromise,
-              chosenType,
-            );
-            setUnknownCaptureModal({ open: false, pendingSharePromise: null });
-            setImageType(chosenType);
-            if (chosenType === "food") {
-              setManualMealType(
-                getMealTypeFromTime(
-                  imageTimestamp ? new Date(imageTimestamp) : new Date(),
-                ),
-              );
-              setShowManualFoodModal(true);
-            } else if (chosenType === "weight") {
-              fetchLastWeight();
-              setCurrentWeightImage(null);
-              setShowManualWeightModal(true);
-            } else if (chosenType === "education") {
-              setShowManualEducationModal(true);
-            }
-          }}
-        />
-
-        {/* PR-E � Unknown capture share-link viewer (image + Retry / Edit / Delete) */}
-        <UnknownShareViewer
-          isOpen={unknownShareView.open}
-          imageBase64={unknownShareView.imageBase64}
-          imageUrl={unknownShareView.imageUrl}
-          canMutate={unknownShareView.canMutate}
-          retrying={unknownShareView.retrying}
-          error={unknownShareView.error}
-          onRetry={handleUnknownShareRetry}
-          onEdit={handleUnknownShareEdit}
-          onDelete={handleUnknownShareDelete}
-          onClose={() =>
-            setUnknownShareView({
-              open: false,
-              captureId: null,
-              imageBase64: null,
-              imageUrl: null,
-              createdAt: null,
-              canMutate: false,
-              retrying: false,
-              error: null,
-            })
-          }
-        />
-
-        {/* 2026-06-09 � undo banner for unknown capture deletion (share-link viewer) */}
-        {unknownShareUndo && (
-          <UnknownCaptureUndoBanner
-            captureId={unknownShareUndo.captureId}
-            userId={unknownShareUndo.userId}
-            imageBase64={unknownShareUndo.imageBase64}
-            expiresAt={unknownShareUndo.expiresAt}
-            onUndo={async ({ captureId, userId }) => {
-              await undoDeleteCapture({ captureId, userId });
-              setUnknownShareUndo(null);
-              showToast("Restored");
-            }}
-            onExpire={() => {
-              setUnknownShareUndo(null);
-            }}
-          />
-        )}
-
-        {/* PR-E � dedicated food search modal whose save promotes unknown ? food */}
-        <SmartFoodSearchModal
-          isOpen={shareEditView.open}
-          onClose={() => setShareEditView({ open: false, captureId: null })}
-          onSave={handleShareEditSave}
-          mealType={manualMealType}
-          apiBaseUrl={apiBaseUrl}
-          userId={user?.id}
-          timeLabel="What was in this photo?"
-        />
-
-        {/* Smart Food Search Modal (replaces ManualFoodEntryModal � shows history + global search) */}
-        <SmartFoodSearchModal
-          isOpen={showManualFoodModal}
-          onClose={() => {
-            setShowManualFoodModal(false);
-            setManualMealType("");
-          }}
-          onSave={handleManualFoodSave}
-          mealType={manualMealType}
-          apiBaseUrl={apiBaseUrl}
-          userId={user?.id}
-          timeLabel="It's food time! Do you want to add manually?"
-          altSwitchButtons={getAltSwitchButtons("food")}
-        />
-
-        {/* Manual Weight Entry Modal */}
-        <ManualWeightEntryModal
-          isOpen={showManualWeightModal}
-          onClose={() => {
-            setShowManualWeightModal(false);
-            setCurrentWeightImage(null);
-          }}
-          onSave={handleManualWeightSave}
-          imagePreview={currentWeightImage || imagePreview}
-          userId={user?.id}
-          lastWeight={lastWeight}
-          skipTypeSelect
-        />
-
-        {/* Manual Education Entry Modal */}
-        <ManualEducationEntryModal
-          isOpen={showManualEducationModal}
-          onClose={() => setShowManualEducationModal(false)}
-          onBack={() => {
-            setShowManualEducationModal(false);
-            if (manualModeActive) openBestManualModal();
-          }}
-          altSwitchButtons={getAltSwitchButtons("education")}
-          onSave={async (data) => {
-            setShowManualEducationModal(false);
-            setError(null);
-            // Clear uploaded image ? it's unrelated to this education log
-            setImagePreview(null);
-            setSelectedImage(null);
-            setImageType("education");
-            setLoadingState("saving");
-            setSaveLoading(true);
-            await saveEducationLog(
-              {
-                platform: data.platform,
-                topic: data.topic,
-                confidence: 0.9,
-                participantCount: null,
-              },
-              null,
-              null,
-              null,
-            );
-          }}
-        />
-
-        {/* Manual Watch Entry Modal */}
-        <ManualWatchEntryModal
-          isOpen={showManualWatchModal}
-          onClose={() => setShowManualWatchModal(false)}
-          onBack={() => setShowManualWatchModal(false)}
-          onSave={async (data) => {
-            setShowManualWatchModal(false);
-            setError(null);
-            // Clear any uploaded image so the watch card doesn't show the wrong photo
-            setImagePreview(null);
-            setSelectedImage(null);
-            let resolvedUserId = user?.id;
-            if (!resolvedUserId) {
-              try {
-                resolvedUserId = await getUserId(user);
-              } catch (err) {
-                debugLog("[getUserId] failed, continuing with null userId", {
-                  err: err?.message,
+            <UserProfileModal
+              isOpen={showNewUserProfileModal}
+              onClose={() => setShowNewUserProfileModal(false)}
+              user={user}
+              onProfileUpdate={() => {
+                debugLog("? [NewUserProfile] Profile updated successfully");
+                setBodyParamsRefreshKey((k) => k + 1);
+                triggerNutritionRefresh({
+                  immediate: true,
+                  source: "new-user-profile",
                 });
-              }
-            }
-            setImageType("smartwatch");
-            setWatchResult({
-              caloriesBurned: data.caloriesBurned,
-              source: data.source,
-              loggedAt: new Date().toISOString(),
-              userId: resolvedUserId,
-              isManualEntry: true,
-            });
-          }}
-        />
+              }}
+            />
 
+            {/* -- Identity gate (name only) then sponsor → OTP → remaining profile ----- */}
+            {showOnboardingIdentity && !profileChecking && user && (
+              <OnboardingIdentityPage
+                user={user}
+                onComplete={async (savedData) => {
+                  // Lock name gate before setUser / coach resolve — stale profile
+                  // fetches must not reopen Welcome mid-handoff.
+                  identityConfirmedRef.current = true;
+                  identityFetchGenRef.current += 1;
 
-        {/* Duplicate Food Modal */}
-        {showDuplicateModal && duplicateInfo && (
-          <DuplicateFoodModal
-            foodName={
-              duplicateInfo.duplicateFoodName || duplicateInfo.originalFoodName
-            }
-            mealType={duplicateInfo.mealType}
-            duplicateCount={duplicateInfo.duplicateCount}
-            onConfirm={handleDuplicateConfirm}
-            onCancel={handleDuplicateCancel}
-          />
-        )}
-
-        {/* Duplicate Weight Modal */}
-        {showDuplicateWeightModal && duplicateWeightInfo && (
-          <DuplicateFoodModal
-            isWeight={true}
-            weightValue={duplicateWeightInfo.existingWeight}
-            unit={duplicateWeightInfo.unit}
-            timeDifference={duplicateWeightInfo.timeDifference}
-            existingTime={duplicateWeightInfo.existingTime}
-            onConfirm={handleDuplicateWeightConfirm}
-            onCancel={handleDuplicateWeightCancel}
-          />
-        )}
-
-        {/* Club Selection Modal */}
-        <ClubSelectionModal
-          isOpen={showClubSelectionModal}
-          onClose={() => {
-            setShowClubSelectionModal(false);
-            setPendingEducationData(null);
-            setPendingWeightData(null);
-            setPendingFoodData(null);
-            setSaveLoading(false);
-            setLoadingState("idle");
-          }}
-          nearbyCenters={nearbyCenters}
-          onSelectClub={handleClubSelection}
-        />
-
-        {/* Custom Alert Modal (for image validation and other critical messages) */}
-        <CustomAlertModal
-          isOpen={alertModal.isOpen}
-          onClose={() => {
-            setAlertModal({ ...alertModal, isOpen: false });
-            // Clear all weight images when closing validation error modal
-            setImagePreview(null);
-            setCurrentWeightImage(null);
-            setPendingWeightImage(null);
-            // Clear error state to prevent error box from showing
-            setError(null);
-          }}
-          title={alertModal.title}
-          message={alertModal.message}
-          type={alertModal.type}
-          confirmText={alertModal.confirmText}
-          cancelText={alertModal.cancelText}
-          onConfirm={alertModal.onConfirm}
-        />
-
-        {/* Email Gate removed — name on Welcome; email + Community ID on Profile KYC */}
-
-        {showPhysicalActivitySetup && user && !showCompleteProfile && !showOnboardingTransformationPhotos && !transformationPhotosGateRef.current && !showOnboardingIdentity && !showSetupWizard && !showValidateOTP && (
-          <PhysicalActivitySetup
-            user={user}
-            onComplete={async () => {
-              const email =
-                user?.email || user?.Email || Session.getUserEmail() || "";
-              physicalActivityConfirmedRef.current = true;
-              setShowPhysicalActivitySetup(false);
-              setPhysicalActivityResolved(true);
-              setBmrUpdateKey((prev) => prev + 1);
-              void email;
-            }}
-          />
-        )}
-
-        {/* Weight Progress Tips Modal (shows when weight moves opposite to goal) */}
-        <WeightProgressTipsModal
-          isOpen={showWeightProgressModal}
-          onClose={() => {
-            setShowWeightProgressModal(false);
-            weightProgressCheck.reset();
-          }}
-          onOpenGallery={() => {
-            fileInputRef.current?.openGallery?.();
-          }}
-          comparison={weightProgressCheck.comparison}
-          goalMode={weightProgressCheck.goalMode}
-          userName={savedUserName}
-        />
-
-        <UserProfileModal
-          isOpen={showNewUserProfileModal}
-          onClose={() => setShowNewUserProfileModal(false)}
-          user={user}
-          onProfileUpdate={() => {
-            debugLog("? [NewUserProfile] Profile updated successfully");
-            setBodyParamsRefreshKey((k) => k + 1);
-            triggerNutritionRefresh({ immediate: true, source: 'new-user-profile' });
-          }}
-        />
-
-        {/* -- Identity gate (name only) then sponsor → OTP → remaining profile ----- */}
-        {showOnboardingIdentity && !profileChecking && user && (
-          <OnboardingIdentityPage
-            user={user}
-            onComplete={async (savedData) => {
-              // Lock name gate before setUser / coach resolve — stale profile
-              // fetches must not reopen Welcome mid-handoff.
-              identityConfirmedRef.current = true;
-              identityFetchGenRef.current += 1;
-
-              const savedEmail =
-                savedData?.email
-                || user?.email
-                || user?.Email
-                || Session.getUserEmail()
-                || "";
-              const adoptedUserId = savedData?.adopted && savedData?.userId
-                ? savedData.userId
-                : null;
-              const uid = adoptedUserId
-                || user?.id
-                || user?.UserId
-                || user?.userId
-                || Session.getDbUserId();
-              if (adoptedUserId) {
-                Session.setDbUserId(adoptedUserId);
-              }
-              if (savedEmail) {
-                Session.setUserEmail(savedEmail);
-                const cachedRaw = Session.getOtpUserRaw();
-                if (cachedRaw) {
-                  try {
-                    const cached = JSON.parse(cachedRaw);
-                    Session.setOtpUser({
-                      ...cached,
-                      email: savedEmail,
-                      ...(adoptedUserId ? { id: adoptedUserId, UserId: adoptedUserId } : {}),
-                      ...(savedData?.phone ? { phone: savedData.phone, phoneNumber: savedData.phone } : {}),
-                      ...(savedData?.userName
-                        ? { username: savedData.userName, userName: savedData.userName }
-                        : {}),
-                    });
-                  } catch { /* non-fatal */ }
-                }
-              } else if (savedData?.userName) {
-                const cachedRaw = Session.getOtpUserRaw();
-                if (cachedRaw) {
-                  try {
-                    const cached = JSON.parse(cachedRaw);
-                    Session.setOtpUser({
-                      ...cached,
-                      username: savedData.userName,
-                      userName: savedData.userName,
-                    });
-                  } catch { /* non-fatal */ }
-                }
-              }
-              setUser((prevUser) => {
-                if (!prevUser) return prevUser;
-                return {
-                  ...prevUser,
-                  email: savedEmail || prevUser.email,
-                  username: savedData?.userName || prevUser.username,
-                  userName: savedData?.userName || prevUser.userName,
-                  ...(adoptedUserId
-                    ? {
-                      id: adoptedUserId,
-                      UserId: adoptedUserId,
-                      userId: adoptedUserId,
-                      phone: savedData.phone || prevUser.phone,
-                      phoneNumber: savedData.phone || prevUser.phoneNumber,
+                  const savedEmail =
+                    savedData?.email ||
+                    user?.email ||
+                    user?.Email ||
+                    Session.getUserEmail() ||
+                    "";
+                  const adoptedUserId =
+                    savedData?.adopted && savedData?.userId
+                      ? savedData.userId
+                      : null;
+                  const uid =
+                    adoptedUserId ||
+                    user?.id ||
+                    user?.UserId ||
+                    user?.userId ||
+                    Session.getDbUserId();
+                  if (adoptedUserId) {
+                    Session.setDbUserId(adoptedUserId);
+                  }
+                  if (savedEmail) {
+                    Session.setUserEmail(savedEmail);
+                    const cachedRaw = Session.getOtpUserRaw();
+                    if (cachedRaw) {
+                      try {
+                        const cached = JSON.parse(cachedRaw);
+                        Session.setOtpUser({
+                          ...cached,
+                          email: savedEmail,
+                          ...(adoptedUserId
+                            ? { id: adoptedUserId, UserId: adoptedUserId }
+                            : {}),
+                          ...(savedData?.phone
+                            ? {
+                                phone: savedData.phone,
+                                phoneNumber: savedData.phone,
+                              }
+                            : {}),
+                          ...(savedData?.userName
+                            ? {
+                                username: savedData.userName,
+                                userName: savedData.userName,
+                              }
+                            : {}),
+                        });
+                      } catch {
+                        /* non-fatal */
+                      }
                     }
-                    : {}),
-                };
-              });
-              if (savedData?.userName) {
-                setSavedUserName(savedData.userName);
-                if (savedEmail) cacheProfileUserName(savedEmail, savedData.userName);
-              }
+                  } else if (savedData?.userName) {
+                    const cachedRaw = Session.getOtpUserRaw();
+                    if (cachedRaw) {
+                      try {
+                        const cached = JSON.parse(cachedRaw);
+                        Session.setOtpUser({
+                          ...cached,
+                          username: savedData.userName,
+                          userName: savedData.userName,
+                        });
+                      } catch {
+                        /* non-fatal */
+                      }
+                    }
+                  }
+                  setUser((prevUser) => {
+                    if (!prevUser) return prevUser;
+                    return {
+                      ...prevUser,
+                      email: savedEmail || prevUser.email,
+                      username: savedData?.userName || prevUser.username,
+                      userName: savedData?.userName || prevUser.userName,
+                      ...(adoptedUserId
+                        ? {
+                            id: adoptedUserId,
+                            UserId: adoptedUserId,
+                            userId: adoptedUserId,
+                            phone: savedData.phone || prevUser.phone,
+                            phoneNumber:
+                              savedData.phone || prevUser.phoneNumber,
+                          }
+                        : {}),
+                    };
+                  });
+                  if (savedData?.userName) {
+                    setSavedUserName(savedData.userName);
+                    if (savedEmail)
+                      cacheProfileUserName(savedEmail, savedData.userName);
+                  }
 
-              // Keep Name visible until sponsor/OTP/remaining gate is set — avoids Home flash.
-              setIdentityResolved(true);
-              setCoachSetupResolved(false);
-              await resolveCoachSetupStatus(savedEmail, {
-                openRemainingProfile: false,
-                userId: uid,
-              });
-              setShowOnboardingIdentity(false);
-              setCoachSetupResolved(true);
-            }}
-          />
-        )}
+                  // Keep Name visible until sponsor/OTP/remaining gate is set — avoids Home flash.
+                  setIdentityResolved(true);
+                  setCoachSetupResolved(false);
+                  await resolveCoachSetupStatus(savedEmail, {
+                    openRemainingProfile: false,
+                    userId: uid,
+                  });
+                  setShowOnboardingIdentity(false);
+                  setCoachSetupResolved(true);
+                }}
+              />
+            )}
 
-        {isFlagEnabled('ff.field-collection') && fieldCollectionLive && sponsorReady && user && isOtpVerified && !showOnboardingIdentity && !showSetupWizard && !showValidateOTP && (
-          <FieldCollectionHost
-            user={user}
-            apiBaseUrl={apiBaseUrl}
-            nonce={fieldCollectionNonce}
-            onBlockingChange={setFieldCollectionBlocking}
-            onInactive={() => {
-              fieldCollectionLiveRef.current = false;
-              setFieldCollectionLive(false);
-            }}
-          />
-        )}
+            {isFlagEnabled("ff.field-collection") &&
+              fieldCollectionLive &&
+              sponsorReady &&
+              user &&
+              isOtpVerified &&
+              !showOnboardingIdentity &&
+              !showSetupWizard &&
+              !showValidateOTP && (
+                <FieldCollectionHost
+                  user={user}
+                  apiBaseUrl={apiBaseUrl}
+                  nonce={fieldCollectionNonce}
+                  onBlockingChange={setFieldCollectionBlocking}
+                  onInactive={() => {
+                    fieldCollectionLiveRef.current = false;
+                    setFieldCollectionLive(false);
+                  }}
+                />
+              )}
 
-        {/* -- Remaining profile fields (after sponsor OTP) ---------------------
+            {/* -- Remaining profile fields (after sponsor OTP) ---------------------
            Gender, height, diet, metrics — then mandatory transformation photos.
       ------------------------------------------------------------------- */}
-        {showCompleteProfile && !profileChecking && !showOnboardingIdentity && !showOnboardingTransformationPhotos && user && (
-          <CompleteProfilePage
-            user={user}
-            apiBaseUrl={apiBaseUrl}
-            showPictureSection={false}
-            identityLocked
-            snoozeData={profilePicSnoozeData}
-            userId={user.id || user.UserId || Session.getDbUserId()}
-            onComplete={async (savedData) => {
-              const savedEmail =
-                savedData?.email
-                || user?.email
-                || user?.Email
-                || Session.getUserEmail()
-                || "";
-              const reviewedUserId =
-                user?.id
-                || user?.UserId
-                || user?.userId
-                || Session.getDbUserId()
-                || null;
-              if (reviewedUserId) {
-                Session.markBcmProfileReviewed(reviewedUserId);
-              }
-              if (savedEmail) {
-                Session.setUserEmail(savedEmail);
-                Session.markProfileComplete(savedEmail);
-                const cachedRaw = Session.getOtpUserRaw();
-                if (cachedRaw) {
-                  try {
-                    const cached = JSON.parse(cachedRaw);
-                    Session.setOtpUser({
-                      ...cached,
-                      email: savedEmail,
-                      ...(savedData?.userName
-                        ? { username: savedData.userName, userName: savedData.userName }
-                        : {}),
-                    });
-                  } catch { /* non-fatal */ }
-                }
-              }
-              profileCompletedRef.current = true;
-              // Set gate BEFORE setUser — email change re-runs checkProfileCompletion
-              // and must not clear the Transformation Photos step.
-              transformationPhotosGateRef.current = true;
-              setShowCompleteProfile(false);
-              setShowOnboardingTransformationPhotos(true);
-              setProfileChecking(false);
-
-              setUser((prevUser) => {
-                if (!prevUser) return prevUser;
-                return {
-                  ...prevUser,
-                  email: savedEmail || prevUser.email,
-                  username: savedData?.userName || prevUser.username,
-                  userName: savedData?.userName || prevUser.userName,
-                  ...(savedData?.profileImage
-                    ? {
-                        profileImage: savedData.profileImage,
-                        ProfileImage: savedData.profileImage,
-                        photoURL: savedData.profileImage,
+            {showCompleteProfile &&
+              !profileChecking &&
+              !showOnboardingIdentity &&
+              !showOnboardingTransformationPhotos &&
+              user && (
+                <CompleteProfilePage
+                  user={user}
+                  apiBaseUrl={apiBaseUrl}
+                  showPictureSection={false}
+                  identityLocked
+                  snoozeData={profilePicSnoozeData}
+                  userId={user.id || user.UserId || Session.getDbUserId()}
+                  onComplete={async (savedData) => {
+                    const savedEmail =
+                      savedData?.email ||
+                      user?.email ||
+                      user?.Email ||
+                      Session.getUserEmail() ||
+                      "";
+                    const reviewedUserId =
+                      user?.id ||
+                      user?.UserId ||
+                      user?.userId ||
+                      Session.getDbUserId() ||
+                      null;
+                    if (reviewedUserId) {
+                      Session.markBcmProfileReviewed(reviewedUserId);
+                    }
+                    if (savedEmail) {
+                      Session.setUserEmail(savedEmail);
+                      Session.markProfileComplete(savedEmail);
+                      const cachedRaw = Session.getOtpUserRaw();
+                      if (cachedRaw) {
+                        try {
+                          const cached = JSON.parse(cachedRaw);
+                          Session.setOtpUser({
+                            ...cached,
+                            email: savedEmail,
+                            ...(savedData?.userName
+                              ? {
+                                  username: savedData.userName,
+                                  userName: savedData.userName,
+                                }
+                              : {}),
+                          });
+                        } catch {
+                          /* non-fatal */
+                        }
                       }
-                    : {}),
-                };
-              });
-              if (savedData?.userName) {
-                setSavedUserName(savedData.userName);
-                if (savedEmail) cacheProfileUserName(savedEmail, savedData.userName);
-              }
-            }}
-          />
-        )}
+                    }
+                    profileCompletedRef.current = true;
+                    // Set gate BEFORE setUser — email change re-runs checkProfileCompletion
+                    // and must not clear the Transformation Photos step.
+                    transformationPhotosGateRef.current = true;
+                    setShowCompleteProfile(false);
+                    setShowOnboardingTransformationPhotos(true);
+                    setProfileChecking(false);
 
-        {/* -- Transformation photos (mandatory Left/Centre/Right) after Complete Profile */}
-        {showOnboardingTransformationPhotos && !showOnboardingIdentity && !showCompleteProfile && user && (
-          <OnboardingTransformationPhotosPage
-            user={user}
-            onComplete={async (savedData) => {
-              transformationPhotosGateRef.current = false;
-              transformationPhotosConfirmedRef.current = true;
-              setShowOnboardingTransformationPhotos(false);
-              if (savedData?.profileImage) {
-                setSavedProfileImage(savedData.profileImage);
-                setUser((prevUser) => {
-                  if (!prevUser) return prevUser;
-                  return {
-                    ...prevUser,
-                    profileImage: savedData.profileImage,
-                    ProfileImage: savedData.profileImage,
-                    photoURL: savedData.profileImage,
-                  };
-                });
-              }
-              setHeaderProfileKey((k) => k + 1);
-              // Navigate immediately — resolve activity in background (avoid ~1s GET block).
-              setShowPhysicalActivitySetup(true);
-              setPhysicalActivityResolved(true);
-              const savedEmail =
-                user?.email
-                || user?.Email
-                || Session.getUserEmail()
-                || "";
-              const uid =
-                user?.id
-                || user?.UserId
-                || user?.userId
-                || Session.getDbUserId()
-                || null;
-              if (!savedEmail && !uid) return;
-              fetchProfile(
-                savedEmail ? { email: savedEmail } : { userId: uid },
-              ).then(({ data }) => {
-                if (data && data.physicalActivityLevel) {
-                  physicalActivityConfirmedRef.current = true;
-                  setShowPhysicalActivitySetup(false);
-                }
-              }).catch(() => {});
-            }}
-          />
-        )}
+                    setUser((prevUser) => {
+                      if (!prevUser) return prevUser;
+                      return {
+                        ...prevUser,
+                        email: savedEmail || prevUser.email,
+                        username: savedData?.userName || prevUser.username,
+                        userName: savedData?.userName || prevUser.userName,
+                        ...(savedData?.profileImage
+                          ? {
+                              profileImage: savedData.profileImage,
+                              ProfileImage: savedData.profileImage,
+                              photoURL: savedData.profileImage,
+                            }
+                          : {}),
+                      };
+                    });
+                    if (savedData?.userName) {
+                      setSavedUserName(savedData.userName);
+                      if (savedEmail)
+                        cacheProfileUserName(savedEmail, savedData.userName);
+                    }
+                  }}
+                />
+              )}
 
-        {/* -- Mandatory Profile Picture Upload Gate ? DISABLED -------------
+            {/* -- Transformation photos (mandatory Left/Centre/Right) after Complete Profile */}
+            {showOnboardingTransformationPhotos &&
+              !showOnboardingIdentity &&
+              !showCompleteProfile &&
+              user && (
+                <OnboardingTransformationPhotosPage
+                  user={user}
+                  onComplete={async (savedData) => {
+                    transformationPhotosGateRef.current = false;
+                    transformationPhotosConfirmedRef.current = true;
+                    setShowOnboardingTransformationPhotos(false);
+                    if (savedData?.profileImage) {
+                      setSavedProfileImage(savedData.profileImage);
+                      setUser((prevUser) => {
+                        if (!prevUser) return prevUser;
+                        return {
+                          ...prevUser,
+                          profileImage: savedData.profileImage,
+                          ProfileImage: savedData.profileImage,
+                          photoURL: savedData.profileImage,
+                        };
+                      });
+                    }
+                    setHeaderProfileKey((k) => k + 1);
+                    // Navigate immediately — resolve activity in background (avoid ~1s GET block).
+                    setShowPhysicalActivitySetup(true);
+                    setPhysicalActivityResolved(true);
+                    const savedEmail =
+                      user?.email ||
+                      user?.Email ||
+                      Session.getUserEmail() ||
+                      "";
+                    const uid =
+                      user?.id ||
+                      user?.UserId ||
+                      user?.userId ||
+                      Session.getDbUserId() ||
+                      null;
+                    if (!savedEmail && !uid) return;
+                    fetchProfile(
+                      savedEmail ? { email: savedEmail } : { userId: uid },
+                    )
+                      .then(({ data }) => {
+                        if (data && data.physicalActivityLevel) {
+                          physicalActivityConfirmedRef.current = true;
+                          setShowPhysicalActivitySetup(false);
+                        }
+                      })
+                      .catch(() => {});
+                  }}
+                />
+              )}
+
+            {/* -- Mandatory Profile Picture Upload Gate ? DISABLED -------------
       {showMandatoryProfilePictureModal && !showCompleteProfile && user && (
         <MandatoryProfilePictureModal
           user={user}
@@ -10459,96 +11053,118 @@ function WellnessValleyApp() {
       )}
       ------------------------------------------------------------------- */}
 
-        {/* Register Nutrition Center (main app � when not on Physical Club full page) */}
-        {showRegisterCenter && (
-          <Suspense fallback={null}>
-            <NutritionCenterRegistration
-              user={user}
-              initialCenter={editCenterData}
-              forceComplete={forceCompleteClub}
-              onSaved={returnToMyClubs}
-              onBack={() => {
-                if (forceCompleteClub) return;
-                setShowRegisterCenter(false);
-                setEditCenterData(null);
-                setForceCompleteClub(false);
-                setShowNutritionCentersMap(true);
-                setActiveOverlayPage('physical-club');
-              }}
-            />
-          </Suspense>
-        )}
+            {/* Register Nutrition Center (main app � when not on Physical Club full page) */}
+            {showRegisterCenter && (
+              <Suspense fallback={null}>
+                <NutritionCenterRegistration
+                  user={user}
+                  initialCenter={editCenterData}
+                  onSaved={returnToMyClubs}
+                  onBack={() => {
+                    setShowRegisterCenter(false);
+                    setEditCenterData(null);
+                    setShowNutritionCentersMap(true);
+                    setActiveOverlayPage("physical-club");
+                  }}
+                />
+              </Suspense>
+            )}
 
-        {/* Setup Wizard - Sponsor selection (after name+email, before remaining profile) */}
-        {showSetupWizard && !showCompleteProfile && !showOnboardingTransformationPhotos && !showOnboardingIdentity && !showPhysicalActivitySetup && (
-          <Suspense fallback={null}>
-            <SetupWizard
-              userEmail={user?.email || user?.Email || Session.getUserEmail()}
-              userId={user?.id || user?.UserId || user?.userId || Session.getDbUserId()}
-              onClose={() => setShowSetupWizard(false)}
-              onNavigateToOTP={() => {
-                setShowSetupWizard(false);
-                setShowValidateOTP(true);
-              }}
-              onLogout={handleSignOut}
-            />
-          </Suspense>
-        )}
+            {/* Setup Wizard - Sponsor selection (after name+email, before remaining profile) */}
+            {showSetupWizard &&
+              !showCompleteProfile &&
+              !showOnboardingTransformationPhotos &&
+              !showOnboardingIdentity &&
+              !showPhysicalActivitySetup && (
+                <Suspense fallback={null}>
+                  <SetupWizard
+                    userEmail={
+                      user?.email || user?.Email || Session.getUserEmail()
+                    }
+                    userId={
+                      user?.id ||
+                      user?.UserId ||
+                      user?.userId ||
+                      Session.getDbUserId()
+                    }
+                    onClose={() => setShowSetupWizard(false)}
+                    onNavigateToOTP={() => {
+                      setShowSetupWizard(false);
+                      setShowValidateOTP(true);
+                    }}
+                    onLogout={handleSignOut}
+                  />
+                </Suspense>
+              )}
 
-        {/* OTP Validation Page */}
-        {showValidateOTP && (
-          <Suspense fallback={null}>
-            <ValidateOTP
-              key={isInactiveReactivationFlow ? "reactivation" : "setup"}
-              isReactivationFlow={isInactiveReactivationFlow}
-              userEmail={user?.email || user?.Email || Session.getUserEmail()}
-              userId={user?.id || user?.UserId || user?.userId || Session.getDbUserId()}
-              coachName={isInactiveReactivationFlow ? inactiveCoachName || undefined : undefined}
-              onClose={() => {
-                console.log("?? [ValidateOTP onClose] User closed modal", {
-                  isInactiveReactivationFlow,
-                });
-                setShowValidateOTP(false);
-                if (isInactiveReactivationFlow) {
-                  isInactiveReactivationFlowRef.current = false;
-                  setIsInactiveReactivationFlow(false);
-                  handleSignOut();
-                } else {
-                  // Regular login flow - go back to setup wizard only if not inactive
-                  if (isUserActive) {
-                    setShowSetupWizard(true);
-                  } else {
-                    console.log(
-                      "?? [ValidateOTP onClose] User is inactive, not showing setup wizard",
-                    );
+            {/* OTP Validation Page */}
+            {showValidateOTP && (
+              <Suspense fallback={null}>
+                <ValidateOTP
+                  key={isInactiveReactivationFlow ? "reactivation" : "setup"}
+                  isReactivationFlow={isInactiveReactivationFlow}
+                  userEmail={
+                    user?.email || user?.Email || Session.getUserEmail()
                   }
-                }
-              }}
-              onSuccess={async () => {
-                if (isInactiveReactivationFlow) {
-                  handleInactiveReactivationSuccess();
-                  return;
-                }
-                setShowValidateOTP(false);
-                Session.markCoachOtpVerified();
-                markSponsorReady(true);
-                const email =
-                  user?.email || user?.Email || Session.getUserEmail() || "";
-                // Bust profile cache after sponsor OTP so needsName cannot
-                // reopen Welcome when name was already saved this session.
-                await checkProfileCompletion(email || null, user, {
-                  silent: true,
-                  allowRemainingProfile: true,
-                  afterSave: true,
-                });
-              }}
-              onLogout={handleSignOut}
-            />
-          </Suspense>
-        )}
+                  userId={
+                    user?.id ||
+                    user?.UserId ||
+                    user?.userId ||
+                    Session.getDbUserId()
+                  }
+                  coachName={
+                    isInactiveReactivationFlow
+                      ? inactiveCoachName || undefined
+                      : undefined
+                  }
+                  onClose={() => {
+                    console.log("?? [ValidateOTP onClose] User closed modal", {
+                      isInactiveReactivationFlow,
+                    });
+                    setShowValidateOTP(false);
+                    if (isInactiveReactivationFlow) {
+                      isInactiveReactivationFlowRef.current = false;
+                      setIsInactiveReactivationFlow(false);
+                      handleSignOut();
+                    } else {
+                      // Regular login flow - go back to setup wizard only if not inactive
+                      if (isUserActive) {
+                        setShowSetupWizard(true);
+                      } else {
+                        console.log(
+                          "?? [ValidateOTP onClose] User is inactive, not showing setup wizard",
+                        );
+                      }
+                    }
+                  }}
+                  onSuccess={async () => {
+                    if (isInactiveReactivationFlow) {
+                      handleInactiveReactivationSuccess();
+                      return;
+                    }
+                    setShowValidateOTP(false);
+                    Session.markCoachOtpVerified();
+                    markSponsorReady(true);
+                    const email =
+                      user?.email ||
+                      user?.Email ||
+                      Session.getUserEmail() ||
+                      "";
+                    // Bust profile cache after sponsor OTP so needsName cannot
+                    // reopen Welcome when name was already saved this session.
+                    await checkProfileCompletion(email || null, user, {
+                      silent: true,
+                      allowRemainingProfile: true,
+                      afterSave: true,
+                    });
+                  }}
+                  onLogout={handleSignOut}
+                />
+              </Suspense>
+            )}
 
-        {/* ?? Floating Bug Button - Show Correction Logs (Web & Android) */}
-        {/* {user && (
+            {/* ?? Floating Bug Button - Show Correction Logs (Web & Android) */}
+            {/* {user && (
         <button
           onClick={() => setShowCorrectionModal(true)}
           disabled={correctionLogs.length === 0}
@@ -10569,269 +11185,269 @@ function WellnessValleyApp() {
         </button>
       )} */}
 
-        {/* Fixed buttons removed - now using sticky footer layout inside scrollable content */}
+            {/* Fixed buttons removed - now using sticky footer layout inside scrollable content */}
 
-        {/* ?? Correction Logs Modal (Web & Android Optimized) */}
-        {showCorrectionModal && (
-          <div
-            className="fixed inset-0 bg-black bg-opacity-50 z-[9999] flex items-center justify-center p-4"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowCorrectionModal(false);
-            }}
-          >
-            <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-              {/* Header */}
+            {/* ?? Correction Logs Modal (Web & Android Optimized) */}
+            {showCorrectionModal && (
+              <div
+                className="fixed inset-0 bg-black bg-opacity-50 z-[9999] flex items-center justify-center p-4"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget)
+                    setShowCorrectionModal(false);
+                }}
+              >
+                <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+                  {/* Header */}
 
-<div className="bg-gradient-to-r from-blue-700 to-sky-500 text-white p-4 md:p-6 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Bug className="w-6 h-6 md:w-8 md:h-8" />
-                  <div>
-                    <h2 className="text-xl md:text-2xl font-bold">
-                      Food Correction Logs
-                    </h2>
-                    <p className="text-orange-100 text-xs md:text-sm">
-                      AI Detection vs User Corrections ({correctionLogs.length}{" "}
-                      entries)
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowCorrectionModal(false)}
-                  className="text-white hover:bg-white hover:bg-opacity-20 rounded-full p-2 transition-colors"
-                  aria-label="Close modal"
-                >
-                  <svg
-                    className="w-5 h-5 md:w-6 md:h-6"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Content */}
-              <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 bg-gray-900">
-                {correctionLogs.length === 0 ? (
-                  <div className="text-center py-12 text-gray-400">
-                    <Bug className="w-16 h-16 mx-auto mb-4 opacity-20" />
-                    <p className="text-lg font-semibold">
-                      No correction logs yet
-                    </p>
-                    <p className="text-sm">
-                      Upload food images to see correction logs
-                    </p>
-                  </div>
-                ) : (
-                  correctionLogs.map((log, index) => (
-                    <div
-                      key={index}
-                      className="bg-gray-950 rounded-lg p-4 md:p-5 border border-gray-700 font-mono text-xs md:text-sm"
-                    >
-                      {/* Timestamp Header */}
-                      <div className="text-gray-400 mb-3 pb-2 border-b border-gray-700">
-                        <span className="text-blue-400">
-                          ?? {new Date(log.timestamp).toLocaleString()}
-                        </span>
-                        {log.wasAutoCorrected && (
-                          <span className="ml-3 bg-green-900 text-green-300 px-2 py-1 rounded text-xs">
-                            ? AUTO-CORRECTED
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Main Correction Flow Box */}
-                      <div className="bg-gray-800 rounded p-4 mb-3 border border-gray-600">
-                        <div className="text-blue-400 font-bold mb-2">
-                          +----------------------------------------------------------------
-                        </div>
-                        <div className="text-blue-400 font-bold mb-1">
-                          ? ?? FOOD CORRECTION FLOW
-                        </div>
-                        <div className="text-blue-400 font-bold mb-2">
-                          �----------------------------------------------------------------
-                        </div>
-
-                        <div className="text-white mb-1">
-                          <span className="text-gray-400">?</span> ??{" "}
-                          <span className="text-cyan-400">
-                            AI Detected Name:
-                          </span>
-                          <span className="ml-4 text-yellow-300">
-                            "{log.aiDetected}"
-                          </span>
-                        </div>
-
-                        {log.aiDetected.trim().toLowerCase() ===
-                        log.userCorrected.trim().toLowerCase() ? (
-                          <div className="text-white mb-2">
-                            <span className="text-gray-400">?</span> ?{" "}
-                            <span className="text-cyan-400">Status:</span>
-                            <span className="ml-2 text-green-300">
-                              No Correction - User accepted AI suggestion
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="text-white mb-2">
-                            <span className="text-gray-400">?</span> ??{" "}
-                            <span className="text-cyan-400">
-                              User Corrected To:
-                            </span>
-                            <span className="ml-2 text-green-300">
-                              "{log.userCorrected}"
-                            </span>
-                          </div>
-                        )}
-
-                        <div className="text-white mb-2">
-                          <span className="text-gray-400">?</span> ??{" "}
-                          <span className="text-cyan-400">
-                            Final Display Name:
-                          </span>
-                          <span className="ml-2 text-green-300">
-                            "{log.finalDisplay}"
-                          </span>
-                        </div>
-
-                        <div className="text-blue-400 font-bold">
-                          +----------------------------------------------------------------
-                        </div>
-                      </div>
-
-                      {/* Individual Console Logs */}
-                      <div className="space-y-1 text-gray-300">
-                        <div>
-                          <span className="text-blue-400">
-                            ?? [AI-DETECTED]
-                          </span>
-                          <span className="ml-2">
-                            Original:{" "}
-                            <span className="text-yellow-300">
-                              {log.aiDetected}
-                            </span>
-                          </span>
-                        </div>
-
-                        {log.aiDetected.trim().toLowerCase() ===
-                        log.userCorrected.trim().toLowerCase() ? (
-                          <div>
-                            <span className="text-green-400">
-                              ? [NO-CORRECTION]
-                            </span>
-                            <span className="ml-2">
-                              User accepted AI suggestion
-                            </span>
-                          </div>
-                        ) : (
-                          <div>
-                            <span className="text-green-400">
-                              ?? [USER-CORRECTED]
-                            </span>
-                            <span className="ml-2">
-                              Mapped to:{" "}
-                              <span className="text-green-300">
-                                {log.userCorrected}
-                              </span>
-                            </span>
-                          </div>
-                        )}
-
-                        <div>
-                          <span className="text-purple-400">
-                            ?? [FINAL-DISPLAY]
-                          </span>
-                          <span className="ml-2">
-                            Will show:{" "}
-                            <span className="text-green-300">
-                              {log.finalDisplay}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Structured Data Object */}
-                      <div className="mt-3 pt-3 border-t border-gray-700">
-                        <div className="text-gray-400">[CORRECTION-DATA]</div>
-                        <pre className="text-xs text-gray-300 mt-1 overflow-x-auto">
-                          {JSON.stringify(
-                            {
-                              aiDetected: log.aiDetected,
-                              userCorrected: log.userCorrected,
-                              finalDisplay: log.finalDisplay,
-                              userCount: log.userCount,
-                              portion: log.portion,
-                              calories: log.calories,
-                              timestamp: log.timestamp,
-                            },
-                            null,
-                            2,
-                          )}
-                        </pre>
+                  <div className="bg-gradient-to-r from-blue-700 to-sky-500 text-white p-4 md:p-6 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <Bug className="w-6 h-6 md:w-8 md:h-8" />
+                      <div>
+                        <h2 className="text-xl md:text-2xl font-bold">
+                          Food Correction Logs
+                        </h2>
+                        <p className="text-orange-100 text-xs md:text-sm">
+                          AI Detection vs User Corrections (
+                          {correctionLogs.length} entries)
+                        </p>
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
+                    <button
+                      onClick={() => setShowCorrectionModal(false)}
+                      className="text-white hover:bg-white hover:bg-opacity-20 rounded-full p-2 transition-colors"
+                      aria-label="Close modal"
+                    >
+                      <svg
+                        className="w-5 h-5 md:w-6 md:h-6"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M6 18L18 6M6 6l12 12"
+                        />
+                      </svg>
+                    </button>
+                  </div>
 
-              {/* Footer */}
-              <div className="bg-gray-50 p-4 flex flex-col sm:flex-row justify-between items-center gap-3 border-t">
-                <button
-                  onClick={() => {
-                    setCorrectionLogs([]);
-                    setShowCorrectionModal(false);
-                  }}
-                  className="text-sm text-red-600 hover:text-red-700 font-semibold hover:underline transition-colors order-2 sm:order-1"
-                >
-                  Clear All Logs
-                </button>
-                <div className="flex gap-2 order-1 sm:order-2">
-                  <button
-                    onClick={() => {
-                      // Copy logs to clipboard for web users
-                      const logText = correctionLogs
-                        .map(
-                          (log) =>
-                            `${new Date(log.timestamp).toLocaleString()}\n` +
-                            `AI: ${log.aiDetected} ? Corrected: ${log.userCorrected} ? Final: ${log.finalDisplay}\n` +
-                            `Stats: Users ${log.userCount} | ${log.portion} | ${log.calories}cal\n`,
-                        )
-                        .join("\n");
-                      navigator.clipboard
-                        ?.writeText(logText)
-                        .then(() => alert("Logs copied to clipboard!"))
-                        .catch(() => debugLog("Copy not supported"));
-                    }}
-                    className="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg font-semibold transition-colors text-sm"
-                  >
-                    ?? Copy Logs
-                  </button>
-                  <button
-                    onClick={() => setShowCorrectionModal(false)}
-                    className="bg-orange-500 hover:bg-orange-600 text-white px-6 py-2 rounded-lg font-semibold transition-colors"
-                  >
-                    Close
-                  </button>
+                  {/* Content */}
+                  <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 bg-gray-900">
+                    {correctionLogs.length === 0 ? (
+                      <div className="text-center py-12 text-gray-400">
+                        <Bug className="w-16 h-16 mx-auto mb-4 opacity-20" />
+                        <p className="text-lg font-semibold">
+                          No correction logs yet
+                        </p>
+                        <p className="text-sm">
+                          Upload food images to see correction logs
+                        </p>
+                      </div>
+                    ) : (
+                      correctionLogs.map((log, index) => (
+                        <div
+                          key={index}
+                          className="bg-gray-950 rounded-lg p-4 md:p-5 border border-gray-700 font-mono text-xs md:text-sm"
+                        >
+                          {/* Timestamp Header */}
+                          <div className="text-gray-400 mb-3 pb-2 border-b border-gray-700">
+                            <span className="text-blue-400">
+                              ?? {new Date(log.timestamp).toLocaleString()}
+                            </span>
+                            {log.wasAutoCorrected && (
+                              <span className="ml-3 bg-green-900 text-green-300 px-2 py-1 rounded text-xs">
+                                ? AUTO-CORRECTED
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Main Correction Flow Box */}
+                          <div className="bg-gray-800 rounded p-4 mb-3 border border-gray-600">
+                            <div className="text-blue-400 font-bold mb-2">
+                              +----------------------------------------------------------------
+                            </div>
+                            <div className="text-blue-400 font-bold mb-1">
+                              ? ?? FOOD CORRECTION FLOW
+                            </div>
+                            <div className="text-blue-400 font-bold mb-2">
+                              �----------------------------------------------------------------
+                            </div>
+
+                            <div className="text-white mb-1">
+                              <span className="text-gray-400">?</span> ??{" "}
+                              <span className="text-cyan-400">
+                                AI Detected Name:
+                              </span>
+                              <span className="ml-4 text-yellow-300">
+                                "{log.aiDetected}"
+                              </span>
+                            </div>
+
+                            {log.aiDetected.trim().toLowerCase() ===
+                            log.userCorrected.trim().toLowerCase() ? (
+                              <div className="text-white mb-2">
+                                <span className="text-gray-400">?</span> ?{" "}
+                                <span className="text-cyan-400">Status:</span>
+                                <span className="ml-2 text-green-300">
+                                  No Correction - User accepted AI suggestion
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="text-white mb-2">
+                                <span className="text-gray-400">?</span> ??{" "}
+                                <span className="text-cyan-400">
+                                  User Corrected To:
+                                </span>
+                                <span className="ml-2 text-green-300">
+                                  "{log.userCorrected}"
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="text-white mb-2">
+                              <span className="text-gray-400">?</span> ??{" "}
+                              <span className="text-cyan-400">
+                                Final Display Name:
+                              </span>
+                              <span className="ml-2 text-green-300">
+                                "{log.finalDisplay}"
+                              </span>
+                            </div>
+
+                            <div className="text-blue-400 font-bold">
+                              +----------------------------------------------------------------
+                            </div>
+                          </div>
+
+                          {/* Individual Console Logs */}
+                          <div className="space-y-1 text-gray-300">
+                            <div>
+                              <span className="text-blue-400">
+                                ?? [AI-DETECTED]
+                              </span>
+                              <span className="ml-2">
+                                Original:{" "}
+                                <span className="text-yellow-300">
+                                  {log.aiDetected}
+                                </span>
+                              </span>
+                            </div>
+
+                            {log.aiDetected.trim().toLowerCase() ===
+                            log.userCorrected.trim().toLowerCase() ? (
+                              <div>
+                                <span className="text-green-400">
+                                  ? [NO-CORRECTION]
+                                </span>
+                                <span className="ml-2">
+                                  User accepted AI suggestion
+                                </span>
+                              </div>
+                            ) : (
+                              <div>
+                                <span className="text-green-400">
+                                  ?? [USER-CORRECTED]
+                                </span>
+                                <span className="ml-2">
+                                  Mapped to:{" "}
+                                  <span className="text-green-300">
+                                    {log.userCorrected}
+                                  </span>
+                                </span>
+                              </div>
+                            )}
+
+                            <div>
+                              <span className="text-purple-400">
+                                ?? [FINAL-DISPLAY]
+                              </span>
+                              <span className="ml-2">
+                                Will show:{" "}
+                                <span className="text-green-300">
+                                  {log.finalDisplay}
+                                </span>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Structured Data Object */}
+                          <div className="mt-3 pt-3 border-t border-gray-700">
+                            <div className="text-gray-400">
+                              [CORRECTION-DATA]
+                            </div>
+                            <pre className="text-xs text-gray-300 mt-1 overflow-x-auto">
+                              {JSON.stringify(
+                                {
+                                  aiDetected: log.aiDetected,
+                                  userCorrected: log.userCorrected,
+                                  finalDisplay: log.finalDisplay,
+                                  userCount: log.userCount,
+                                  portion: log.portion,
+                                  calories: log.calories,
+                                  timestamp: log.timestamp,
+                                },
+                                null,
+                                2,
+                              )}
+                            </pre>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Footer */}
+                  <div className="bg-gray-50 p-4 flex flex-col sm:flex-row justify-between items-center gap-3 border-t">
+                    <button
+                      onClick={() => {
+                        setCorrectionLogs([]);
+                        setShowCorrectionModal(false);
+                      }}
+                      className="text-sm text-red-600 hover:text-red-700 font-semibold hover:underline transition-colors order-2 sm:order-1"
+                    >
+                      Clear All Logs
+                    </button>
+                    <div className="flex gap-2 order-1 sm:order-2">
+                      <button
+                        onClick={() => {
+                          // Copy logs to clipboard for web users
+                          const logText = correctionLogs
+                            .map(
+                              (log) =>
+                                `${new Date(log.timestamp).toLocaleString()}\n` +
+                                `AI: ${log.aiDetected} ? Corrected: ${log.userCorrected} ? Final: ${log.finalDisplay}\n` +
+                                `Stats: Users ${log.userCount} | ${log.portion} | ${log.calories}cal\n`,
+                            )
+                            .join("\n");
+                          navigator.clipboard
+                            ?.writeText(logText)
+                            .then(() => alert("Logs copied to clipboard!"))
+                            .catch(() => debugLog("Copy not supported"));
+                        }}
+                        className="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded-lg font-semibold transition-colors text-sm"
+                      >
+                        ?? Copy Logs
+                      </button>
+                      <button
+                        onClick={() => setShowCorrectionModal(false)}
+                        className="bg-orange-500 hover:bg-orange-600 text-white px-6 py-2 rounded-lg font-semibold transition-colors"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+            )}
 
-        {/* Waiting for coach OTP — portal so it renders above all other layers */}
-        {isWaitingForCoachOTP &&
-          ReactDOM.createPortal(<WaitingForCoachModal />, document.body)}
+            {/* Waiting for coach OTP — portal so it renders above all other layers */}
+            {isWaitingForCoachOTP &&
+              ReactDOM.createPortal(<WaitingForCoachModal />, document.body)}
+          </div>
+        </LocationGuard>
       </div>
-    </LocationGuard>
-      </div>
-      <PremiumSuccessHost
-        userId={user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null}
-      />
       {keepAlivePanels}
       {exclusiveOverlay}
     </>

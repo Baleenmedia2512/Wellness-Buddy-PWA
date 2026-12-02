@@ -9,7 +9,6 @@
 //   3. Transformation photos (Left / Centre / Right — same as onboarding; do not update avatar)
 //   4. Settings  (auto camera toggle)
 //   5. Account actions (recover, sign out, delete account)
-// Go Premium sits on the green title row, not in Account.
 //
 // Lead pre-fill: on first load, if the profile has no name or phone and the
 // user has a phone number from auth, the app checks for a counselling lead
@@ -31,7 +30,6 @@ import {
   requestHeightChangeOtp,
   verifyHeightChangeOtp,
   requestProfileChangeOtp,
-  verifyProfileChangeOtp,
 } from '../services/profileService';
 import { syncMarathonWeightComparisonFromProfile } from '../../marathon/marathonWeightComparisonCache';
 import { loadProfileMarathonWeightComparison } from '../../marathon';
@@ -89,21 +87,19 @@ import { HEIGHT_CHANGE_OTP_FLAG, isHeightLocked, validateHeightCm } from '../dom
 import {
   classifyProfileGatedChanges,
   extractGatedFromPayload,
+  flattenPendingProfilePatch,
   gatedSnapshotFromProfile,
   labelsForChangedKeys,
+  stripGatedChangesFromInput,
+  usesFirstFillProfileOtp,
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
 import { looksLikeEmail } from '../domain/onboardingEmail';
-import { EMAIL_OTP_LENGTH } from '../domain/otpLength';
-import useOtpInput from '../hooks/useOtpInput';
-import OtpInputCells from '../../../shared/components/OtpInputCells.jsx';
-import GoPremiumButton from '../../payments/components/GoPremiumButton';
-import { PremiumAvatarRing, PremiumCrownMark } from '../../payments/components/PremiumBadge';
-import usePremiumStatus from '../../payments/hooks/usePremiumStatus';
 import { buildHomePlanStatus } from '../../payments/domain/homePlanStatus.rules';
 import useReportAccess from '../../reports/hooks/useReportAccess';
 import { AdminGbpListingButton } from '../../gbp-listing';
 import { formatAppRoleLabel } from '../../../shared/constants/roles';
+import CoachEmailApprovalBanner from './profile/CoachEmailApprovalBanner';
 
 const COLORS = ['bg-blue-500', 'bg-green-500', 'bg-purple-500', 'bg-pink-500', 'bg-indigo-500', 'bg-yellow-500', 'bg-red-500', 'bg-teal-500'];
 const colorOf = (name, email) => COLORS[(name || email || '').length % COLORS.length];
@@ -141,22 +137,13 @@ const UserProfilePage = ({
   formRef.current = form;
   const loadedUserIdRef = useRef(null);
   const resolvedUserId = user?.id ?? user?._id ?? user?.UserId ?? user?.userId ?? form.userId ?? Session.getDbUserId() ?? null;
-  const premiumUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
-  const {
-    premium: isPremiumMember,
-    daysLeft: premiumDaysLeft,
-    expiresAtDisplay: premiumExpiresAtDisplay,
-    refresh: refreshPremium,
-  } = usePremiumStatus(premiumUserId);
-  const trialAccess = useReportAccess(isPremiumMember ? null : premiumUserId);
-  const onTrial = !isPremiumMember && trialAccess.access === 'trial';
+  const profileUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const trialAccess = useReportAccess(profileUserId);
+  const onTrial = trialAccess.access === 'trial';
   const planStatus = buildHomePlanStatus({
-    premium: isPremiumMember,
     trial: onTrial,
-    daysLeft: isPremiumMember ? premiumDaysLeft : trialAccess.daysLeft,
-    expiresAtDisplay: isPremiumMember
-      ? premiumExpiresAtDisplay
-      : trialAccess.expiresAtDisplay,
+    daysLeft: trialAccess.daysLeft,
+    expiresAtDisplay: trialAccess.expiresAtDisplay,
   });
   const transformationPhotos = useTransformationPhotos();
   const [profileImagePreview, setProfileImagePreview] = useState(null);
@@ -170,6 +157,7 @@ const UserProfilePage = ({
   const [sponsorEmail, setSponsorEmail] = useState('');
   const [idealCoachName, setIdealCoachName] = useState('');
   const [teamSeat, setTeamSeat] = useState(null);
+  const [savedCommunityId, setSavedCommunityId] = useState('');
   const [communityIdRequest, setCommunityIdRequest] = useState(null);
   const [communityPositionRequest, setCommunityPositionRequest] = useState(null);
   const [communityIdPair, setCommunityIdPair] = useState(null);
@@ -182,8 +170,8 @@ const UserProfilePage = ({
   const [heightOtpDestination, setHeightOtpDestination] = useState('');
   const [pendingHeightCm, setPendingHeightCm] = useState(null);
   const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
+  const firstFillNeedsOtp = usesFirstFillProfileOtp();
   const gatedBaselineRef = useRef({});
-  const profileChangeOtpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const [profileChangeOtpOpen, setProfileChangeOtpOpen] = useState(false);
   const [profileChangeOtpBusy, setProfileChangeOtpBusy] = useState(false);
   const [profileChangeOtpError, setProfileChangeOtpError] = useState('');
@@ -287,11 +275,11 @@ const UserProfilePage = ({
   const sessionUserId = user?.id || user?.UserId || user?.userId || null;
 
   const loadProfile = useCallback(async ({
-  userId: forceUserId = null,
-  email: forceEmail = null,
-  cacheBust = false,
-  preserveDraft = false,
-} = {}) => {
+    userId: forceUserId = null,
+    email: forceEmail = null,
+    cacheBust = false,
+    preserveDraft = false,
+  } = {}) => {
     const emailKey = forceEmail || sessionEmail;
     const uid = forceUserId || sessionUserId;
     if (!emailKey && !uid) {
@@ -387,7 +375,6 @@ const UserProfilePage = ({
       setProfileChangeOtpError('');
       setPendingProfileChange(null);
       setProfileChangeOtpMeta(null);
-      profileChangeOtpCtl.reset();
       setLatestWeight(data?.latestWeight ? parseFloat(data.latestWeight) : null);
       setInitialWeight(data?.initialWeight != null ? parseFloat(data.initialWeight) : null);
       setInitialWeightDate(data?.initialWeightDate || null);
@@ -418,12 +405,15 @@ const UserProfilePage = ({
       );
       setIdealCoachName(data?.idealCoachName ? String(data.idealCoachName).trim() : '');
       setTeamSeat(data?.teamSeat || null);
+      setSavedCommunityId(
+        String(data?.communityId || data?.teamId || '').trim(),
+      );
       setCommunityIdRequest(data?.communityIdRequest || null);
       setCommunityPositionRequest(data?.communityPositionRequest || null);
       setCommunityIdPair(data?.communityIdPair || null);
       setCommunityIdError('');
       transformationPhotos.loadFromProfile(data?.transformationPhotos);
-      
+
       const savedProfileImage =
         typeof data?.profileImage === 'string' && data.profileImage.trim()
           ? data.profileImage
@@ -506,7 +496,7 @@ const UserProfilePage = ({
       setError(e.message || 'Failed to load profile.');
       setIsLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: avoid re-fetch loops from form identity
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: avoid re-fetch loops from form identity
   }, [sessionEmail, sessionUserId]);
 
   useLayoutEffect(() => {
@@ -566,13 +556,13 @@ const UserProfilePage = ({
       communityId: form.communityId || null,
       teamSearchRefresh: true,
     });
-    if (user?.id) getUserContext(user.id).catch(() => {});
-      clearDraftHealthIssues(user?.id || sessionUserId);
+    if (user?.id) getUserContext(user.id).catch(() => { });
+    clearDraftHealthIssues(user?.id || sessionUserId);
     await loadProfile({ cacheBust: true });
     transformationPhotos.clearPending();
     setSuccessMessage(data.message || 'Profile saved successfully!');
     setHasSaved(true);
-    loadProfile({ cacheBust: true }).catch(() => {});
+    loadProfile({ cacheBust: true }).catch(() => { });
     return true;
   }, [
     form,
@@ -612,13 +602,15 @@ const UserProfilePage = ({
         const classified = classifyProfileGatedChanges({
           existing: gatedBaselineRef.current,
           incoming,
+          requireOtpForFirstFill: firstFillNeedsOtp,
         });
         if (classified.needsOtp) {
-          // Save first fills + non-gated fields now; hold changes for one coach OTP.
-          const immediatePayload = { ...payload };
-          for (const key of classified.changedKeys) {
-            delete immediatePayload[key];
-          }
+          // Hold gated first fills (3.5.9+) and later changes for one coach OTP;
+          // save non-gated (and free first fills on 3.5.8) immediately.
+          const immediatePayload = stripGatedChangesFromInput(
+            { ...payload },
+            classified.changedKeys,
+          );
           const data = await saveProfile(immediatePayload);
           const otpRes = await requestProfileChangeOtp({
             userId: user?.id || undefined,
@@ -628,14 +620,15 @@ const UserProfilePage = ({
           setPendingProfileChange(classified.changes);
           setProfileChangeOtpMeta({
             destination: otpRes.approverName || otpRes.destination || 'your coach',
+            destinationEmail: otpRes.approverEmailMasked || '',
             changedFields: otpRes.changedFields || labelsForChangedKeys(classified.changedKeys),
+            pendingProfile: classified.changes,
           });
-          profileChangeOtpCtl.reset();
           setProfileChangeOtpOpen(true);
           setSuccessMessage(
             data?.data?.needsProfileChangeOtp
-              ? (data.message || 'Saved. Enter the coach approval code for the rest.')
-              : 'Saved. Enter the coach approval code for your locked field changes.',
+              ? (data.message || 'Saved. Waiting for your coach to Approve the rest in email.')
+              : 'Saved. Waiting for your coach to Approve your locked field changes in email.',
           );
           return;
         }
@@ -655,45 +648,89 @@ const UserProfilePage = ({
     lockedHeight,
     transformationPhotos,
     unifiedSaveOtp,
+    firstFillNeedsOtp,
     finishSaveSuccess,
-    profileChangeOtpCtl,
   ]);
 
-  const handleProfileChangeVerifyOtp = useCallback(async (codeArg) => {
+  const handleProfileChangeResend = useCallback(async () => {
+    const pending = pendingProfileChange || profileChangeOtpMeta?.pendingProfile;
+    if (!pending || typeof pending !== 'object') return;
     setProfileChangeOtpError('');
-    const code = String(codeArg || profileChangeOtpCtl.value || '').trim();
-    if (!/^\d{4}$/.test(code)) {
-      setProfileChangeOtpError('Enter the 4-digit approval code from your coach.');
-      return;
-    }
     setProfileChangeOtpBusy(true);
     try {
-      const data = await verifyProfileChangeOtp({
+      const otpRes = await requestProfileChangeOtp({
         userId: user?.id || undefined,
         email: accountEmail || undefined,
-        otp: code,
+        pendingProfile: pending,
       });
-      setProfileChangeOtpOpen(false);
-      setPendingProfileChange(null);
-      setProfileChangeOtpMeta(null);
-      profileChangeOtpCtl.reset();
-      await finishSaveSuccess({
-        data,
-        payload: { bodyFat: form.payload(accountEmail || undefined).bodyFat },
-        photoExtras: transformationPhotos.payloadExtras(),
+      setProfileChangeOtpMeta({
+        destination: otpRes.approverName || otpRes.destination || 'your coach',
+        destinationEmail: otpRes.approverEmailMasked || '',
+        changedFields: otpRes.changedFields || labelsForChangedKeys(Object.keys(pending)),
+        pendingProfile: pending,
       });
+      setSuccessMessage('Approval email resent to your coach.');
     } catch (e) {
-      setProfileChangeOtpError(e.message || 'That approval code did not match.');
+      setProfileChangeOtpError(e.message || 'Could not resend the approval email.');
     } finally {
       setProfileChangeOtpBusy(false);
     }
+  }, [pendingProfileChange, profileChangeOtpMeta, user, accountEmail]);
+
+  // Email Approve happens outside the app — poll / focus-refresh until pending
+  // gated values are present on the profile, then reload the form.
+  useEffect(() => {
+    if (!profileChangeOtpOpen) return undefined;
+    const pending = pendingProfileChange || profileChangeOtpMeta?.pendingProfile;
+    if (!pending || typeof pending !== 'object') return undefined;
+
+    let cancelled = false;
+    const checkApproved = async () => {
+      try {
+        const result = await fetchProfile({
+          ...(sessionUserId ? { userId: sessionUserId } : {}),
+          ...(accountEmail ? { email: accountEmail } : {}),
+          cacheBust: true,
+        });
+        if (cancelled || !result?.data) return;
+        const existing = gatedSnapshotFromProfile(result.data);
+        const incoming = flattenPendingProfilePatch(pending);
+        const stillPending = classifyProfileGatedChanges({
+          existing,
+          incoming,
+          requireOtpForFirstFill: firstFillNeedsOtp,
+        });
+        if (stillPending.needsOtp) return;
+        setProfileChangeOtpOpen(false);
+        setPendingProfileChange(null);
+        setProfileChangeOtpMeta(null);
+        setProfileChangeOtpError('');
+        setSuccessMessage('Coach approved. Your profile updates are saved.');
+        await loadProfile({ cacheBust: true, preserveDraft: false });
+      } catch {
+        // Keep waiting — coach may not have approved yet / network blip.
+      }
+    };
+
+    const onFocus = () => { checkApproved(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    const timer = setInterval(checkApproved, 8000);
+    checkApproved();
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      clearInterval(timer);
+    };
   }, [
-    profileChangeOtpCtl,
-    user,
+    profileChangeOtpOpen,
+    pendingProfileChange,
+    profileChangeOtpMeta,
+    sessionUserId,
     accountEmail,
-    finishSaveSuccess,
-    form,
-    transformationPhotos,
+    firstFillNeedsOtp,
+    loadProfile,
   ]);
 
   const handleHeightRequestOtp = useCallback(async (nextHeight) => {
@@ -790,7 +827,10 @@ const UserProfilePage = ({
           });
         }
         setCommunityIdRequest(null);
-        if (data.communityId) form.setCommunityId(String(data.communityId));
+        if (data.communityId) {
+          form.setCommunityId(String(data.communityId));
+          setSavedCommunityId(String(data.communityId).trim());
+        }
         setTeamSeat(seat);
         if (data.communityIdPair) setCommunityIdPair(data.communityIdPair);
         setSuccessMessage(data.message || 'Community ID confirmed.');
@@ -837,7 +877,10 @@ const UserProfilePage = ({
         });
       }
       setCommunityIdRequest(null);
-      if (data.communityId) form.setCommunityId(String(data.communityId));
+      if (data.communityId) {
+        form.setCommunityId(String(data.communityId));
+        setSavedCommunityId(String(data.communityId).trim());
+      }
       // Lock the field to pencil mode immediately — do not wait on profile reload.
       if (confirmedSeat) setTeamSeat(confirmedSeat);
       onProfileUpdate?.({
@@ -869,6 +912,7 @@ const UserProfilePage = ({
             });
             setCommunityIdRequest(null);
             form.setCommunityId(saved);
+            setSavedCommunityId(saved);
             setTeamSeat(seat);
             setSuccessMessage(fresh.data.message || 'Community ID confirmed.');
             setHasSaved(true);
@@ -956,11 +1000,11 @@ const UserProfilePage = ({
           userId: user?.id || undefined,
           cacheBust: true,
         });
-        
-      if (data?.success && data?.data?.profileImage) {
-        serverImage = data.data.profileImage;
-        setProfileImagePreview(serverImage);
-      }
+
+        if (data?.success && data?.data?.profileImage) {
+          serverImage = data.data.profileImage;
+          setProfileImagePreview(serverImage);
+        }
 
       } catch {
         // Non-fatal — optimistic preview already applied.
@@ -1024,35 +1068,22 @@ const UserProfilePage = ({
   return (
     <div className="min-h-full bg-gray-50 pb-8">
       {/* Page Header */}
-      <div className={`px-4 pt-4 pb-6 ${
-        isPremiumMember
-          ? 'bg-[#E3F2FD]'
-          : 'bg-gradient-to-r from-green-600 to-green-700'
-      }`}>
+      <div className="px-4 pt-4 pb-6 bg-gradient-to-r from-green-600 to-green-700">
         <div className="mb-4 flex items-center gap-3">
           <TouchFeedbackButton
             onClick={onBack}
-            className={`p-2 rounded-full transition-colors ${
-              isPremiumMember ? 'text-sky-950 hover:bg-sky-200/80' : 'text-white hover:bg-green-700'
-            }`}
+            className="p-2 rounded-full transition-colors text-white hover:bg-green-700"
             ariaLabel="Back"
           >
             <ArrowLeft className="w-5 h-5" />
           </TouchFeedbackButton>
-          <h1 className={`min-w-0 flex-1 truncate text-lg font-bold ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>My Profile</h1>
-          <GoPremiumButton
-            userId={premiumUserId}
-            isPremium={isPremiumMember}
-            onPremiumCheck={refreshPremium}
-            allowedPages={allowedPages}
-          />
+          <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-white">My Profile</h1>
         </div>
 
         {/* Avatar — tap photo to view; Edit badge to change */}
         <div className="flex items-center gap-4">
           <span className="relative inline-flex shrink-0">
-            <PremiumAvatarRing enabled={isPremiumMember}>
-            <div className={`relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg ${isPremiumMember ? '' : 'border-[3px] border-white'}`}>
+            <div className="relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg border-[3px] border-white">
               <TouchFeedbackButton
                 type="button"
                 onClick={() => {
@@ -1096,22 +1127,17 @@ const UserProfilePage = ({
                 {isUploadingPhoto ? '…' : 'Edit'}
               </TouchFeedbackButton>
             </div>
-            </PremiumAvatarRing>
-            {isPremiumMember ? <PremiumCrownMark size="lg" /> : null}
           </span>
           <div className="flex-1 min-w-0">
-            <p className={`text-xl font-bold truncate ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>{displayName}</p>
-            <p className={`text-sm truncate ${isPremiumMember ? 'text-sky-700' : 'text-green-100'}`}>{accountEmail || user?.email}</p>
+            <p className="text-xl font-bold truncate text-white">{displayName}</p>
+            <p className="text-sm truncate text-green-100">{accountEmail || user?.email}</p>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               {planStatus?.daysLabel ? (
                 <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
-                    planStatus.urgent
+                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${planStatus.urgent
                       ? 'bg-red-50 border-red-300 text-red-700'
-                      : isPremiumMember
-                        ? 'bg-amber-50 border-amber-300 text-amber-900'
-                        : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                  }`}
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    }`}
                   title={planStatus.endsOn || undefined}
                   data-testid="profile-plan-days"
                 >
@@ -1139,20 +1165,12 @@ const UserProfilePage = ({
                 </span>
               )}
               {coachName && (
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
-                  isPremiumMember
-                    ? 'bg-white text-sky-950 border-sky-300'
-                    : 'bg-white/20 text-white border-white/40'
-                }`}>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/20 text-white border-white/40">
                   Sponsor: {coachName}
                 </span>
               )}
               {idealCoachName && (
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
-                  isPremiumMember
-                    ? 'bg-white text-sky-950 border-sky-300'
-                    : 'bg-white/20 text-white border-white/40'
-                }`}>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/20 text-white border-white/40">
                   Coach: {idealCoachName}
                 </span>
               )}
@@ -1200,6 +1218,7 @@ const UserProfilePage = ({
                   lockedHeight={lockedHeight}
                   onHeightRequestOtp={handleHeightRequestOtp}
                   onHeightVerifyOtp={handleHeightVerifyOtp}
+                  onHeightRefresh={() => loadProfile({ cacheBust: true, preserveDraft: true })}
                   heightOtpBusy={heightOtpBusy}
                   heightOtpError={heightOtpError}
                   heightOtpPending={heightOtpPending}
@@ -1237,6 +1256,7 @@ const UserProfilePage = ({
                   communityIdPair={communityIdPair}
                   onCreate={handleCommunityIdCreate}
                   onVerify={handleCommunityIdVerify}
+                  onRefresh={() => loadProfile({ cacheBust: true, preserveDraft: true })}
                   busy={communityIdBusy}
                   error={communityIdError}
                   sponsorName={coachName}
@@ -1247,6 +1267,7 @@ const UserProfilePage = ({
                   email={accountEmail}
                   confirmedCode={form.eventLevel}
                   pendingRequest={unifiedSaveOtp ? null : communityPositionRequest}
+                  hasVerifiedCommunityId={Boolean(teamSeat || savedCommunityId)}
                   otpEnabled={!unifiedSaveOtp && isFlagEnabled(COMMUNITY_POSITION_OTP_FLAG)}
                   disabled={isSaving || isUploadingPhoto}
                   onChange={(code) => {
@@ -1339,66 +1360,25 @@ const UserProfilePage = ({
         )}
 
         {profileChangeOtpOpen && (
-          <div
-            className="bg-white rounded-2xl shadow-sm border border-amber-200 overflow-hidden"
-            role="dialog"
-            aria-labelledby="profile-change-otp-title"
-          >
-            <div className="px-4 py-3 border-b border-amber-100 bg-amber-50">
-              <h2 id="profile-change-otp-title" className="text-sm font-semibold text-amber-900">
-                Enter approval code
-              </h2>
-              <p className="text-xs text-amber-800 mt-1">
-                We sent one code to{' '}
-                <span className="font-medium">{profileChangeOtpMeta?.destination || 'your coach'}</span>
-                {Array.isArray(profileChangeOtpMeta?.changedFields) && profileChangeOtpMeta.changedFields.length > 0
-                  ? ` for: ${profileChangeOtpMeta.changedFields.join(', ')}`
-                  : ''}
-                . Ask them for the code, then confirm below.
-              </p>
-            </div>
-            <div className="p-4 space-y-3">
-              <OtpInputCells
-                otpCtl={profileChangeOtpCtl}
-                length={EMAIL_OTP_LENGTH}
-                emailOtp
-                disabled={profileChangeOtpBusy}
-                onComplete={handleProfileChangeVerifyOtp}
-                cellClassName="w-10 h-12 text-center text-lg font-semibold border border-gray-300 rounded-lg"
-              />
-              {profileChangeOtpError && (
-                <p className="text-sm text-red-600">{profileChangeOtpError}</p>
-              )}
-              <div className="flex gap-2">
-                <TouchFeedbackButton
-                  onClick={() => {
-                    setProfileChangeOtpOpen(false);
-                    setPendingProfileChange(null);
-                    setProfileChangeOtpMeta(null);
-                    setProfileChangeOtpError('');
-                    profileChangeOtpCtl.reset();
-                  }}
-                  disabled={profileChangeOtpBusy}
-                  ariaLabel="Cancel approval"
-                  className="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-medium text-sm disabled:opacity-50"
-                >
-                  Cancel
-                </TouchFeedbackButton>
-                <TouchFeedbackButton
-                  onClick={handleProfileChangeVerifyOtp}
-                  disabled={profileChangeOtpBusy || !profileChangeOtpCtl.isComplete}
-                  ariaLabel="Confirm approval code"
-                  className="flex-1 py-2.5 rounded-xl bg-green-500 text-white font-semibold text-sm disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {profileChangeOtpBusy ? (
-                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
-                  ) : (
-                    <KeyRound className="w-4 h-4" />
-                  )}
-                  Confirm
-                </TouchFeedbackButton>
-              </div>
-            </div>
+          <div className="space-y-2">
+            <CoachEmailApprovalBanner
+              title="Waiting for coach approval"
+              coachName={profileChangeOtpMeta?.destination || 'your coach'}
+              coachEmail={profileChangeOtpMeta?.destinationEmail || ''}
+              changedFields={profileChangeOtpMeta?.changedFields || null}
+              busy={profileChangeOtpBusy}
+              onResend={handleProfileChangeResend}
+              onDismiss={() => {
+                setProfileChangeOtpOpen(false);
+                setPendingProfileChange(null);
+                setProfileChangeOtpMeta(null);
+                setProfileChangeOtpError('');
+                loadProfile({ cacheBust: true }).catch(() => {});
+              }}
+            />
+            {profileChangeOtpError ? (
+              <p className="text-sm text-red-600 px-1">{profileChangeOtpError}</p>
+            ) : null}
           </div>
         )}
 
@@ -1426,7 +1406,7 @@ const UserProfilePage = ({
           </TouchFeedbackButton>
         )}
 
-      
+
 
         {/* Settings Card */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
@@ -1469,7 +1449,7 @@ const UserProfilePage = ({
             <h2 className="text-sm font-semibold text-gray-700">Account</h2>
           </div>
           <div className="divide-y divide-gray-100">
-            <AdminGbpListingButton userId={premiumUserId} userRole={userRole} />
+            <AdminGbpListingButton userId={profileUserId} userRole={userRole} />
             <TouchFeedbackButton
               onClick={() => {
                 setEmailKycMode('recover');

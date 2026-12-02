@@ -150,6 +150,28 @@ export async function checkPortfolioDisplayName({
   return body.data || { available: false };
 }
 
+/**
+ * Delete an owned website. Clears live PublicSlug so /coach/... stops resolving.
+ * @param {{ userId: string|number, submissionId: string|number }} input
+ */
+export async function deletePortfolioWebsite({ userId, submissionId }) {
+  const response = await apiFetch('/api/coach-portfolio/submission', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'delete',
+      userId,
+      submissionId,
+    }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body?.ok) {
+    const message = body?.error?.message || body?.message || 'Could not delete website';
+    throw new Error(message);
+  }
+  return body.data;
+}
+
 export async function savePortfolioDraft({
   userId,
   centerId,
