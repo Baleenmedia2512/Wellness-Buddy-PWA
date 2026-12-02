@@ -1714,14 +1714,24 @@ function MemberCard({
     draftBefore?.compressing || draftAfter?.compressing || coverCrop.isPreparing,
   );
 
+  const testimonialStatus = String(testimonial?.status || '').toLowerCase();
+  const videoStatus = String(testimonial?.videoStatus || '').toLowerCase();
   const showUnifiedOtp = editable
     && !unifiedOtpDismissed
     && !unifiedOtpVerified
     && (submitDone
-      || testimonial?.status === 'pending'
-      || testimonial?.videoStatus === 'pending'
+      || testimonialStatus === 'pending'
+      || videoStatus === 'pending'
       || Boolean(testimonial?.hasPendingOtp)
       || Boolean(testimonial?.otpPending));
+  const isPhotoPendingApproval = showUnifiedOtp || (
+    !unifiedOtpDismissed
+    && (
+      testimonialStatus === 'pending'
+      || Boolean(testimonial?.hasPendingOtp)
+      || Boolean(testimonial?.otpPending)
+    )
+  );
 
   const handleRefreshApprovalStatus = useCallback(async () => {
     setSubmitDone(false);
@@ -1760,10 +1770,10 @@ function MemberCard({
       setDraftBusinessPath(null);
       setDraftHealthPreview((prev) => { revokeBlobUrl(prev); return null; });
       setDraftBusinessPreview((prev) => { revokeBlobUrl(prev); return null; });
-      setDraftIssues(null);
       setBeforeWeightText(null);
       setAfterWeightText(null);
       setDurationValueText(null);
+      setActiveSubmitSection(null);
       setExpandedSlots(new Set());
     }
 
@@ -1973,7 +1983,7 @@ function MemberCard({
                 <Images className="h-3 w-3 shrink-0" />
                 Before and after picture
               </p>
-              {editable && (hasCollageMeta || hasCollageImage) ? (
+              {editable && !isPhotoPendingApproval && (hasCollageMeta || hasCollageImage) ? (
                 <button
                   type="button"
                   onClick={() => { void clearCollageSlot(); }}
