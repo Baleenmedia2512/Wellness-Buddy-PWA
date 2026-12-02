@@ -1274,6 +1274,10 @@ function MemberCard({
   const handleCollageFile = useCallback(async (file) => {
     if (!file) return;
     clearCancelledPhotoHidden(userId);
+    const isFromChatGpt = Boolean(
+      chatGptFlowActive || promptCopied,
+    );
+    const uploadSource = isFromChatGpt ? 'chatgpt' : 'manual';
     setPickerSlot(null);
     setSubmitError(null);
     setCollageImageBroken(false);
@@ -1336,7 +1340,15 @@ function MemberCard({
     } finally {
       setCaptureFlowBusy(false);
     }
-  }, [testimonial?.afterWeightKg, testimonial?.beforeWeightKg, testimonial?.durationText, testimonial?.goalType, userId]);
+  }, [
+    chatGptFlowActive,
+    promptCopied,
+    testimonial?.afterWeightKg,
+    testimonial?.beforeWeightKg,
+    testimonial?.durationText,
+    testimonial?.goalType,
+    userId,
+  ]);
 
   const handleAdjustExisting = useCallback((slot) => {
     const src = slot === 'after'
