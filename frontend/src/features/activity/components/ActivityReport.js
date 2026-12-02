@@ -761,9 +761,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     activityAvailable: true,
   });
 
-  /** Long-press Hide User is for inactive (Not Posted) members only. */
-  const canHideInactiveUsers = canManageHidden
-    && attendanceStatus === ACTIVITY_REPORT_ATTENDANCE.NOT_POSTED;
+  /** Hide User works on both Posted and Not Posted tables. */
+  const canHideInactiveUsers = canManageHidden;
 
   const showUnhideButton = canManageHidden && hiddenCount > 0;
 

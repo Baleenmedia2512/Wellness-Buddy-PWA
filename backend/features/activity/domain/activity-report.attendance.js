@@ -110,10 +110,7 @@ export function resolveActivityReportTableUserIds(
 ) {
   if (isNotAttendedActivityReport(attendanceStatus)) {
     const missing = missingActivityUserIds(scopeUserIds, attendedUserIds);
-    if (Array.isArray(hiddenUserIds) && hiddenUserIds.length > 0) {
-      return excludeHiddenActivityReportUserIds(missing, hiddenUserIds);
-    }
-    return missing;
+    return excludeHiddenActivityReportUserIds(missing, hiddenUserIds);
   }
   const seen = new Set();
   const ids = [];
@@ -123,5 +120,6 @@ export function resolveActivityReportTableUserIds(
     seen.add(id);
     ids.push(id);
   }
-  return ids;
+  // Hidden members are removed from both Posted and Not Posted tables.
+  return excludeHiddenActivityReportUserIds(ids, hiddenUserIds);
 }
