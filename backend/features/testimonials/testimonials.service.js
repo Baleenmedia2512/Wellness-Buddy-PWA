@@ -15,6 +15,7 @@ import {
   displayedPairNeedsAfterCopy,
   hasRealBeforePhoto,
 } from './domain/photoCompleteness.rules.js';
+import { shouldClearUnapprovedPhotosOnCancel } from './domain/cancelApprovalPhotos.rules.js';
 import {
   previousEmailCardPaths,
   shouldShowPreviousNewEmailCards,
@@ -3039,10 +3040,12 @@ export async function cancelUnifiedOtp(rawBody) {
     }
   } else {
     // If no snapshot exists (e.g. legacy pending submission),
-    // and the row has complete photos or was previously verified, ensure it reverts to 'verified'
-    // so that the member can still share their transformation image!
-    const isComplete = hasCompletePhotoTestimonial(row);
-    if (row.verified_at || isComplete) {
+    // and the row was previously verified, keep that approved photo.
+    // A pending upload that was never approved is cleared below.
+    if (row.verified_at) {
+      updates.status = 'verified';
+      updates.verifiedAt = row.verified_at;
+    } else if (hasCompletePhotoTestimonial(row) && row.status === 'verified') {
       updates.status = 'verified';
       updates.verifiedAt = row.verified_at || nowUtc();
     } else {
@@ -3055,14 +3058,27 @@ export async function cancelUnifiedOtp(rawBody) {
     }
   }
 
+  if (shouldClearUnapprovedPhotosOnCancel({ snapshot, row })) {
+    // Column is NOT NULL. Placeholder is the existing "no photo" path.
+    const placeholder = repo.videoOnlyPlaceholderPath(userId);
+    updates.beforeImagePath = placeholder;
+    updates.afterImagePath = placeholder;
+    updates.status = 'incomplete';
+    updates.verifiedAt = null;
+  }
+
   await repo.updateTestimonial(row.id, updates);
   await repo.updateTestimonialVideos(row.id, videoUpdates);
   await repo.clearBaselineSnapshot(userId);
 
   // DB paths revert, but share_card.jpg was already overwritten on submit —
   // restore the archived card (or recompose) so tap-preview matches Before/After.
-  const restoredBefore = updates.beforeImagePath ?? row.before_image_path;
-  const restoredAfter = updates.afterImagePath ?? row.after_image_path;
+  const restoredBefore = Object.prototype.hasOwnProperty.call(updates, 'beforeImagePath')
+    ? updates.beforeImagePath
+    : row.before_image_path;
+  const restoredAfter = Object.prototype.hasOwnProperty.call(updates, 'afterImagePath')
+    ? updates.afterImagePath
+    : row.after_image_path;
   if (restoredBefore && restoredAfter && !repo.isVideoOnlyPlaceholder(restoredBefore)) {
     await restoreShareCardAfterCancel(userId, {
       beforeImagePath: restoredBefore,

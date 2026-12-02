@@ -99,10 +99,10 @@ describe('resolveActivityReportTableUserIds', () => {
     );
   });
 
-  it('includes users in posted table even if they are in the hidden list when they posted', () => {
+  it('filters out hidden users from posted table rows too', () => {
     assert.deepEqual(
       resolveActivityReportTableUserIds('posted', [1, 2, 3, 4], [2, 4], [4]),
-      [2, 4],
+      [2],
     );
   });
 });
