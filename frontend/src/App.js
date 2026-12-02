@@ -2202,7 +2202,10 @@ function WellnessValleyApp() {
           // single-page Diary flag is ON the tab is cosmetic (all feeds render
           // stacked); when OFF it selects the correct legacy tab.
           setDashboardInitialTab(tabForImageType(d.imageType));
-          startTransition(() => setShowDashboard(true));
+          startTransition(() => {
+            setShowDashboard(true);
+            setActiveOverlayPage('dashboard');
+          });
         };
 
         // `pending` = capture row exists but AI classification has not finished.
@@ -9371,22 +9374,7 @@ function WellnessValleyApp() {
               onShowReports={() => navigateTo('reports')}
               onShowWellnessScoreSetup={() => navigateTo('wellness-score-setup')}
               wellnessScoreSetupEnabled={['admin', 'developer'].includes(userRole) && isFlagEnabled('ff.wellness-score-sheet')}
-              activePage={
-                showDashboard ? 'dashboard' :
-                  showUniversityEnrollment ? 'enrollment' :
-                    showWellnessCounselling ? 'counselling' :
-                      showNutritionCentersMap ? 'physical-club' :
-                        showActivityReport || showActivityTimeReport ? 'activity-report' :
-                          showTestimonials ? 'testimonials' :
-                            showEvents ? 'events' :
-                              showBroadcast ? 'broadcast' :
-                                showCreateEvent ? (createEventTab === 'checkin' ? 'event-check-in' : 'create-event') :
-                                  showMapBusiness ? 'map-business' :
-                                    showPaidFeatures ? 'paid-features' :
-                                      showReports ? 'reports' :
-                                        showAdminConfigSetup ? 'admin-config-setup' :
-                                          'home'
-              }
+              activePage="home"
               onShowRegisterCenter={null}
               onSignOut={handleSignOut}
               onLeaderboardRefresh={handleLeaderboardRefresh}
