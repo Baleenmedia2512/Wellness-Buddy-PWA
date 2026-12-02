@@ -3497,15 +3497,32 @@ function WellnessValleyApp() {
           otpJson.message ||
           otpJson.error ||
           "Could not reach your sponsor. Please try again.";
-        setAlertModal({
-          isOpen: true,
-          title: "Unable to contact sponsor",
-          message:
-            otpJson.error === "NO_COACH_ASSIGNED"
-              ? "No sponsor is assigned to your account. Please ask your wellness center to link you to a sponsor first."
-              : errMsg,
-          type: "warning",
-        });
+        if (otpJson.error === "NO_COACH_ASSIGNED") {
+          // Member has no coach (e.g. their coach's account was deleted).
+          // Offer a "Find coach" action that opens the coach search screen.
+          setAlertModal({
+            isOpen: true,
+            title: "No coach found",
+            message:
+              "Your account currently has no coach. Tap Find coach to search for and select a coach, then send your approval request.",
+            type: "warning",
+            confirmText: "Find coach",
+            cancelText: "Cancel",
+            onConfirm: () => {
+              isInactiveReactivationFlowRef.current = true;
+              setIsInactiveReactivationFlow(true);
+              setShowInactiveModal(false);
+              setShowSetupWizard(true);
+            },
+          });
+        } else {
+          setAlertModal({
+            isOpen: true,
+            title: "Unable to contact sponsor",
+            message: errMsg,
+            type: "warning",
+          });
+        }
       } else {
         setAlertModal({
           isOpen: true,
