@@ -460,8 +460,8 @@ function WellnessValleyApp() {
   // background validation effect (checkUserStatus + checkProfileCompletion).
   const otpCacheRestoredRef = useRef(
     !Session.isUserSignedOut() &&
-      Session.isOtpVerified() &&
-      !!Session.getOtpUser(),
+    Session.isOtpVerified() &&
+    !!Session.getOtpUser(),
   );
   const [showInactiveModal, setShowInactiveModal] = useState(false);
   const [showUserNotFoundModal, setShowUserNotFoundModal] = useState(false);
@@ -697,8 +697,7 @@ function WellnessValleyApp() {
       const preStart = Date.now();
       const flowStart = captureFlowStartRef.current || preStart;
       debugLog(
-        `?? [PERF] ???  Precapture (html2canvas) started (+${
-          preStart - flowStart
+        `?? [PERF] ???  Precapture (html2canvas) started (+${preStart - flowStart
         }ms from capture start)`,
       );
       precaptureShareImage(foodShareCardRef.current).then((dataUrl) => {
@@ -706,8 +705,7 @@ function WellnessValleyApp() {
           foodShareImageDataUrlRef.current = dataUrl;
           foodShareImageReadyAtRef.current = Date.now();
           debugLog(
-            `?? [PERF] ???  Precapture ready: ${Date.now() - preStart}ms (+${
-              Date.now() - flowStart
+            `?? [PERF] ???  Precapture ready: ${Date.now() - preStart}ms (+${Date.now() - flowStart
             }ms from capture start)`,
           );
         } else if (!cancelled) {
@@ -811,7 +809,7 @@ function WellnessValleyApp() {
           if (prev && prev.startsWith("blob:")) {
             try {
               URL.revokeObjectURL(prev);
-            } catch (_) {}
+            } catch (_) { }
           }
           return null;
         });
@@ -978,8 +976,7 @@ function WellnessValleyApp() {
 
       const shareStart = Date.now();
       debugLog(
-        `?? [PERF] ?? Auto-share triggered ? sending WhatsApp link-preview card (+${
-          shareStart - (captureFlowStartRef.current || shareStart)
+        `?? [PERF] ?? Auto-share triggered ? sending WhatsApp link-preview card (+${shareStart - (captureFlowStartRef.current || shareStart)
         }ms from capture start)`,
       );
 
@@ -1000,8 +997,7 @@ function WellnessValleyApp() {
       if (cancelled) return;
 
       debugLog(
-        `?? [PERF] ?? shareTextViaWhatsApp resolved in ${
-          Date.now() - shareStart
+        `?? [PERF] ?? shareTextViaWhatsApp resolved in ${Date.now() - shareStart
         }ms (ok=${ok})`,
       );
 
@@ -1991,7 +1987,7 @@ function WellnessValleyApp() {
           handle = h;
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -2039,7 +2035,7 @@ function WellnessValleyApp() {
       .then((h) => {
         earlyHandle = h;
       })
-      .catch(() => {});
+      .catch(() => { });
 
     // Part A n++ timeout ensures the camera is never blocked forever.
     const fallbackTimer = setTimeout(() => {
@@ -2213,7 +2209,7 @@ function WellnessValleyApp() {
         if (cancelled) h?.remove?.();
         else handle = h;
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
       try {
@@ -2313,7 +2309,10 @@ function WellnessValleyApp() {
           // single-page Diary flag is ON the tab is cosmetic (all feeds render
           // stacked); when OFF it selects the correct legacy tab.
           setDashboardInitialTab(tabForImageType(d.imageType));
-          startTransition(() => setShowDashboard(true));
+          startTransition(() => {
+            setShowDashboard(true);
+            setActiveOverlayPage('dashboard');
+          });
         };
 
         // `pending` = capture row exists but AI classification has not finished.
@@ -2413,7 +2412,7 @@ function WellnessValleyApp() {
         handle = h;
         if (cancelled) handle?.remove?.();
       })
-      .catch(() => {});
+      .catch(() => { });
 
     // Cold-start: the OS may have already delivered the launch URL before
     // this effect mounted. Inspect it once on first run.
@@ -2593,7 +2592,7 @@ function WellnessValleyApp() {
       if (!userId && user) {
         try {
           userId = await getUserId(user);
-        } catch (_) {}
+        } catch (_) { }
       }
       if (!userId || cancelled) return;
 
@@ -2672,21 +2671,21 @@ function WellnessValleyApp() {
       showToast,
       !activeOverlayPage,
       !showDashboard &&
-        !showWellnessCounselling &&
-        !showUniversityEnrollment &&
-        !showNutritionCentersMap &&
-        !showActivityReport &&
-        !showActivityTimeReport &&
-        !showTestimonials &&
-        !showCreateEvent &&
-        !showPaidFeatures &&
-        !showMapBusiness &&
-        !showEvents &&
-        !showReports &&
-        !showAdminConfigSetup &&
-        !showManualEntry &&
-        !showWellnessScore &&
-        !showProfilePage,
+      !showWellnessCounselling &&
+      !showUniversityEnrollment &&
+      !showNutritionCentersMap &&
+      !showActivityReport &&
+      !showActivityTimeReport &&
+      !showTestimonials &&
+      !showCreateEvent &&
+      !showPaidFeatures &&
+      !showMapBusiness &&
+      !showEvents &&
+      !showReports &&
+      !showAdminConfigSetup &&
+      !showManualEntry &&
+      !showWellnessScore &&
+      !showProfilePage,
     );
     return () => cleanupBackButton();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- showMainPage is useCallback([]) stable; listing it here causes a TDZ crash because it is declared after this effect
@@ -3109,8 +3108,8 @@ function WellnessValleyApp() {
         targetPage === "wellness-score-report"
           ? "reports"
           : targetPage === "wellness-score-setup" ||
-              targetPage === "ai-credits-setup" ||
-              targetPage === "page-access-setup"
+            targetPage === "ai-credits-setup" ||
+            targetPage === "page-access-setup"
             ? "admin-config-setup"
             : targetPage;
       // Soft refetch keys are for intentional remounts / pull-refresh — not tab switches.
@@ -3439,7 +3438,7 @@ function WellnessValleyApp() {
         setUser(reactivated);
         setAuthLoading(false);
         // Re-check status in background after DB commit — do not block entry.
-        checkUserStatus(reactivated, true).catch(() => {});
+        checkUserStatus(reactivated, true).catch(() => { });
       } catch {
         /* ignore */
       }
@@ -4091,13 +4090,13 @@ function WellnessValleyApp() {
         console.warn(
           "?? [Auth State] Blocked silent re-auth ? user signed out",
         );
-        signOutUser().catch(() => {});
+        signOutUser().catch(() => { });
         return;
       }
       // ? Block re-auth if account was permanently deleted
       if (user && Session.isAccountDeleted()) {
         console.warn("?? [Auth State] Blocked re-auth ? account was deleted");
-        signOutUser().catch(() => {});
+        signOutUser().catch(() => { });
         return;
       }
       // ? Hard gate: if forceLoggedOut is true, never re-login from Firebase
@@ -4105,7 +4104,7 @@ function WellnessValleyApp() {
         console.warn(
           "?? [Auth State] Blocked re-auth ? forceLoggedOut is true",
         );
-        signOutUser().catch(() => {});
+        signOutUser().catch(() => { });
         return;
       }
 
@@ -4526,7 +4525,7 @@ function WellnessValleyApp() {
           handle = h;
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -4609,7 +4608,7 @@ function WellnessValleyApp() {
         if (cancelled) h?.remove?.();
         else handle = h;
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -4768,7 +4767,7 @@ function WellnessValleyApp() {
         if (cancelled) h?.remove?.();
         else handle = h;
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -5001,9 +5000,9 @@ function WellnessValleyApp() {
         if (data?.success && data?.data) {
           setSavedProfileImage(
             data.data.profileImage ||
-              user?.photoURL ||
-              user?.ProfileImage ||
-              null,
+            user?.photoURL ||
+            user?.ProfileImage ||
+            null,
           );
         } else {
           setSavedProfileImage(user?.photoURL || user?.ProfileImage || null);
@@ -5303,9 +5302,9 @@ function WellnessValleyApp() {
         icon: "??",
         sub: weightWindow
           ? `${weightWindow.start?.slice(0, 5)}?${weightWindow.end?.slice(
-              0,
-              5,
-            )}`
+            0,
+            5,
+          )}`
           : null,
         onClick: () => {
           setShowManualFoodModal(false);
@@ -5320,9 +5319,9 @@ function WellnessValleyApp() {
         icon: "??",
         sub: educationWindow
           ? `${educationWindow.start?.slice(0, 5)}?${educationWindow.end?.slice(
-              0,
-              5,
-            )}`
+            0,
+            5,
+          )}`
           : null,
         onClick: () => {
           setShowManualFoodModal(false);
@@ -5545,7 +5544,7 @@ function WellnessValleyApp() {
           reservationId,
           analysisResult: creditPayload,
           apiBaseUrl,
-        }).catch(() => {});
+        }).catch(() => { });
       };
 
       if (detectedType.type === "food") {
@@ -5876,7 +5875,7 @@ function WellnessValleyApp() {
             reservationId,
             analysisResult: analysisPayload,
             apiBaseUrl,
-          }).catch(() => {});
+          }).catch(() => { });
         };
 
         const releaseCredit = async (reason) => {
@@ -6838,7 +6837,7 @@ function WellnessValleyApp() {
 
     const previewDataUrl =
       typeof selectOptions?.previewDataUrl === "string" &&
-      selectOptions.previewDataUrl.length > 0
+        selectOptions.previewDataUrl.length > 0
         ? selectOptions.previewDataUrl
         : null;
 
@@ -6889,11 +6888,11 @@ function WellnessValleyApp() {
     const readPromise = previewDataUrl
       ? Promise.resolve(previewDataUrl)
       : new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = (e) => resolve(e.target.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
 
     // ? MANUAL MODE: skip AI entirely, open best manual modal
     if (manualModeActive) {
@@ -7118,7 +7117,7 @@ function WellnessValleyApp() {
       if (!resolvedUserIdForOrchestrate) {
         try {
           resolvedUserIdForOrchestrate = await getUserId(user);
-        } catch (_) {}
+        } catch (_) { }
       }
       if (
         resolvedUserIdForOrchestrate &&
@@ -7132,8 +7131,7 @@ function WellnessValleyApp() {
 
       const captureApiStart = Date.now();
       debugLog(
-        `?? [PERF] POST /captures started (+${
-          captureApiStart - perfStart
+        `?? [PERF] POST /captures started (+${captureApiStart - perfStart
         }ms from capture start)`,
       );
 
@@ -7199,17 +7197,15 @@ function WellnessValleyApp() {
           }
           captureShare = {
             id: capData.data.id,
-            url: `${apiBaseUrl}/share/${
-              capData.data.shareCode || capData.data.token
-            }`,
+            url: `${apiBaseUrl}/share/${capData.data.shareCode || capData.data.token
+              }`,
           };
           captureLocationByIdRef.current.set(
             String(captureShare.id),
             stripLocationDiagnostics(captureLocationFields),
           );
           debugLog(
-            `?? [PERF] POST /captures: ${capDuration}ms (+${
-              Date.now() - perfStart
+            `?? [PERF] POST /captures: ${capDuration}ms (+${Date.now() - perfStart
             }ms from capture start) — token ready (attempt ${capAttempt})`,
           );
           _ctLog(2, "capture row created", {
@@ -7225,8 +7221,7 @@ function WellnessValleyApp() {
           const retryable =
             capErr?._retryable !== false && capAttempt < CAPTURE_MAX_ATTEMPTS;
           debugLog(
-            `?? [PERF] POST /captures attempt ${capAttempt} FAILED: ${capErr?.message || capErr}${
-              retryable ? ` — retrying in 1s` : ""
+            `?? [PERF] POST /captures attempt ${capAttempt} FAILED: ${capErr?.message || capErr}${retryable ? ` — retrying in 1s` : ""
             }`,
           );
           if (!retryable) break;
@@ -7235,8 +7230,7 @@ function WellnessValleyApp() {
       }
       if (!captureShare) {
         debugLog(
-          `?? [PERF] POST /captures FAILED after ${
-            Date.now() - captureApiStart
+          `?? [PERF] POST /captures FAILED after ${Date.now() - captureApiStart
           }ms: ${captureLastErr?.message || captureLastErr}`,
         );
         setShowManualEntry(false);
@@ -7267,7 +7261,7 @@ function WellnessValleyApp() {
           void deleteCapture({
             captureId: captureShare.id,
             userId: discardUserId,
-          }).catch(() => {});
+          }).catch(() => { });
         }
         setCaptureFlowBusy(false);
         return;
@@ -8537,30 +8531,30 @@ function WellnessValleyApp() {
                         ...cached,
                         ...(profileData.email
                           ? {
-                              email: profileData.email,
-                              Email: profileData.email,
-                            }
+                            email: profileData.email,
+                            Email: profileData.email,
+                          }
                           : {}),
                         ...(profileData.adopted && profileData.userId
                           ? {
-                              id: profileData.userId,
-                              UserId: profileData.userId,
-                              userId: profileData.userId,
-                            }
+                            id: profileData.userId,
+                            UserId: profileData.userId,
+                            userId: profileData.userId,
+                          }
                           : {}),
                         ...(profileData.phone
                           ? {
-                              phone: profileData.phone,
-                              phoneNumber: profileData.phone,
-                              PhoneNumber: profileData.phone,
-                            }
+                            phone: profileData.phone,
+                            phoneNumber: profileData.phone,
+                            PhoneNumber: profileData.phone,
+                          }
                           : {}),
                         ...(profileData.name?.trim()
                           ? {
-                              username: profileData.name.trim(),
-                              userName: profileData.name.trim(),
-                              UserName: profileData.name.trim(),
-                            }
+                            username: profileData.name.trim(),
+                            userName: profileData.name.trim(),
+                            UserName: profileData.name.trim(),
+                          }
                           : {}),
                       });
                     } catch {
@@ -8577,20 +8571,20 @@ function WellnessValleyApp() {
                       Email: profileData.email || prevUser.Email,
                       ...(profileData.name?.trim()
                         ? {
-                            username: profileData.name.trim(),
-                            userName: profileData.name.trim(),
-                            displayName: profileData.name.trim(),
-                          }
+                          username: profileData.name.trim(),
+                          userName: profileData.name.trim(),
+                          displayName: profileData.name.trim(),
+                        }
                         : {}),
                       ...(profileData.adopted && profileData.userId
                         ? {
-                            id: profileData.userId,
-                            UserId: profileData.userId,
-                            userId: profileData.userId,
-                            phone: profileData.phone || prevUser.phone,
-                            phoneNumber:
-                              profileData.phone || prevUser.phoneNumber,
-                          }
+                          id: profileData.userId,
+                          UserId: profileData.userId,
+                          userId: profileData.userId,
+                          phone: profileData.phone || prevUser.phone,
+                          phoneNumber:
+                            profileData.phone || prevUser.phoneNumber,
+                        }
                         : {}),
                     };
                   });
@@ -8674,7 +8668,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8736,7 +8730,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8790,7 +8784,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8848,7 +8842,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8895,7 +8889,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -8952,7 +8946,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9033,7 +9027,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9094,7 +9088,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9141,7 +9135,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9190,7 +9184,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9235,7 +9229,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9284,7 +9278,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9509,7 +9503,7 @@ function WellnessValleyApp() {
           isIdealWeight={
             lastWeight && idealWeight
               ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                Number(lastWeight) <= idealWeight.value + 0.5
+              Number(lastWeight) <= idealWeight.value + 0.5
               : undefined
           }
         />
@@ -9765,9 +9759,8 @@ function WellnessValleyApp() {
                           borderRadius: "50%",
                           background: p.color,
                           boxShadow: `0 0 6px 2px ${p.color}99`,
-                          animation: `_wb_sparkle ${
-                            1.3 + i * 0.12
-                          }s ease-out infinite`,
+                          animation: `_wb_sparkle ${1.3 + i * 0.12
+                            }s ease-out infinite`,
                           animationDelay: `${p.delay}s`,
                           pointerEvents: "none",
                         }}
@@ -9844,58 +9837,23 @@ function WellnessValleyApp() {
               user={user}
               userRole={userRole}
               allowedPages={navAccessPages}
-              onShowBackgroundHistory={() => navigateTo("dashboard")}
-              onShowHome={() => navigateTo("home")}
-              onShowEvents={() => navigateTo("events")}
-              onShowWellnessEnrollment={() => navigateTo("enrollment")}
-              onShowWellnessCounselling={() => navigateTo("counselling")}
-              onShowNutritionCentersMap={() => navigateTo("physical-club")}
-              onShowActivityReport={() => navigateTo("activity-report")}
-              onShowTestimonials={() => navigateTo("testimonials")}
-              onShowBroadcast={() => navigateTo("broadcast")}
-              onShowCreateEvent={() => navigateTo("create-event")}
-              onShowPaidFeatures={() => navigateTo("paid-features")}
-              onShowMapBusiness={() => navigateTo("map-business")}
-              onShowEventCheckIn={() => navigateTo("event-check-in")}
-              onShowReports={() => navigateTo("reports")}
-              onShowWellnessScoreSetup={() =>
-                navigateTo("wellness-score-setup")
-              }
-              wellnessScoreSetupEnabled={
-                ["admin", "developer"].includes(userRole) &&
-                isFlagEnabled("ff.wellness-score-sheet")
-              }
-              activePage={
-                showDashboard
-                  ? "dashboard"
-                  : showUniversityEnrollment
-                    ? "enrollment"
-                    : showWellnessCounselling
-                      ? "counselling"
-                      : showNutritionCentersMap
-                        ? "physical-club"
-                        : showActivityReport || showActivityTimeReport
-                          ? "activity-report"
-                          : showTestimonials
-                            ? "testimonials"
-                            : showEvents
-                              ? "events"
-                              : showBroadcast
-                                ? "broadcast"
-                                : showCreateEvent
-                                  ? createEventTab === "checkin"
-                                    ? "event-check-in"
-                                    : "create-event"
-                                  : showMapBusiness
-                                    ? "map-business"
-                                    : showPaidFeatures
-                                      ? "paid-features"
-                                      : showReports
-                                        ? "reports"
-                                        : showAdminConfigSetup
-                                          ? "admin-config-setup"
-                                          : "home"
-              }
+              onShowBackgroundHistory={() => navigateTo('dashboard')}
+              onShowHome={() => navigateTo('home')}
+              onShowEvents={() => navigateTo('events')}
+              onShowWellnessEnrollment={() => navigateTo('enrollment')}
+              onShowWellnessCounselling={() => navigateTo('counselling')}
+              onShowNutritionCentersMap={() => navigateTo('physical-club')}
+              onShowActivityReport={() => navigateTo('activity-report')}
+              onShowTestimonials={() => navigateTo('testimonials')}
+              onShowBroadcast={() => navigateTo('broadcast')}
+              onShowCreateEvent={() => navigateTo('create-event')}
+              onShowPaidFeatures={() => navigateTo('paid-features')}
+              onShowMapBusiness={() => navigateTo('map-business')}
+              onShowEventCheckIn={() => navigateTo('event-check-in')}
+              onShowReports={() => navigateTo('reports')}
+              onShowWellnessScoreSetup={() => navigateTo('wellness-score-setup')}
+              wellnessScoreSetupEnabled={['admin', 'developer'].includes(userRole) && isFlagEnabled('ff.wellness-score-sheet')}
+              activePage="home"
               onShowRegisterCenter={null}
               onSignOut={handleSignOut}
               onLeaderboardRefresh={handleLeaderboardRefresh}
@@ -9907,7 +9865,7 @@ function WellnessValleyApp() {
               isIdealWeight={
                 lastWeight && idealWeight
                   ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                    Number(lastWeight) <= idealWeight.value + 0.5
+                  Number(lastWeight) <= idealWeight.value + 0.5
                   : undefined
               }
               // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED
@@ -9995,7 +9953,7 @@ function WellnessValleyApp() {
 
                             const name = firstName
                               ? firstName.charAt(0).toUpperCase() +
-                                firstName.slice(1).toLowerCase()
+                              firstName.slice(1).toLowerCase()
                               : "";
 
                             const greeting =
@@ -10426,11 +10384,10 @@ function WellnessValleyApp() {
                 className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none animate-manual-toast"
               >
                 <span
-                  className={`text-xs font-semibold tracking-wide ${
-                    manualModeToast === "enabled"
+                  className={`text-xs font-semibold tracking-wide ${manualModeToast === "enabled"
                       ? "text-green-500"
                       : "text-gray-400"
-                  }`}
+                    }`}
                 >
                   {manualModeToast === "enabled"
                     ? "? Manual mode enabled"
@@ -10796,15 +10753,15 @@ function WellnessValleyApp() {
                             : {}),
                           ...(savedData?.phone
                             ? {
-                                phone: savedData.phone,
-                                phoneNumber: savedData.phone,
-                              }
+                              phone: savedData.phone,
+                              phoneNumber: savedData.phone,
+                            }
                             : {}),
                           ...(savedData?.userName
                             ? {
-                                username: savedData.userName,
-                                userName: savedData.userName,
-                              }
+                              username: savedData.userName,
+                              userName: savedData.userName,
+                            }
                             : {}),
                         });
                       } catch {
@@ -10835,13 +10792,13 @@ function WellnessValleyApp() {
                       userName: savedData?.userName || prevUser.userName,
                       ...(adoptedUserId
                         ? {
-                            id: adoptedUserId,
-                            UserId: adoptedUserId,
-                            userId: adoptedUserId,
-                            phone: savedData.phone || prevUser.phone,
-                            phoneNumber:
-                              savedData.phone || prevUser.phoneNumber,
-                          }
+                          id: adoptedUserId,
+                          UserId: adoptedUserId,
+                          userId: adoptedUserId,
+                          phone: savedData.phone || prevUser.phone,
+                          phoneNumber:
+                            savedData.phone || prevUser.phoneNumber,
+                        }
                         : {}),
                     };
                   });
@@ -10927,9 +10884,9 @@ function WellnessValleyApp() {
                             email: savedEmail,
                             ...(savedData?.userName
                               ? {
-                                  username: savedData.userName,
-                                  userName: savedData.userName,
-                                }
+                                username: savedData.userName,
+                                userName: savedData.userName,
+                              }
                               : {}),
                           });
                         } catch {
@@ -10954,10 +10911,10 @@ function WellnessValleyApp() {
                         userName: savedData?.userName || prevUser.userName,
                         ...(savedData?.profileImage
                           ? {
-                              profileImage: savedData.profileImage,
-                              ProfileImage: savedData.profileImage,
-                              photoURL: savedData.profileImage,
-                            }
+                            profileImage: savedData.profileImage,
+                            ProfileImage: savedData.profileImage,
+                            photoURL: savedData.profileImage,
+                          }
                           : {}),
                       };
                     });
@@ -11018,7 +10975,7 @@ function WellnessValleyApp() {
                           setShowPhysicalActivitySetup(false);
                         }
                       })
-                      .catch(() => {});
+                      .catch(() => { });
                   }}
                 />
               )}
@@ -11324,7 +11281,7 @@ function WellnessValleyApp() {
                             </div>
 
                             {log.aiDetected.trim().toLowerCase() ===
-                            log.userCorrected.trim().toLowerCase() ? (
+                              log.userCorrected.trim().toLowerCase() ? (
                               <div className="text-white mb-2">
                                 <span className="text-gray-400">?</span> ?{" "}
                                 <span className="text-cyan-400">Status:</span>
@@ -11374,7 +11331,7 @@ function WellnessValleyApp() {
                             </div>
 
                             {log.aiDetected.trim().toLowerCase() ===
-                            log.userCorrected.trim().toLowerCase() ? (
+                              log.userCorrected.trim().toLowerCase() ? (
                               <div>
                                 <span className="text-green-400">
                                   ? [NO-CORRECTION]
