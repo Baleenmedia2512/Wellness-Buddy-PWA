@@ -293,8 +293,8 @@ function ApprovalStatusBadge({ testimonial }) {
   let badgeCls = 'bg-gray-700 text-white border-gray-800 shadow-sm';
   let Icon = AlertCircle;
   if (verified) {
-    label = 'Verified';
-    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200';
+    label = 'Approved';
+    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200 animate-[pulse-once_1s_ease-in-out]';
     Icon = CheckCircle;
   } else if (rejected) {
     label = 'Rejected';
@@ -642,6 +642,11 @@ function UnifiedOtpInline({
 
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3 relative">
+      <div className="flex items-center justify-center gap-2.5 h-10" aria-label="Waiting for sponsor approval" role="status">
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce [animation-delay:-0.3s]" />
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce [animation-delay:-0.15s]" />
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce" />
+      </div>
       <div className="flex items-start gap-2">
         <Clock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
         <div className="space-y-1">
@@ -1269,6 +1274,10 @@ function MemberCard({
   const handleCollageFile = useCallback(async (file) => {
     if (!file) return;
     clearCancelledPhotoHidden(userId);
+    const isFromChatGpt = Boolean(
+      chatGptFlowActive || promptCopied,
+    );
+    const uploadSource = isFromChatGpt ? 'chatgpt' : 'manual';
     setPickerSlot(null);
     setSubmitError(null);
     setCollageImageBroken(false);
@@ -1331,7 +1340,15 @@ function MemberCard({
     } finally {
       setCaptureFlowBusy(false);
     }
-  }, [testimonial?.afterWeightKg, testimonial?.beforeWeightKg, testimonial?.durationText, testimonial?.goalType, userId]);
+  }, [
+    chatGptFlowActive,
+    promptCopied,
+    testimonial?.afterWeightKg,
+    testimonial?.beforeWeightKg,
+    testimonial?.durationText,
+    testimonial?.goalType,
+    userId,
+  ]);
 
   const handleAdjustExisting = useCallback((slot) => {
     const src = slot === 'after'
@@ -1697,14 +1714,24 @@ function MemberCard({
     draftBefore?.compressing || draftAfter?.compressing || coverCrop.isPreparing,
   );
 
+  const testimonialStatus = String(testimonial?.status || '').toLowerCase();
+  const videoStatus = String(testimonial?.videoStatus || '').toLowerCase();
   const showUnifiedOtp = editable
     && !unifiedOtpDismissed
     && !unifiedOtpVerified
     && (submitDone
-      || testimonial?.status === 'pending'
-      || testimonial?.videoStatus === 'pending'
+      || testimonialStatus === 'pending'
+      || videoStatus === 'pending'
       || Boolean(testimonial?.hasPendingOtp)
       || Boolean(testimonial?.otpPending));
+  const isPhotoPendingApproval = showUnifiedOtp || (
+    !unifiedOtpDismissed
+    && (
+      testimonialStatus === 'pending'
+      || Boolean(testimonial?.hasPendingOtp)
+      || Boolean(testimonial?.otpPending)
+    )
+  );
 
   const handleRefreshApprovalStatus = useCallback(async () => {
     setSubmitDone(false);
@@ -1743,10 +1770,10 @@ function MemberCard({
       setDraftBusinessPath(null);
       setDraftHealthPreview((prev) => { revokeBlobUrl(prev); return null; });
       setDraftBusinessPreview((prev) => { revokeBlobUrl(prev); return null; });
-      setDraftIssues(null);
       setBeforeWeightText(null);
       setAfterWeightText(null);
       setDurationValueText(null);
+      setActiveSubmitSection(null);
       setExpandedSlots(new Set());
     }
 
@@ -1956,7 +1983,7 @@ function MemberCard({
                 <Images className="h-3 w-3 shrink-0" />
                 Before and after picture
               </p>
-              {editable && (hasCollageMeta || hasCollageImage) ? (
+              {editable && !isPhotoPendingApproval && (hasCollageMeta || hasCollageImage) ? (
                 <button
                   type="button"
                   onClick={() => { void clearCollageSlot(); }}
@@ -1988,7 +2015,7 @@ function MemberCard({
                     onLoad={() => setCollageImageBroken(false)}
                   />
                 </button>
-              ) : (
+              ) : editable && collageMetaOpen ? null : (
                 <button
                   type="button"
                   onClick={editable ? () => openPhotoPicker(collageGalRef) : undefined}
