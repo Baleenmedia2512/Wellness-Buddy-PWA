@@ -8,6 +8,7 @@ export const APPROVAL_TYPE_PROFILE_CHANGE = 'profile_change';
 export const APPROVAL_TYPE_HEIGHT_CHANGE = 'height_change';
 export const APPROVAL_TYPE_COMMUNITY_ID = 'community_id';
 export const APPROVAL_TYPE_COMMUNITY_POSITION = 'community_position';
+export const APPROVAL_TYPE_EMAIL_CHANGE = 'email_change';
 
 export function registerUserApprovalWorkflows() {
   registerApprovalWorkflow(APPROVAL_TYPE_PROFILE_CHANGE, {
@@ -71,6 +72,24 @@ export function registerUserApprovalWorkflows() {
         requesterId: request.requesterUserId,
         requestRowId: metadata?.legacyRequestId ?? request.entityId ?? null,
       });
+    },
+  });
+
+  registerApprovalWorkflow(APPROVAL_TYPE_EMAIL_CHANGE, {
+    label: 'Email Change Request',
+    defaultExpiresInMs: 24 * 60 * 60 * 1000,
+    allowMultiplePending: false,
+    allowSelfApproval: true,
+    async onApprove({ request, requestDetails }) {
+      const { applyApprovedEmailChange } = await import('../../user/onboarding-email.service.js');
+      return applyApprovedEmailChange({
+        requesterId: request.requesterUserId,
+        newEmail: requestDetails?.newEmail,
+      });
+    },
+    async onReject({ request }) {
+      const { rejectPendingEmailChange } = await import('../../user/onboarding-email.service.js');
+      return rejectPendingEmailChange({ requesterId: request.requesterUserId });
     },
   });
 

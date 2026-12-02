@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Globe2, ExternalLink, MapPin, Plus } from 'lucide-react';
+import { ArrowLeft, Globe2, ExternalLink, MapPin, Plus, Trash2, X } from 'lucide-react';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import { APP_VERSION } from '../../../config/version';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { dismissNetworkFailure } from '../../../shared/services/networkNotice.js';
-import { fetchMyWebsites } from '../services/portfolioApi';
+import { deletePortfolioWebsite, fetchMyWebsites } from '../services/portfolioApi';
 import {
   confirmPendingPortfolioSiteOrder,
   fetchPortfolioSiteCredits,
@@ -72,6 +72,8 @@ export default function CoachWebsitePage({
   const [activeCenterName, setActiveCenterName] = useState('');
   const [activeSubmissionId, setActiveSubmissionId] = useState(null);
   const [autoCreateStarted, setAutoCreateStarted] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const load = useCallback(async () => {
     if (userId == null) return;
@@ -121,6 +123,47 @@ export default function CoachWebsitePage({
     setActiveSubmissionId(null);
     setMessage(typeof opts?.message === 'string' ? opts.message : '');
     load();
+  };
+
+  const openDeleteCard = (row) => {
+    const submissionId = row.submissionId ?? row.submission?.id ?? null;
+    if (submissionId == null || userId == null) {
+      setMessage('Could not delete this website.');
+      return;
+    }
+    const label = row.centerName
+      || [row.city, row.locality].filter(Boolean).join(', ')
+      || row.publicPath
+      || 'this website';
+    setDeleteTarget({
+      submissionId,
+      label,
+      isPublished: row.isPublished === true,
+      publicPath: row.publicPath || null,
+      place: [row.city, row.locality].filter(Boolean).join(' · ') || null,
+    });
+  };
+
+  const closeDeleteCard = () => {
+    if (deletingId != null) return;
+    setDeleteTarget(null);
+  };
+
+  const confirmDeleteWebsite = async () => {
+    if (!deleteTarget || userId == null) return;
+    const { submissionId } = deleteTarget;
+    setDeletingId(submissionId);
+    setMessage('');
+    try {
+      await deletePortfolioWebsite({ userId, submissionId });
+      setDeleteTarget(null);
+      setMessage('Website deleted.');
+      await load();
+    } catch (err) {
+      setMessage(err?.message || 'Could not delete website');
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const startCheckout = async ({ kind = 'credit', submissionId = null, centerId = null } = {}) => {
@@ -273,9 +316,23 @@ export default function CoachWebsitePage({
                     <MapPin className="h-5 w-5 text-emerald-700" aria-hidden />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-gray-900">
-                      {row.centerName || 'Saved website'}
-                    </p>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="min-w-0 flex-1 text-sm font-semibold text-gray-900">
+                        {row.centerName || 'Saved website'}
+                      </p>
+                      {submissionId != null ? (
+                        <TouchFeedbackButton
+                          type="button"
+                          onClick={() => openDeleteCard(row)}
+                          disabled={deletingId === submissionId || paying || deleteTarget != null}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-rose-100 bg-white text-rose-600 shadow-sm disabled:opacity-50"
+                          ariaLabel={`Delete website ${row.centerName || row.publicPath || ''}`}
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden />
+                        </TouchFeedbackButton>
+                      ) : null}
+                    </div>
                     <p className="mt-0.5 text-xs text-gray-500">
                       {[row.city, row.locality].filter(Boolean).join(' · ')
                         || (row.freestyle || row.legacy
@@ -344,6 +401,83 @@ export default function CoachWebsitePage({
           </p>
         ) : null}
       </div>
+
+      {deleteTarget ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="portfolio-delete-title"
+        >
+          <button
+            type="button"
+            className="absolute inset-0 cursor-default"
+            aria-label="Close delete confirmation"
+            onClick={closeDeleteCard}
+          />
+          <div className="relative z-10 w-full max-w-md overflow-hidden rounded-t-3xl bg-white shadow-2xl shadow-slate-900/20 sm:rounded-3xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+                  <Trash2 className="h-5 w-5" aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <h2 id="portfolio-delete-title" className="text-[15px] font-bold text-slate-900">
+                    Delete website?
+                  </h2>
+                  <p className="mt-0.5 text-sm font-semibold text-slate-800">
+                    {deleteTarget.label}
+                  </p>
+                  {deleteTarget.place ? (
+                    <p className="mt-0.5 text-xs text-slate-500">{deleteTarget.place}</p>
+                  ) : null}
+                </div>
+              </div>
+              <TouchFeedbackButton
+                type="button"
+                onClick={closeDeleteCard}
+                disabled={deletingId != null}
+                className="rounded-full bg-slate-100 p-2 text-slate-600 disabled:opacity-50"
+                ariaLabel="Close"
+              >
+                <X className="h-4 w-4" />
+              </TouchFeedbackButton>
+            </div>
+            <div className="space-y-4 px-5 py-4">
+              <p className="text-sm leading-relaxed text-slate-600">
+                {deleteTarget.isPublished
+                  ? 'This live page will stop opening. You can create a new website later.'
+                  : 'This draft will be removed from your list.'}
+              </p>
+              {deleteTarget.isPublished && deleteTarget.publicPath ? (
+                <p className="rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                  Live URL will stop: {deleteTarget.publicPath}
+                </p>
+              ) : null}
+              <div className="flex gap-2 pb-1">
+                <TouchFeedbackButton
+                  type="button"
+                  onClick={closeDeleteCard}
+                  disabled={deletingId != null}
+                  className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50"
+                  ariaLabel="Cancel delete"
+                >
+                  Cancel
+                </TouchFeedbackButton>
+                <TouchFeedbackButton
+                  type="button"
+                  onClick={confirmDeleteWebsite}
+                  disabled={deletingId != null}
+                  className="flex-1 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                  ariaLabel="Confirm delete website"
+                >
+                  {deletingId != null ? 'Deleting…' : 'Delete'}
+                </TouchFeedbackButton>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -10,6 +10,10 @@
 
 const TARGET_BYTES = 900 * 1024;
 const MAX_DIM = 1200;
+/** Transformation uploads ≤ 2 MB save directly (or preserve high quality up to 2 MB). */
+export const TRANSFORMATION_SAFE_BYTES = 2 * 1024 * 1024;
+export const TRANSFORMATION_HIGH_QUALITY_MAX_DIM = 2560;
+export const TRANSFORMATION_MIN_QUALITY = 0.72;
 /**
  * Profile Left/Centre/Right — keep body clarity on the wire.
  * Server re-encodes with compressTransformationJpeg (≤1920 px / ~800 KB), not the 22 KB diary thumb.
@@ -17,6 +21,66 @@ const MAX_DIM = 1200;
 export const PROFILE_TRANSFORM_TARGET_BYTES = 800 * 1024;
 export const PROFILE_TRANSFORM_MAX_DIM = 1920;
 const LOAD_TIMEOUT_MS = 20000;
+
+/**
+ * True when buffer starts with a valid JPEG SOI + marker header.
+ * @param {ArrayBuffer | Uint8Array | null} buffer
+ * @returns {boolean}
+ */
+export function isJpegBuffer(buffer) {
+  if (!buffer) return false;
+  const view = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  return view.byteLength >= 3 && view[0] === 0xFF && view[1] === 0xD8 && view[2] === 0xFF;
+}
+
+/**
+ * Encode an ArrayBuffer/Uint8Array to raw base64 without touching canvas pixels.
+ * @param {ArrayBuffer | Uint8Array} buffer
+ * @returns {string}
+ */
+export function arrayBufferToBase64(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+  }
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Pass-through original JPEG directly without canvas re-compression when within
+ * safe upload limits and no orientation baking is needed.
+ * @param {{
+ *   buffer: ArrayBuffer,
+ *   orientation: number,
+ *   passThroughMaxBytes?: number,
+ *   allowLandscape?: boolean,
+ *   width?: number|null,
+ *   height?: number|null,
+ * }} args
+ * @returns {boolean}
+ */
+export function canPassThroughOriginalJpeg({
+  buffer,
+  orientation = 1,
+  passThroughMaxBytes = 0,
+  allowLandscape = false,
+  width = null,
+  height = null,
+}) {
+  if (!buffer || !(Number(passThroughMaxBytes) > 0)) return false;
+  if (buffer.byteLength <= 0 || buffer.byteLength > Number(passThroughMaxBytes)) return false;
+  if (!isJpegBuffer(buffer)) return false;
+  if (orientation !== 1) return false;
+  if (!allowLandscape) {
+    return Number(width) > 0 && Number(height) > 0 && Number(height) > Number(width);
+  }
+  return true;
+}
 
 /**
  * Display size after EXIF orientation (5–8 swap width/height).
@@ -275,7 +339,14 @@ function loadImageFromUrl(url) {
 
 /**
  * @param {File} file
- * @param {{ targetBytes?: number, maxDim?: number, allowLandscape?: boolean }} [options]
+ * @param {{
+ *   targetBytes?: number,
+ *   maxDim?: number,
+ *   allowLandscape?: boolean,
+ *   passThroughMaxBytes?: number,
+ *   minQuality?: number,
+ *   startQuality?: number,
+ * }} [options]
  * @returns {Promise<{ base64: string, preview: string }>}
  */
 export async function compressImage(file, options = {}) {
@@ -290,9 +361,26 @@ export async function compressImage(file, options = {}) {
     ? Number(options.maxDim)
     : MAX_DIM;
   const allowLandscape = options.allowLandscape === true;
+  const passThroughMaxBytes = Number(options.passThroughMaxBytes) > 0
+    ? Number(options.passThroughMaxBytes)
+    : 0;
 
   const buffer = await readFileBuffer(file);
   const orientation = readJpegOrientation(buffer);
+  const encoded = readJpegSize(buffer);
+
+  if (canPassThroughOriginalJpeg({
+    buffer,
+    orientation,
+    passThroughMaxBytes,
+    allowLandscape,
+    width: encoded?.width ?? null,
+    height: encoded?.height ?? null,
+  })) {
+    const base64 = arrayBufferToBase64(buffer);
+    return { base64, preview: `data:image/jpeg;base64,${base64}` };
+  }
+
   const blob = new Blob([buffer], { type: file.type || 'image/jpeg' });
   const objectUrl = URL.createObjectURL(blob);
 
@@ -300,7 +388,6 @@ export async function compressImage(file, options = {}) {
     const img = await loadImageFromUrl(objectUrl);
     const imgW = img.naturalWidth || img.width;
     const imgH = img.naturalHeight || img.height;
-    const encoded = readJpegSize(buffer);
     const resolved = resolveOrientedImageSize(
       imgW,
       imgH,
@@ -321,24 +408,52 @@ export async function compressImage(file, options = {}) {
       drawH = Math.round(drawH * ratio);
     }
 
-    const display = displaySizeAfterOrientation(drawW, drawH, drawOrientation);
-    const canvas = document.createElement('canvas');
-    canvas.width = display.width;
-    canvas.height = display.height;
-    const ctx = canvas.getContext('2d', { alpha: false });
-    if (!ctx) {
-      throw new Error('Failed to prepare photo. Please try again.');
-    }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'medium';
-    transformCanvasForOrientation(ctx, drawW, drawH, drawOrientation);
-    ctx.drawImage(img, 0, 0, drawW, drawH);
+    const isHighQualityMode = passThroughMaxBytes > 0;
+    const renderCanvas = (w, h) => {
+      const display = displaySizeAfterOrientation(w, h, drawOrientation);
+      const canvas = document.createElement('canvas');
+      canvas.width = display.width;
+      canvas.height = display.height;
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) {
+        throw new Error('Failed to prepare photo. Please try again.');
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = isHighQualityMode ? 'high' : 'medium';
+      transformCanvasForOrientation(ctx, w, h, drawOrientation);
+      ctx.drawImage(img, 0, 0, w, h);
+      return canvas;
+    };
 
     const maxBase64Len = Math.ceil(targetBytes / 0.75);
-    let quality = 0.85;
+    const minQuality = Number(options.minQuality) > 0
+      ? Number(options.minQuality)
+      : 0.15;
+    const startQuality = Number(options.startQuality) > 0
+      ? Number(options.startQuality)
+      : (isHighQualityMode ? (buffer.byteLength <= passThroughMaxBytes ? 0.95 : 0.92) : 0.85);
+    const qualityStep = isHighQualityMode ? 0.05 : 0.1;
+
+    let canvas = renderCanvas(drawW, drawH);
+    let quality = startQuality;
     let dataUrl = canvas.toDataURL('image/jpeg', quality);
-    while (dataUrl.length > maxBase64Len && quality > 0.15) {
-      quality -= 0.1;
+    while (dataUrl.length > maxBase64Len && quality - qualityStep >= minQuality - 0.001) {
+      quality = Math.max(minQuality, Number((quality - qualityStep).toFixed(2)));
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+    }
+
+    // If still above targetBytes at minQuality, scale down dimensions gradually to preserve sharpness.
+    let currentW = drawW;
+    let currentH = drawH;
+    while (dataUrl.length > maxBase64Len && Math.max(currentW, currentH) > 1024) {
+      currentW = Math.round(currentW * 0.8);
+      currentH = Math.round(currentH * 0.8);
+      canvas = renderCanvas(currentW, currentH);
+      dataUrl = canvas.toDataURL('image/jpeg', minQuality);
+    }
+
+    while (dataUrl.length > maxBase64Len && quality > 0.25) {
+      quality = Math.max(0.25, Number((quality - 0.1).toFixed(2)));
       dataUrl = canvas.toDataURL('image/jpeg', quality);
     }
 
