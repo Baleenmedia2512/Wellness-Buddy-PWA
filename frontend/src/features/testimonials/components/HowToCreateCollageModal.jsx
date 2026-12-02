@@ -4,7 +4,7 @@ import { Images, X } from 'lucide-react';
 
 const STEPS = [
   'Tap "Create transformation image through ChatGPT".',
-  'Enter Before weight, After weight, and time, then tap "Create ChatGPT image".',
+  'Enter Before weight, After weight, and time, then tap "Create ChatGPT Image Button".',
   'ChatGPT opens with your prompt ready.',
   'Upload 2 photos (Before & After) and send.',
   'Download the result image and upload it here.',
@@ -55,7 +55,7 @@ export default function HowToCreateCollageModal({
           </button>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-gray-50 p-2.5 flex flex-col items-center">
+        <div className="rounded-2xl border border-gray-200 bg-white p-2.5 flex flex-col items-center">
           <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1.5">
             Sample image
           </span>

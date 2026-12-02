@@ -132,6 +132,9 @@ export async function listForCoach(coachId, opts = {}) {
   if (search) params.set('search', search);
   if (healthIssue) params.set('healthIssue', healthIssue);
   if (uploadFilter && uploadFilter !== 'all') params.set('uploadFilter', uploadFilter);
+  if (typeof opts === 'object' && opts.order === 'upload-priority') {
+    params.set('order', 'upload-priority');
+  }
 
   const res = await CapacitorHttp.get({
     url: `${base()}/list-for-coach?${params.toString()}`,
@@ -154,6 +157,7 @@ export async function listForCoach(coachId, opts = {}) {
       partial_upload: 0,
       not_uploaded: 0,
     },
+    coCoach: result.coCoach || null,
   };
 }
 
