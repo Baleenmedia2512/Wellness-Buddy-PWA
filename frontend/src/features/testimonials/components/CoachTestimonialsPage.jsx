@@ -89,7 +89,12 @@ import {
 import { seedMineTestimonialFromProfileSlots } from '../../user/domain/transformationBeforeAfter';
 import WebsiteDisplayConsentCard from './WebsiteDisplayConsentCard.jsx';
 import { isFlagEnabled } from '../../../config/featureFlags.js';
-import { compressImage } from '../utils/compressTestimonialImage.js';
+import {
+  compressImage,
+  TRANSFORMATION_SAFE_BYTES,
+  TRANSFORMATION_HIGH_QUALITY_MAX_DIM,
+  TRANSFORMATION_MIN_QUALITY,
+} from '../utils/compressTestimonialImage.js';
 import {
   buildCollageChatGptPrompt,
   copyTransformCollagePrompt,
@@ -1320,7 +1325,10 @@ function MemberCard({
     try {
       const { base64, preview } = await compressImage(file, {
         allowLandscape: true,
-        maxDim: 1920,
+        maxDim: TRANSFORMATION_HIGH_QUALITY_MAX_DIM,
+        targetBytes: TRANSFORMATION_SAFE_BYTES,
+        passThroughMaxBytes: TRANSFORMATION_SAFE_BYTES,
+        minQuality: TRANSFORMATION_MIN_QUALITY,
       });
       const singlePreviewUrl = jpegDataUrlToObjectUrl(preview) || preview;
       setDraftBefore((prev) => {
@@ -1526,10 +1534,17 @@ function MemberCard({
       ? durationForSubmit
       : '';
 
+    const isCollageDraft = Boolean(
+      draftBefore?.imageBase64
+      && draftAfter?.imageBase64
+      && draftBefore.imageBase64 === draftAfter.imageBase64,
+    );
+
     const payload = {
       userId,
       dirtySlots,
       submitForApproval: !isSilentSave,
+      ...(isCollageDraft ? { isCollage: true } : {}),
       ...(draftBefore ? {
         ...(draftBefore.imageBase64 ? { beforeImageBase64: draftBefore.imageBase64 } : {}),
         ...(Number(draftBefore.weightKg) > 0 ? { beforeWeightKg: Number(draftBefore.weightKg) } : {}),
@@ -1538,7 +1553,7 @@ function MemberCard({
         ...(usableDurationForSubmit ? { durationText: usableDurationForSubmit } : {}),
       } : {}),
       ...(draftAfter ? {
-        ...(draftAfter.imageBase64 ? { afterImageBase64: draftAfter.imageBase64 } : {}),
+        ...(!isCollageDraft && draftAfter.imageBase64 ? { afterImageBase64: draftAfter.imageBase64 } : {}),
         ...(Number(draftAfter.weightKg) > 0 ? { afterWeightKg: Number(draftAfter.weightKg) } : {}),
       } : {}),
       ...(draftHealthPath ? { healthVideoPath: draftHealthPath } : {}),
