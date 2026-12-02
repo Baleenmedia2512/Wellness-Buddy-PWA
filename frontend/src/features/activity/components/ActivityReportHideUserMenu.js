@@ -7,7 +7,7 @@ const LONG_PRESS_MS = 700;
 const MOVE_CANCEL_PX = 12;
 
 /**
- * Long-press menu to hide an inactive (Not Posted) Activity Report member.
+ * Long-press menu to hide an Activity Report member (Posted or Not Posted).
  * Normal click / tap does not open this menu.
  */
 export default function ActivityReportHideUserMenu({
