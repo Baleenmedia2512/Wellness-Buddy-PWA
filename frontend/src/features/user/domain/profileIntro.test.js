@@ -3,7 +3,20 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { validateProfileIntro } from './profileIntro.js';
+import { herbalifeDateToDisplay, validateProfileIntro } from './profileIntro.js';
+
+describe('herbalifeDateToDisplay', () => {
+  it('shows dd/mm/yyyy as DD/MMM/YYYY', () => {
+    assert.equal(herbalifeDateToDisplay('12/12/2003'), '12/DEC/2003');
+    assert.equal(herbalifeDateToDisplay('01/01/2020'), '01/JAN/2020');
+  });
+
+  it('returns empty for incomplete or invalid dates', () => {
+    assert.equal(herbalifeDateToDisplay(''), '');
+    assert.equal(herbalifeDateToDisplay('12/1'), '');
+    assert.equal(herbalifeDateToDisplay('12/13/2003'), '');
+  });
+});
 
 describe('validateProfileIntro', () => {
   it('requires professional title when that key is asked', () => {
