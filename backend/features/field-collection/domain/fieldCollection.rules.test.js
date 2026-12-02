@@ -213,7 +213,7 @@ describe('normalizeFieldPolicy', () => {
     assert.equal(nextDay.scheduled.mode, 'ask_blocking');
   });
 
-  it('keeps later-field schedule numbers inside bounds', () => {
+  it('keeps later-field schedule numbers inside bounds and enforces the golden rule', () => {
     const fields = normalizeFieldPolicy([{
       key: 'fatPercent',
       phase: 'scheduled',
@@ -222,6 +222,12 @@ describe('normalizeFieldPolicy', () => {
       askEveryDays: 3,
       maxSkips: 1,
       mustFillWithinDays: 9,
+    }, {
+      key: 'currentWeight',
+      phase: 'scheduled',
+      askEveryDays: 1,
+      maxSkips: 4,
+      mustFillWithinDays: 2,
     }]);
     const fat = fields.find((field) => field.key === 'fatPercent');
     assert.equal(fat.audience, 'member');
@@ -229,6 +235,11 @@ describe('normalizeFieldPolicy', () => {
     assert.equal(fat.askEveryDays, 3);
     assert.equal(fat.maxSkips, 1);
     assert.equal(fat.mustFillWithinDays, 9);
+
+    const weight = fields.find((field) => field.key === 'currentWeight');
+    assert.equal(weight.askEveryDays, 1);
+    assert.equal(weight.maxSkips, 4);
+    assert.equal(weight.mustFillWithinDays, 5);
   });
 });
 

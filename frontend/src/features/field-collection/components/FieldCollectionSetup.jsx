@@ -12,6 +12,36 @@ import {
 
 const HIDDEN_ADMIN_FIELD_KEYS = new Set(['photoLeft', 'photoCentre', 'photoRight']);
 
+function parseBoundedInt(raw, min, max) {
+  if (raw === '' || raw == null) return null;
+  const n = parseInt(raw, 10);
+  if (!Number.isFinite(n)) return null;
+  return Math.min(max, Math.max(min, n));
+}
+
+function minMustFillDays(askEveryDays, maxSkips) {
+  const every = parseBoundedInt(askEveryDays, 1, 365);
+  const skips = parseBoundedInt(maxSkips, 0, 30);
+  if (every == null || skips == null) return null;
+  return Math.min(365, every * (skips + 1));
+}
+
+function enforceGoldenSchedule(field) {
+  if (field.phase !== 'scheduled') return field;
+  const every = parseBoundedInt(field.askEveryDays, 1, 365) ?? 1;
+  const skips = parseBoundedInt(field.maxSkips, 0, 30) ?? 0;
+  const minDays = Math.min(365, every * (skips + 1));
+  const currentMustFill = parseBoundedInt(field.mustFillWithinDays, 1, 365);
+  return {
+    ...field,
+    askEveryDays: every,
+    maxSkips: skips,
+    mustFillWithinDays: currentMustFill == null || currentMustFill < minDays
+      ? minDays
+      : currentMustFill,
+  };
+}
+
 function positionsToSelection(positions) {
   if (positions === 'all' || !Array.isArray(positions)) {
     return { all: true, picked: [...EVENT_LEVEL_OPTIONS] };
@@ -69,15 +99,17 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
     setSaving(true);
     setError('');
     setSaved(false);
+    const normalizedFields = fields.map(enforceGoldenSchedule);
+    setFields(normalizedFields);
     try {
       const userId = (await getUserId(user)) || user?.id;
       const data = await saveFieldCollectionPolicy({
         requesterUserId: userId,
         requesterEmail: user?.email || user?.Email || null,
-        fields,
+        fields: normalizedFields,
         apiBaseUrl,
       });
-      setFields(data?.fields || fields);
+      setFields(data?.fields || normalizedFields);
       setSaved(true);
     } catch (err) {
       setError(err?.message || 'Could not save.');
@@ -151,48 +183,79 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
                   </p>
                 </label>
               </div>
-              {field.phase === 'scheduled' && (
-                <div className="grid grid-cols-3 gap-2">
-                  <label className="text-[11px] font-semibold text-gray-500">
-                    Every (days)
-                    <input
-                      inputMode="numeric"
-                      min={1}
-                      value={field.askEveryDays ?? ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        if (raw === '') {
-                          updateField(field.key, { askEveryDays: '' });
-                          return;
-                        }
-                        const n = parseInt(raw, 10);
-                        updateField(field.key, {
-                          askEveryDays: Number.isFinite(n) && n < 1 ? 1 : raw,
-                        });
-                      }}
-                      className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
-                    />
-                  </label>
-                  <label className="text-[11px] font-semibold text-gray-500">
-                    Skips
-                    <input
-                      inputMode="numeric"
-                      value={field.maxSkips ?? ''}
-                      onChange={(e) => updateField(field.key, { maxSkips: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
-                    />
-                  </label>
-                  <label className="text-[11px] font-semibold text-gray-500">
-                    Must fill (days)
-                    <input
-                      inputMode="numeric"
-                      value={field.mustFillWithinDays ?? ''}
-                      onChange={(e) => updateField(field.key, { mustFillWithinDays: e.target.value })}
-                      className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
-                    />
-                  </label>
-                </div>
-              )}
+              {field.phase === 'scheduled' && (() => {
+                const minDays = minMustFillDays(field.askEveryDays, field.maxSkips);
+                const parsedMustFill = parseBoundedInt(field.mustFillWithinDays, 1, 365);
+                const belowGoldenMin = minDays != null && parsedMustFill != null && parsedMustFill < minDays;
+                return (
+                  <div className="space-y-1">
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="text-[11px] font-semibold text-gray-500">
+                        Every (days)
+                        <input
+                          inputMode="numeric"
+                          min={1}
+                          value={field.askEveryDays ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === '') {
+                              updateField(field.key, { askEveryDays: '' });
+                              return;
+                            }
+                            const n = parseInt(raw, 10);
+                            const nextEvery = Number.isFinite(n) && n < 1 ? 1 : raw;
+                            const nextMin = minMustFillDays(nextEvery, field.maxSkips);
+                            const patch = { askEveryDays: nextEvery };
+                            if (nextMin != null && (parsedMustFill == null || parsedMustFill < nextMin)) {
+                              patch.mustFillWithinDays = nextMin;
+                            }
+                            updateField(field.key, patch);
+                          }}
+                          onBlur={() => updateField(field.key, enforceGoldenSchedule(field))}
+                          className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
+                        />
+                      </label>
+                      <label className="text-[11px] font-semibold text-gray-500">
+                        Skips
+                        <input
+                          inputMode="numeric"
+                          min={0}
+                          value={field.maxSkips ?? ''}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const nextMin = minMustFillDays(field.askEveryDays, raw);
+                            const patch = { maxSkips: raw };
+                            if (nextMin != null && (parsedMustFill == null || parsedMustFill < nextMin)) {
+                              patch.mustFillWithinDays = nextMin;
+                            }
+                            updateField(field.key, patch);
+                          }}
+                          onBlur={() => updateField(field.key, enforceGoldenSchedule(field))}
+                          className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm"
+                        />
+                      </label>
+                      <label className="text-[11px] font-semibold text-gray-500">
+                        Must fill (days)
+                        <input
+                          inputMode="numeric"
+                          min={minDays || 1}
+                          value={field.mustFillWithinDays ?? ''}
+                          onChange={(e) => updateField(field.key, { mustFillWithinDays: e.target.value })}
+                          onBlur={() => updateField(field.key, enforceGoldenSchedule(field))}
+                          className={`mt-1 w-full rounded-lg border px-2 py-2 text-sm ${
+                            belowGoldenMin ? 'border-amber-400 bg-amber-50' : 'border-gray-200'
+                          }`}
+                        />
+                      </label>
+                    </div>
+                    {belowGoldenMin && (
+                      <p className="text-[11px] text-amber-700">
+                        Minimum Must fill is {minDays} days (Every × (Skips + 1)) so all skips can be used. It will adjust to {minDays} on save.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
               <div>
                 <div className="flex items-center justify-between">
                   <p className="text-[11px] font-semibold text-gray-500">Positions</p>

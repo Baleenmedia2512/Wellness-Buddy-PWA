@@ -309,11 +309,17 @@ export function normalizeFieldPolicy(input) {
     }
     const askEveryDays = clampInt(row.askEveryDays, 1, 365, base.askEveryDays ?? 1);
     const maxSkips = clampInt(row.maxSkips, 0, 30, base.maxSkips);
+    // Golden rule: mustFillWithinDays >= askEveryDays * (maxSkips + 1) so configured skips are usable.
+    const minMustFillDays = Math.min(365, askEveryDays * (maxSkips + 1));
+    const fallbackMustFill = Math.max(
+      minMustFillDays,
+      base.mustFillWithinDays || scheduledMustFillDays(askEveryDays),
+    );
     const mustFillWithinDays = clampInt(
       row.mustFillWithinDays,
-      1,
+      minMustFillDays,
       365,
-      base.mustFillWithinDays || scheduledMustFillDays(askEveryDays),
+      fallbackMustFill,
     );
     return {
       ...base,
