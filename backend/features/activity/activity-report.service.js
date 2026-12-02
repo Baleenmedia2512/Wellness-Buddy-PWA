@@ -360,6 +360,7 @@ async function buildPagedActivityRecords({
   paginationOpts,
   attendanceStatus = ACTIVITY_REPORT_ATTENDANCE.POSTED,
   startDateYmd = null,
+  hiddenUserIds = [],
 }) {
   const search = String(paginationOpts.search || '').trim();
   // Sponsor/coach search, export, and sponsor-column sort need names on every
@@ -397,9 +398,19 @@ async function buildPagedActivityRecords({
       attendanceStatus: ACTIVITY_REPORT_ATTENDANCE.POSTED,
     }));
 
-  const paged = paginateActivityReportRecords(allRecords, paginationOpts);
-  const availableClubs = collectActivityReportClubNames(allRecords);
-  const availableFilters = collectActivityReportFilterOptions(allRecords);
+  // Posted rows come straight from activity logs — drop globally hidden members.
+  const hiddenSet = new Set(
+    (Array.isArray(hiddenUserIds) ? hiddenUserIds : [])
+      .map(Number)
+      .filter((id) => Number.isFinite(id)),
+  );
+  const visibleRecords = hiddenSet.size === 0
+    ? allRecords
+    : allRecords.filter((row) => !hiddenSet.has(Number(row.userId)));
+
+  const paged = paginateActivityReportRecords(visibleRecords, paginationOpts);
+  const availableClubs = collectActivityReportClubNames(visibleRecords);
+  const availableFilters = collectActivityReportFilterOptions(visibleRecords);
 
   if (needsFullSponsorPass) {
     return { ...paged, availableClubs, availableFilters };
@@ -805,7 +816,7 @@ export function invalidateActivityReportCachesForViewer(_viewerUserId) {
 
 /**
  * Team scope for the report with globally hidden members tracked.
- * Counts include all members in scope; Not Posted detail table excludes hidden members.
+ * Counts include all members in scope; Posted and Not Posted detail tables exclude hidden members.
  */
 async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) {
   const [scope, hiddenIds] = await Promise.all([
@@ -1005,6 +1016,7 @@ async function getActivityReportBootstrapUncached({
         paginationOpts,
         attendanceStatus,
         startDateYmd: startStr,
+        hiddenUserIds: resolvedHiddenIds,
       });
       records = paged.records;
       pagination = paged.pagination;
@@ -1458,6 +1470,7 @@ export async function getActivityDetails({
     paginationOpts,
     attendanceStatus,
     startDateYmd: startStr,
+    hiddenUserIds: scope.hiddenIds,
   });
   setCachedDetailRows(rowsCacheKey, preparedRows);
   setCachedDetailClubs(clubsCacheKey, availableClubs || [], availableFilters);

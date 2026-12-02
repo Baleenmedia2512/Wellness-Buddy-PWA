@@ -9,6 +9,7 @@ import {
   PROFESSIONAL_TITLE_MAX,
   QUALIFICATION_MAX,
   herbalifeDateMaxIso,
+  herbalifeDateToDisplay,
   herbalifeDateToIso,
   isoToHerbalifeDate,
 } from '../../domain/profileIntro';
@@ -133,6 +134,7 @@ function HerbalifeDateFields({ value, onChange, highlighted = false }) {
   const isoValue = herbalifeDateToIso(value);
   const maxIso = herbalifeDateMaxIso();
   const fieldClass = highlighted ? highlightInputClass : inputClass;
+  const displayValue = herbalifeDateToDisplay(value);
 
   return (
     <div
@@ -147,21 +149,32 @@ function HerbalifeDateFields({ value, onChange, highlighted = false }) {
       >
         Date of joining community
       </FieldLabel>
-      <input
-        type="date"
-        value={isoValue}
-        min="1980-01-01"
-        max={maxIso}
-        aria-label="Date of joining community"
-        onChange={(event) => {
-          const next = event.target.value;
-          onChange(next ? isoToHerbalifeDate(next) : '');
-        }}
-        className={fieldClass}
-        style={{ fontSize: '16px' }}
-      />
-      {isoValue ? (
-        <p className="mt-1 text-xs text-gray-500">As {isoToHerbalifeDate(isoValue)} (day / month / year).</p>
+      <div className="relative">
+        {/* Native date input keeps the calendar picker; its own text is hidden and DD/MMM/YYYY is drawn on top. */}
+        <input
+          type="date"
+          value={isoValue}
+          min="1980-01-01"
+          max={maxIso}
+          aria-label="Date of joining community"
+          onChange={(event) => {
+            const next = event.target.value;
+            onChange(next ? isoToHerbalifeDate(next) : '');
+          }}
+          className={`${fieldClass} text-transparent`}
+          style={{ fontSize: '16px' }}
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 left-0 flex items-center px-3 text-base ${
+            displayValue ? 'text-gray-900' : 'text-gray-400'
+          }`}
+        >
+          {displayValue || 'DD/MMM/YYYY'}
+        </span>
+      </div>
+      {displayValue ? (
+        <p className="mt-1 text-xs text-gray-500">As {displayValue}.</p>
       ) : null}
     </div>
   );
