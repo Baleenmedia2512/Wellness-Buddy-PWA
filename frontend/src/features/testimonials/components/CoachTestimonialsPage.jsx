@@ -28,6 +28,12 @@ import {
   listForCoach, getMyTestimonial, getMyVideoTestimonial, getTeamTestimonialReport,
   getTestimonialDetail, submitAllEdits, verifyUnifiedOtp, resendUnifiedOtp, cancelUnifiedOtp, prepareTestimonialVideoUpload,
 } from '../services/testimonialApi.js';
+import {
+  clearCancelledPhotoHidden,
+  isCancelledPhotoHidden,
+  markCancelledPhotoHidden,
+  testimonialAfterApprovalCancel,
+} from '../services/cancelApprovalPhotos.js';
 import { getProfile } from '../../user/services/user.api.js';
 import { uploadTestimonialVideoInChunks } from '../services/testimonialVideoUpload.js';
 import TestimonialSearchBar from './TestimonialSearchBar.jsx';
@@ -923,6 +929,7 @@ function MemberCard({
   const cropSlotRef = useRef('before');
   const coverCrop = usePortraitCoverCrop({
     onApply: (dataUrl, key) => {
+      clearCancelledPhotoHidden(userId);
       const slot = key === 'after' || key === 'before' ? key : cropSlotRef.current;
       const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
       const previewUrl = jpegDataUrlToObjectUrl(dataUrl) || dataUrl;
@@ -1019,15 +1026,20 @@ function MemberCard({
     && (hasUploadedCollageDraft || hasStoredCollagePhoto);
 
   const mediaVersion = `${testimonial?.updatedAt ?? testimonial?.id ?? ''}-${mediaEpoch}`;
-  const beforeRaw = draftBefore?.previewUrl
-    || withTestimonialMediaCacheBust(testimonial?.beforeImageUrl, mediaVersion);
+  // Cancel / delete must drop the picture everywhere, including the card below.
+  const beforeRaw = collageClearedLocally
+    ? null
+    : (draftBefore?.previewUrl
+      || withTestimonialMediaCacheBust(testimonial?.beforeImageUrl, mediaVersion));
   // New users: Profile Left fills Before, and After shows the same Left until
   // they upload a real After (product: Left in both frames by default).
-  const afterRaw = draftAfter?.previewUrl
-    || (hasAfterImage
-      ? withTestimonialMediaCacheBust(testimonial?.afterImageUrl, mediaVersion)
-      : null)
-    || beforeRaw;
+  const afterRaw = collageClearedLocally
+    ? null
+    : (draftAfter?.previewUrl
+      || (hasAfterImage
+        ? withTestimonialMediaCacheBust(testimonial?.afterImageUrl, mediaVersion)
+        : null)
+      || beforeRaw);
   const beforeImageSrc = useRevocableImageSrc(beforeRaw);
   const afterImageSrc = useRevocableImageSrc(afterRaw);
 
@@ -1217,6 +1229,7 @@ function MemberCard({
   ]);
 
   const clearCollageSlot = useCallback(() => {
+    markCancelledPhotoHidden(userId);
     setDraftBefore((prev) => {
       revokeBlobUrl(prev?.previewUrl);
       return { cleared: true };
@@ -1232,7 +1245,7 @@ function MemberCard({
     setCollageMetaSaved(false);
     setPromptCopied(false);
     setSubmitError(null);
-  }, []);
+  }, [userId]);
 
   const handleCollageShare = useCallback(async () => {
     const src = draftBefore?.previewUrl
@@ -1298,6 +1311,7 @@ function MemberCard({
   /** ChatGPT Before|After|Now collage → one slot; stored as before+after for existing save/OTP. */
   const handleCollageFile = useCallback(async (file) => {
     if (!file) return;
+    clearCancelledPhotoHidden(userId);
     setPickerSlot(null);
     setSubmitError(null);
     setCollageImageBroken(false);
@@ -1343,7 +1357,7 @@ function MemberCard({
     } finally {
       setCaptureFlowBusy(false);
     }
-  }, [testimonial?.afterWeightKg, testimonial?.beforeWeightKg, testimonial?.durationText, testimonial?.goalType]);
+  }, [testimonial?.afterWeightKg, testimonial?.beforeWeightKg, testimonial?.durationText, testimonial?.goalType, userId]);
 
   const handleAdjustExisting = useCallback((slot) => {
     const src = slot === 'after'
@@ -1688,6 +1702,7 @@ function MemberCard({
     setUnifiedOtpDismissed(true);
     setSubmitDone(false);
     setUnifiedOtpVerified(true);
+    clearCancelledPhotoHidden(userId);
     if (typeof onMineRefresh === 'function') {
       void onMineRefresh({
         ...(testimonial || {}),
@@ -1700,11 +1715,10 @@ function MemberCard({
       });
     }
     onOtpVerified?.();
-  }, [onOtpVerified, onMineRefresh, testimonial]);
+  }, [onOtpVerified, onMineRefresh, testimonial, userId]);
 
   const handleUnifiedOtpClose = useCallback(async () => {
     setUnifiedOtpDismissed(true);
-    clearDrafts();
     setSubmitDone(false);
     setUnifiedOtpVerified(true);
     setSubmitError(null);
@@ -1717,47 +1731,41 @@ function MemberCard({
       } catch {}
     }
 
-    if (typeof onMineRefresh === 'function') {
-      void onMineRefresh({
-        ...(testimonial || {}),
-        ...(baseline || {}),
-        status: baseline?.status || 'verified',
-        hasPendingOtp: false,
-        otpPending: false,
-        otpExpired: false,
-        otpExpiresAt: null,
-      });
+    const keepPhotos = baseline?.status === 'verified' || Boolean(baseline?.verifiedAt);
+    if (keepPhotos) {
+      clearDrafts();
+      clearCancelledPhotoHidden(userId);
+    } else {
+      // Cancel of an unapproved upload removes the picture from the card.
+      markCancelledPhotoHidden(userId);
+      setDraftBefore((prev) => { revokeBlobUrl(prev?.previewUrl); return { cleared: true }; });
+      setDraftAfter((prev) => { revokeBlobUrl(prev?.previewUrl); return { cleared: true }; });
+      setDraftHealthPath(null);
+      setDraftBusinessPath(null);
+      setDraftHealthPreview((prev) => { revokeBlobUrl(prev); return null; });
+      setDraftBusinessPreview((prev) => { revokeBlobUrl(prev); return null; });
+      setDraftIssues(null);
+      setBeforeWeightText(null);
+      setAfterWeightText(null);
+      setDurationValueText(null);
+      setExpandedSlots(new Set());
     }
+
+    const applyCancel = (reverted) => {
+      if (typeof onMineRefresh !== 'function') return;
+      return onMineRefresh(testimonialAfterApprovalCancel(testimonial, baseline, reverted));
+    };
+
+    void applyCancel(null);
 
     try {
       const result = await cancelUnifiedOtp({
         userId,
         restoreData: baseline || undefined,
       });
-      const reverted = result?.testimonial || baseline;
-      if (reverted && typeof onMineRefresh === 'function') {
-        await onMineRefresh({
-          ...(testimonial || {}),
-          ...reverted,
-          status: reverted.status || 'verified',
-          hasPendingOtp: false,
-          otpPending: false,
-          otpExpired: false,
-          otpExpiresAt: null,
-        });
-      }
+      await applyCancel(result?.testimonial || null);
     } catch {
-      if (typeof onMineRefresh === 'function') {
-        await onMineRefresh({
-          ...(testimonial || {}),
-          ...(baseline || {}),
-          status: baseline?.status || 'verified',
-          hasPendingOtp: false,
-          otpPending: false,
-          otpExpired: false,
-          otpExpiresAt: null,
-        });
-      }
+      await applyCancel(null);
     }
   }, [userId, clearDrafts, onMineRefresh, testimonial, baselineKey]);
 
@@ -2741,9 +2749,12 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         userPayload.latestWeightKg = latestWeightKg;
       }
       // New users with Left/Centre/Right: Left defaults into Before and After until a real After upload.
-      const leftUrl = profileResult?.success
-        ? profileResult?.data?.transformationPhotos?.left
-        : null;
+      const hideCancelledPhoto = isCancelledPhotoHidden(coachId);
+      const leftUrl = hideCancelledPhoto
+        ? null
+        : (profileResult?.success
+          ? profileResult?.data?.transformationPhotos?.left
+          : null);
       const seeded = seedMineTestimonialFromProfileSlots(testimonial, {
         leftUrl,
         weightKg: Number.isFinite(latestWeightKg) ? latestWeightKg : null,
@@ -2762,6 +2773,13 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         videoStatus:     video?.videoStatus ?? seeded?.videoStatus ?? testimonial?.videoStatus ?? 'none',
         videoVerifiedAt: video?.videoVerifiedAt ?? seeded?.videoVerifiedAt ?? testimonial?.videoVerifiedAt ?? null,
       };
+      if (hideCancelledPhoto && merged.status !== 'verified') {
+        merged.beforeImageUrl = null;
+        merged.afterImageUrl = null;
+        merged.beforeImagePath = null;
+        merged.afterImagePath = null;
+        merged.photosFromProfileSeed = false;
+      }
       return { user: userPayload, testimonial: merged };
     } catch {
       return { user: userPayload, testimonial: null };
