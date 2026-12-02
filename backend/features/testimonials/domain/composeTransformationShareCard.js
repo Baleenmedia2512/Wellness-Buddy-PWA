@@ -9,10 +9,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import opentype from 'opentype.js';
 import sharp from 'sharp';
-import { shareCardResultPillLabel } from './transformationWeightDirection.js';
 
 const CARD_W = 540;
-const CARD_H = 960;
 const HEADER_H = 62;
 const NAME_H = 52;
 const PHOTO_TOP = HEADER_H + NAME_H;
@@ -21,8 +19,6 @@ const PHOTO_SIDE_PAD = 12;
 const PHOTO_W = Math.floor((CARD_W - PHOTO_SIDE_PAD * 2 - PHOTO_GAP) / 2);
 /** Standard portrait photo height (keeps photos in proportion without elongation). */
 const PHOTO_H = 460;
-const META_H = 52;
-const DISCLAIMER_H = 110;
 const MAX_VISIBLE_ISSUES = 10;
 /** Match frontend share card — 14px issue chip labels. */
 const ISSUE_CHIP_FONT = 14;
@@ -325,6 +321,51 @@ async function coverTopJpeg(input, width, height) {
     .toBuffer();
 }
 
+/** Letterbox a landscape collage into a fixed slot (ChatGPT Before|After|Now). */
+async function containJpeg(input, width, height) {
+  return sharp(input)
+    .rotate()
+    .resize(width, height, {
+      fit: 'contain',
+      background: { r: 243, g: 244, b: 246 },
+    })
+    .jpeg({ quality: 88, mozjpeg: true })
+    .toBuffer();
+}
+
+export function isManualSinglePath(path) {
+  return /(?:^|\/)manual_/i.test(String(path || '').trim());
+}
+
+/**
+ * Mine collage: ChatGPT poster stored as Before + After (not manual single photo).
+ * @param {{ beforeBuffer?: Buffer|null, afterBuffer?: Buffer|null, beforePath?: string|null, afterPath?: string|null, shareAsCollage?: boolean }} opts
+ */
+export function isShareAsCollagePair(opts = {}) {
+  if (opts.shareAsCollage === false) return false;
+  if (opts.shareAsCollage === true) return true;
+  const beforePath = String(opts.beforePath || '').trim();
+  const afterPath = String(opts.afterPath || '').trim();
+  if (isManualSinglePath(beforePath) || isManualSinglePath(afterPath)) return false;
+  if (beforePath && afterPath && beforePath === afterPath) return true;
+  if (
+    beforePath
+    && afterPath
+    && /(?:^|\/)collage_/i.test(beforePath)
+    && /(?:^|\/)collage_/i.test(afterPath)
+  ) {
+    return true;
+  }
+  const beforeBuffer = opts.beforeBuffer;
+  const afterBuffer = opts.afterBuffer;
+  if (Buffer.isBuffer(beforeBuffer) && Buffer.isBuffer(afterBuffer)
+    && beforeBuffer.length > 0 && afterBuffer.length > 0
+    && beforeBuffer.equals(afterBuffer)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * True when a share-card JPEG has real painted text (not librsvg tofu boxes).
  * Samples the member-name band under the green header.
@@ -334,6 +375,20 @@ async function coverTopJpeg(input, width, height) {
 export async function shareCardJpegHasReadableText(jpeg) {
   if (!Buffer.isBuffer(jpeg) || jpeg.length < 500) return false;
   try {
+    const meta = await sharp(jpeg).metadata();
+    const { data: headerData, info: headerInfo } = await sharp(jpeg)
+      .extract({ left: 60, top: 8, width: 320, height: 46 })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    let headerWhite = 0;
+    for (let i = 0; i < headerData.length; i += headerInfo.channels) {
+      if (headerData[i] > 210 && headerData[i + 1] > 210 && headerData[i + 2] > 210) {
+        headerWhite += 1;
+      }
+    }
+    if ((meta?.height ?? 0) < 400) {
+      return headerWhite > 80;
+    }
     const { data, info } = await sharp(jpeg)
       .extract({ left: 80, top: 70, width: 380, height: 36 })
       .raw()
@@ -342,8 +397,8 @@ export async function shareCardJpegHasReadableText(jpeg) {
     for (let i = 0; i < data.length; i += info.channels) {
       if (data[i] < 45 && data[i + 1] < 45 && data[i + 2] < 45) dark += 1;
     }
-    // Real "System" / name glyphs paint dozens of near-black pixels; tofu does not.
-    return dark > 40;
+    // Real "System" / name glyphs paint dozens of near-black pixels; collage checks header glyphs.
+    return dark > 40 || headerWhite > 80;
   } catch {
     return false;
   }
@@ -422,6 +477,7 @@ function buildBrushBadgeSvg({ label, containerX, containerY, side }) {
  *   durationText?: string|null,
  *   appVersionLabel?: string|null,
  *   recoveredHealthIssues?: string[]|null,
+ *   shareAsCollage?: boolean,
  * }} opts
  * @returns {Promise<Buffer>} image/jpeg bytes
  */
@@ -435,27 +491,52 @@ export async function composeTransformationShareCardJpeg(opts) {
     throw new Error('After photo required for share card');
   }
 
+  const shareAsCollage = isShareAsCollagePair({
+    beforeBuffer,
+    afterBuffer,
+    beforePath: opts?.beforePath,
+    afterPath: opts?.afterPath,
+    shareAsCollage: opts?.shareAsCollage,
+  });
+  const singleManualPhoto = !shareAsCollage
+    && (isManualSinglePath(opts?.beforePath) || isManualSinglePath(opts?.afterPath) || beforeBuffer.equals(afterBuffer));
+
   loadCardFonts();
   const name = String(opts.memberName || 'Customer').trim() || 'Customer';
-  const beforeKg = formatKg(opts.beforeWeightKg);
-  const afterKg = formatKg(opts.afterWeightKg);
-  const pillLabel = shareCardResultPillLabel(
-    opts.beforeWeightKg,
-    opts.afterWeightKg,
-    opts.durationText,
-  );
-  const pillPadX = 18;
-  const pillW = pillLabel
-    ? Math.min(CARD_W - 48, Math.max(140, Math.ceil(measureTextWidth(pillLabel, 15, true)) + pillPadX * 2))
-    : 0;
-  const pillH = 30;
   const issues = normalizeIssueList(opts.recoveredHealthIssues);
-  const photoH = PHOTO_H;
+  const collagePhotoW = CARD_W;
+  const manualPhotoW = CARD_W - PHOTO_SIDE_PAD * 2;
+  const photoTop = shareAsCollage ? HEADER_H : PHOTO_TOP;
+  let photoH = PHOTO_H;
+  if (shareAsCollage) {
+    try {
+      const meta = await sharp(beforeBuffer).rotate().metadata();
+      if (meta?.width > 0 && meta?.height > 0) {
+        photoH = Math.min(898, Math.max(160, Math.round(collagePhotoW * (meta.height / meta.width))));
+      }
+    } catch {
+      photoH = PHOTO_H;
+    }
+  } else if (singleManualPhoto) {
+    try {
+      const meta = await sharp(beforeBuffer).rotate().metadata();
+      if (meta?.width > 0 && meta?.height > 0) {
+        photoH = Math.min(PHOTO_H, Math.max(160, Math.round(manualPhotoW * (meta.height / meta.width))));
+      }
+    } catch {
+      photoH = PHOTO_H;
+    }
+  }
 
-  const beforeSlot = await coverTopJpeg(beforeBuffer, PHOTO_W, photoH);
-  const afterSlot = await coverTopJpeg(afterBuffer, PHOTO_W, photoH);
+  const beforeSlot = shareAsCollage
+    ? await containJpeg(beforeBuffer, collagePhotoW, photoH)
+    : singleManualPhoto
+      ? await containJpeg(beforeBuffer, manualPhotoW, photoH)
+      : await coverTopJpeg(beforeBuffer, PHOTO_W, photoH);
+  const afterSlot = (shareAsCollage || singleManualPhoto)
+    ? null
+    : await coverTopJpeg(afterBuffer, PHOTO_W, photoH);
 
-  const pillX = pillW ? Math.round((CARD_W - pillW) / 2) : 0;
   const version = String(opts.appVersionLabel || defaultAppVersionLabel() || '').trim();
   const headerTitle = version ? `Wellness Valley (${version})` : 'Wellness Valley';
   const logoUri = cardLogoDataUri();
@@ -463,23 +544,27 @@ export async function composeTransformationShareCardJpeg(opts) {
 
   const beforeX = PHOTO_SIDE_PAD;
   const afterX = PHOTO_SIDE_PAD + PHOTO_W + PHOTO_GAP;
-  const metaY = PHOTO_TOP + photoH + 8;
-  const pillY = metaY + META_H + 8;
-  const footerTop = PHOTO_TOP + photoH;
-  const issuesTop = pillLabel ? pillY + pillH + 12 : metaY + META_H + 10;
+  const metaY = photoTop + photoH + 8;
+  const footerTop = photoTop + photoH;
+  const hasTwoPhotoLabels = !shareAsCollage && !singleManualPhoto;
+  const metaBottom = hasTwoPhotoLabels ? metaY + 24 : footerTop + 12;
+  const issuesTop = shareAsCollage
+    ? footerTop + 12
+    : metaBottom;
   const { markup: issuesMarkup, height: issuesHeight } = buildHealthIssuesSvg(issues, issuesTop);
 
-  // Disclaimer sits on the bottom edge, full card width.
-  const discY = issuesMarkup
+  const cardH = issuesMarkup
     ? issuesTop + issuesHeight + 12
-    : (pillLabel ? pillY + pillH + 14 : metaY + META_H + 14);
-  const discH = DISCLAIMER_H - 14;
-  const discTextX = 16;
-  const cardH = discY + discH;
+    : (shareAsCollage ? footerTop : metaBottom);
 
-  const burstY = pillY + 3;
-  const burstLeftX = Math.max(8, pillX - 40);
-  const burstRightX = Math.min(CARD_W - 40, pillX + pillW + 8);
+  const photoMetaMarkup = !hasTwoPhotoLabels
+    ? ''
+    : `
+      ${buildBrushBadgeSvg({ label: 'Before', containerX: beforeX + 18, containerY: photoTop + photoH - 16 - 92, side: 'left' })}
+      ${buildBrushBadgeSvg({ label: 'After', containerX: afterX + 18, containerY: photoTop + photoH - 16 - 92, side: 'right' })}
+      ${svgTextPath({ text: 'BEFORE', x: beforeX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
+      ${svgTextPath({ text: 'AFTER', x: afterX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
+      `;
 
   // Overlay uses glyph paths only — no <text> (avoids tofu on serverless).
   const overlaySvg = Buffer.from(`
@@ -491,27 +576,13 @@ export async function composeTransformationShareCardJpeg(opts) {
       ` : ''}
       ${svgTextPath({ text: headerTitle, x: titleX, y: 28, size: 20, fill: '#ffffff', bold: true })}
       ${svgTextPath({ text: 'Transformation Results', x: titleX, y: 48, size: 13, fill: '#a7f3d0', bold: false })}
+      ${shareAsCollage ? '' : `
       <rect x="0" y="${HEADER_H}" width="${CARD_W}" height="${NAME_H}" fill="#ffffff"/>
       ${svgTextPath({ text: name, x: CARD_W / 2, y: HEADER_H + 34, size: 22, fill: '#111827', bold: true, anchor: 'middle' })}
-      ${buildBrushBadgeSvg({ label: 'Before', containerX: beforeX + 18, containerY: PHOTO_TOP + photoH - 16 - 92, side: 'left' })}
-      ${buildBrushBadgeSvg({ label: 'After', containerX: afterX + 18, containerY: PHOTO_TOP + photoH - 16 - 92, side: 'right' })}
-      <rect x="0" y="${footerTop}" width="${CARD_W}" height="${cardH - footerTop}" fill="#ffffff"/>
-      ${svgTextPath({ text: 'BEFORE', x: beforeX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
-      ${svgTextPath({ text: `${beforeKg} kg`, x: beforeX + PHOTO_W / 2, y: metaY + 36, size: 17, fill: '#111827', bold: true, anchor: 'middle' })}
-      ${svgTextPath({ text: 'AFTER', x: afterX + PHOTO_W / 2, y: metaY + 14, size: 11, fill: '#9ca3af', bold: true, anchor: 'middle' })}
-      ${svgTextPath({ text: `${afterKg} kg`, x: afterX + PHOTO_W / 2, y: metaY + 36, size: 17, fill: '#111827', bold: true, anchor: 'middle' })}
-      ${pillLabel ? `
-      <path d="M${burstLeftX + 34} ${burstY + 12}H${burstLeftX + 14}M${burstLeftX + 26} ${burstY + 4}L${burstLeftX + 8} ${burstY}M${burstLeftX + 26} ${burstY + 20}L${burstLeftX + 8} ${burstY + 24}" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round"/>
-      <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="15" ry="15" fill="#dbeafe"/>
-      ${svgTextPath({ text: pillLabel, x: pillX + pillW / 2, y: pillY + 20, size: 15, fill: '#2563eb', bold: true, anchor: 'middle' })}
-      <path d="M${burstRightX} ${burstY + 12}h20M${burstRightX + 8} ${burstY + 4}l18 -4M${burstRightX + 8} ${burstY + 20}l18 4" fill="none" stroke="#059669" stroke-width="3.5" stroke-linecap="round"/>
-      ` : ''}
+      `}
+      ${cardH > footerTop ? `<rect x="0" y="${footerTop}" width="${CARD_W}" height="${cardH - footerTop}" fill="#ffffff"/>` : ''}
+      ${photoMetaMarkup}
       ${issuesMarkup}
-      <rect x="0" y="${discY}" width="${CARD_W}" height="${discH}" fill="#FFF2A6" stroke="#E52525" stroke-width="2"/>
-      ${svgTextPath({ text: 'DISCLAIMER', x: CARD_W / 2, y: discY + 24, size: 13, fill: '#E52525', bold: true, anchor: 'middle' })}
-      <line x1="16" y1="${discY + 32}" x2="${CARD_W - 16}" y2="${discY + 32}" stroke="#E52525" stroke-width="1.2"/>
-      ${svgTextPath({ text: 'The views expressed are those of individuals.', x: discTextX, y: discY + 54, size: 12, fill: '#171717', bold: true, anchor: 'start' })}
-      ${svgTextPath({ text: 'These products are not intended to diagnose, treat or cure any disease.', x: discTextX, y: discY + 74, size: 12, fill: '#171717', bold: true, anchor: 'start' })}
     </svg>
   `);
 
@@ -519,6 +590,22 @@ export async function composeTransformationShareCardJpeg(opts) {
     .resize(CARD_W, cardH, { fit: 'fill' })
     .png()
     .toBuffer();
+
+  const composites = shareAsCollage
+    ? [
+      { input: beforeSlot, top: photoTop, left: 0 },
+      { input: overlayPng, top: 0, left: 0 },
+    ]
+    : singleManualPhoto
+      ? [
+        { input: beforeSlot, top: photoTop, left: PHOTO_SIDE_PAD },
+        { input: overlayPng, top: 0, left: 0 },
+      ]
+      : [
+        { input: beforeSlot, top: photoTop, left: beforeX },
+        { input: afterSlot, top: photoTop, left: afterX },
+        { input: overlayPng, top: 0, left: 0 },
+      ];
 
   return sharp({
     create: {
@@ -528,11 +615,7 @@ export async function composeTransformationShareCardJpeg(opts) {
       background: { r: 255, g: 255, b: 255 },
     },
   })
-    .composite([
-      { input: beforeSlot, top: PHOTO_TOP, left: beforeX },
-      { input: afterSlot, top: PHOTO_TOP, left: afterX },
-      { input: overlayPng, top: 0, left: 0 },
-    ])
+    .composite(composites)
     .jpeg({ quality: 85, mozjpeg: true })
     .toBuffer();
 }

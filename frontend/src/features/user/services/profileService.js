@@ -105,6 +105,13 @@ export const saveProfile = async (payload) => {
       if (payload.physicalActivityLevel !== undefined) merged.physicalActivityLevel = payload.physicalActivityLevel;
       if (payload.communityId !== undefined) merged.communityId = payload.communityId;
       if (payload.bodyFat !== undefined) merged.bodyFat = payload.bodyFat;
+      if (payload.age !== undefined || payload.dateOfBirth !== undefined) {
+        const bm = { ...(merged.bodyMetrics || {}) };
+        if (payload.age !== undefined) bm.age = payload.age;
+        if (payload.dateOfBirth !== undefined) bm.dateOfBirth = payload.dateOfBirth;
+        merged.bodyMetrics = bm;
+        if (payload.dateOfBirth !== undefined) merged.dateOfBirth = payload.dateOfBirth;
+      }
       localStorage.setItem(demoStorageKey(payload.email), JSON.stringify(merged));
     } catch { /* ignore */ }
   }
@@ -165,6 +172,35 @@ export const verifyHeightChangeOtp = async ({ userId, email, height, otp }) => {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {
     throw new Error(data.message || 'That verification code did not match.');
+  }
+  clearProfileCaches({ email, userId });
+  return data;
+};
+
+export const requestProfileChangeOtp = async ({ userId, email, pendingProfile }) => {
+  const apiBase = getApiBaseUrl();
+  const res = await apiFetch(`${apiBase}/api/user/profile-change/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, email, pendingProfile }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.message || 'Could not send the profile approval code.');
+  }
+  return data;
+};
+
+export const verifyProfileChangeOtp = async ({ userId, email, otp }) => {
+  const apiBase = getApiBaseUrl();
+  const res = await apiFetch(`${apiBase}/api/user/profile-change/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, email, otp }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.message || 'That approval code did not match.');
   }
   clearProfileCaches({ email, userId });
   return data;

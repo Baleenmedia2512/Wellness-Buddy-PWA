@@ -47,10 +47,11 @@ const UserProfileFields = ({
   lockedHeight = null,
   onHeightRequestOtp,
   onHeightVerifyOtp,
+  onHeightRefresh = null,
   heightOtpBusy = false,
   heightOtpError = '',
   heightOtpPending = false,
-heightOtpDestination = '',
+  heightOtpDestination = '',
 }) => {
   const resolvedUserId = userId;
 
@@ -114,6 +115,7 @@ heightOtpDestination = '',
       lockedHeight={lockedHeight}
       onRequestOtp={onHeightRequestOtp}
       onVerifyOtp={onHeightVerifyOtp}
+      onRefresh={onHeightRefresh}
       busy={heightOtpBusy}
       error={heightOtpError}
       otpPending={heightOtpPending}

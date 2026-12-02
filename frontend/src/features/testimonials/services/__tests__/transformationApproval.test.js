@@ -60,6 +60,15 @@ describe('canShareTransformationPhoto', () => {
       beforeImageUrl: 'https://cdn.example/before.jpg',
     }), false);
     assert.equal(canShareTransformationPhoto({
+      status: 'rejected',
+      beforeImageUrl: 'https://cdn.example/before.jpg',
+    }), false);
+    assert.equal(canShareTransformationPhoto({
+      status: 'verified',
+      coachRejected: true,
+      beforeImageUrl: 'https://cdn.example/before.jpg',
+    }), false);
+    assert.equal(canShareTransformationPhoto({
       status: 'verified',
       beforeImageUrl: 'https://cdn.example/b.jpg',
       hasPendingOtp: true,

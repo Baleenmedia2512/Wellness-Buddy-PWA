@@ -6,6 +6,7 @@
 import { isEnabled } from '../../shared/lib/feature-flags.js';
 import { isR2Configured } from '../../shared/lib/r2/config.js';
 import { uploadStoredImageToR2 } from '../../shared/lib/r2/putCompressedJpeg.js';
+import { compressTransformationJpeg } from '../../shared/lib/images/clarityJpeg.js';
 import { publicObjectUrl, avatarRedirectUrl } from '../../shared/lib/r2/s3.js';
 import {
   buildTransformationObjectKey,
@@ -79,6 +80,8 @@ export async function persistTransformationPhotoKeys(userId, photosRaw) {
         imageBase64: dataUri,
         folder: R2_FOLDERS.transformation,
         buildKey: (hash) => buildTransformationObjectKey(userId, slot, hash, 'jpg'),
+        // Do not re-crush with the 22 KB diary avatar compressor.
+        compress: compressTransformationJpeg,
       });
       if (!key) return;
       const keyField = TRANSFORMATION_PHOTO_KEY_FIELDS[slot];
@@ -124,7 +127,13 @@ export async function persistTransformationPhotosR2Orphan(userId, existingRaw, i
     return !withKeys[keyField];
   });
   if (missing.length) {
-    throw new Error(`Failed to upload transformation photos (${missing.join(', ')}). Please try again.`);
+    // Remote FTP/R2 can be flaky locally or mid-outage. Keep the data URIs on
+    // the profile row so onboarding/profile save still succeeds; retry upload later.
+    logger.warn('[transformation-photo-storage] remote upload incomplete — keeping photos on profile row', {
+      userId,
+      missing,
+    });
+    return forUpload;
   }
   return finalizeTransformationPhotosOrphanSlots(existingRaw, withKeys);
 }

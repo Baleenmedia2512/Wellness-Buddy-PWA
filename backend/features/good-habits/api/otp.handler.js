@@ -5,27 +5,28 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { ValidationError } from '../../../shared/lib/ValidationError.js';
 import { isEnabled } from '../../../shared/lib/feature-flags.js';
-import { sendTransactionalMail } from '../../../shared/lib/smtp-mail.js';
-import { nowUtc } from '../../../shared/lib/datetime/index.js';
 import logger from '../../../shared/lib/logger.js';
-import { generateEmailOtp, isValidEmailOtp } from '../../auth/domain/otp-length.rules.js';
+import { isValidEmailOtp } from '../../auth/domain/otp-length.rules.js';
 import * as authRepo from '../../auth/auth.repository.js';
 import { findByUserId } from '../../user/user.repository.js';
 import { maskEmailForDisplay } from '../../user/domain/heightChange.rules.js';
 import {
   GOOD_HABIT_OTP_CONTACT_TYPE,
-  GOOD_HABIT_OTP_TTL_MINUTES,
   goodHabitOtpExpiryIst,
+  goodHabitOtpExpiryLabelIst,
+  goodHabitOtpExpiryUtcIso,
   goodHabitOtpRecipientKey,
 } from '../domain/otp.rules.js';
 import {
-  buildGoodHabitOtpEmail,
   buildGoodHabitPhotoAttachment,
 } from '../domain/otpEmail.rules.js';
 import * as pendingRepo from '../data/pending.repo.js';
 import { validateSaveHabit } from '../validation/save.schema.js';
 import { saveHabit } from './save.handler.js';
+import { emailCoachRejectOption } from './coach-reject.service.js';
 import { deleteById as deleteCaptureById } from '../../captures/captures.service.js';
+import { requestApproval, recordLegacyApprovalDecision } from '../../approvals/approval.service.js';
+import { APPROVAL_TYPE_GOOD_HABIT } from '../../approvals/workflows/operational.workflow.js';
 
 function featureDisabled() {
   throw new ValidationError(404, 'Task by Coach is not enabled');
@@ -62,14 +63,14 @@ async function verifyCoachOtpCode(userId, otpKey, otp) {
   const recipient = goodHabitOtpRecipientKey(userId, otpKey);
   const otpData = await authRepo.fetchActiveOtp(recipient, GOOD_HABIT_OTP_CONTACT_TYPE);
   if (!otpData) {
-    return { ok: false, message: 'No active code found. Tap Save again to email your coach.' };
+    return { ok: false, message: 'No active code found. Tap Send to Coach again to email your coach.' };
   }
   const now = new Date();
   const istOffset = 5.5 * 60 * 60 * 1000;
   const currentIST = new Date(now.getTime() + istOffset);
   const expiresAt = new Date(`${otpData.ExpiresAt}Z`);
   if (currentIST > expiresAt) {
-    return { ok: false, message: 'OTP expired. Tap Save again to email your coach.' };
+    return { ok: false, message: 'OTP expired. Tap Send to Coach again to email your coach.' };
   }
   const valid = await bcrypt.compare(code, otpData.OTPHash);
   if (!valid) {
@@ -95,7 +96,9 @@ export async function requestGoodHabitOtp(rawBody) {
   const coach = await resolveMemberCoachApprover(member);
 
   const otpKey = crypto.randomBytes(12).toString('hex');
-  const expiresAtUtc = new Date(Date.now() + GOOD_HABIT_OTP_TTL_MINUTES * 60 * 1000);
+  const expiresAtUtcIso = goodHabitOtpExpiryUtcIso();
+  const expiresAtIst = goodHabitOtpExpiryIst();
+  const expiresLabel = goodHabitOtpExpiryLabelIst();
   await pendingRepo.upsertPending({
     otpKey,
     userId: input.userId,
@@ -110,43 +113,62 @@ export async function requestGoodHabitOtp(rawBody) {
       // Business day = verify time (IST), not gallery capture time.
       clientTimestamp: null,
     },
-    expiresAtUtcIso: expiresAtUtc.toISOString(),
+    expiresAtUtcIso,
   });
 
-  const recipient = goodHabitOtpRecipientKey(input.userId, otpKey);
-  await authRepo.deactivateActiveOtps(recipient, GOOD_HABIT_OTP_CONTACT_TYPE);
-  const otp = generateEmailOtp();
-  const otpHash = await bcrypt.hash(otp, 10);
-  await authRepo.insertOtpToken({
-    Recipient: recipient,
-    OTPHash: otpHash,
-    ExpiresAt: goodHabitOtpExpiryIst(GOOD_HABIT_OTP_TTL_MINUTES),
-    ContactType: GOOD_HABIT_OTP_CONTACT_TYPE,
-    IsActive: true,
-    CreatedAt: nowUtc(),
-  });
-
-  const mail = buildGoodHabitOtpEmail({
-    otp,
-    memberName: member.UserName,
-    coachName: coach.name,
-    expiresMinutes: GOOD_HABIT_OTP_TTL_MINUTES,
-  });
+  const memberName = String(member.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
   const photo = buildGoodHabitPhotoAttachment(
     input.imageBase64 || input.afterImageBase64 || input.beforeImageBase64,
   );
-  await sendTransactionalMail({
-    to: coach.email,
-    subject: mail.subject,
-    text: mail.text,
-    html: mail.html,
+
+  await requestApproval({
+    approvalType: APPROVAL_TYPE_GOOD_HABIT,
+    entityId: otpKey,
+    requesterUserId: input.userId,
+    requesterName: member.UserName,
+    requesterEmail: member.Email,
+    approverUserId: coach.userId,
+    approverEmail: coach.email,
+    approverName: coach.name,
+    allowMultiplePending: true,
+    expiresInMs: Math.max(60 * 1000, new Date(expiresAtUtcIso).getTime() - Date.now()),
+    requestDetails: {
+      memberName,
+      habitType: input.habitType,
+      notes: input.notes || null,
+      expiresLabel,
+    },
+    metadata: {
+      otpKey,
+      habitType: input.habitType,
+    },
     attachments: photo ? [photo] : [],
+    emailContent: {
+      subject: `${memberName} - Task by Coach approval`,
+      title: 'Task by Coach Verification',
+      approverName: coach.name,
+      memberName,
+      summaryLines: [
+        `${memberName} submitted a Task by Coach entry for your approval.`,
+      ],
+      detailsRows: [
+        { label: 'Member', value: memberName },
+        ...(member.PhoneNumber ? [{ label: 'Phone', value: String(member.PhoneNumber) }] : []),
+        ...(input.habitType ? [{ label: 'Task', value: String(input.habitType) }] : []),
+      ],
+      extraHtmlBeforeButtons: photo
+        ? `<p style="margin:12px 0"><img src="cid:${photo.cid}" alt="Task photo" style="max-width:100%;max-height:360px;border-radius:10px;border:1px solid #e2e8f0" /></p>`
+        : '',
+      expiresText: `Click Approve to accept or Reject to decline. Valid ${expiresLabel}.`,
+      referenceId: otpKey,
+    },
   });
 
-  logger.info('[good-habits] coach OTP emailed', {
+  logger.info('[good-habits] coach approval email dispatched', {
     userId: String(input.userId),
     coachUserId: coach.userId,
     otpKey,
+    expiresAtIst,
   });
 
   return {
@@ -159,9 +181,63 @@ export async function requestGoodHabitOtp(rawBody) {
         otpKey,
         maskedEmail: maskEmailForDisplay(coach.email),
         coachName: coach.name,
-        otpExpiresAtMinutes: GOOD_HABIT_OTP_TTL_MINUTES,
+        approvalMode: 'email_action',
+        // End of IST day (not a fixed minute TTL). Kept for older clients that ignore unknown fields.
+        otpExpiresAtIst: expiresAtIst,
+        otpExpiresLabel: expiresLabel,
       },
     },
+  };
+}
+
+export async function applyApprovedGoodHabit({ userId: rawUserId, otpKey } = {}) {
+  const userId = String(rawUserId || '').trim();
+  const key = String(otpKey || '').trim();
+  const payload = await pendingRepo.takePending(key, userId);
+  if (!payload) {
+    throw new ValidationError(404, 'Pending Task by Coach entry has expired or was already processed.');
+  }
+
+  const member = await findByUserId(userId, '"UserId", "UserName", "CoachId"');
+  const result = await saveHabit({
+    ...payload,
+    userId,
+    clientTimestamp: null,
+    useServerNow: true,
+  });
+
+  if (payload.captureId) {
+    try {
+      await deleteCaptureById({
+        captureId: payload.captureId,
+        userId,
+      });
+    } catch (err) {
+      logger.warn('good-habits.approve: failed to discard original capture', {
+        captureId: payload.captureId,
+        err: err?.message || String(err),
+      });
+    }
+  }
+
+  return {
+    saveResult: result,
+    payload,
+    memberName: member?.UserName || 'Member',
+    detail: 'Task by Coach approved and score updated.',
+  };
+}
+
+export async function rejectPendingGoodHabit({ userId: rawUserId, otpKey } = {}) {
+  const userId = String(rawUserId || '').trim();
+  const key = String(otpKey || '').trim();
+  if (key && userId) {
+    await pendingRepo.takePending(key, userId).catch(() => null);
+  }
+  const member = userId ? await findByUserId(userId, '"UserName"').catch(() => null) : null;
+  return {
+    memberName: member?.UserName || 'Member',
+    detail: 'Task by Coach submission was rejected and not saved.',
   };
 }
 
@@ -184,30 +260,42 @@ export async function verifyGoodHabitOtp({ userId: rawUserId, otp, otpKey }) {
     throw new ValidationError(400, codeResult.message || 'Invalid or expired OTP');
   }
 
-  const payload = await pendingRepo.takePending(key, userId);
-  if (!payload) {
-    throw new ValidationError(
-      400,
-      'This verification expired. Tap Save again to email your coach a new code.',
-    );
+  const applied = await applyApprovedGoodHabit({ userId, otpKey: key });
+  const result = applied.saveResult;
+  const member = await findByUserId(userId, '"UserId", "UserName", "CoachId"');
+  const coach = member
+    ? await resolveMemberCoachApprover(member).catch(() => null)
+    : null;
+
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_GOOD_HABIT,
+      entityId: key,
+      requesterUserId: userId,
+      status: 'approved',
+      action: 'legacy_otp_verified',
+      reason: 'Verified via OTP compatibility endpoint',
+    });
+  } catch {
+    /* non-fatal */
   }
 
-  const result = await saveHabit({
-    ...payload,
-    userId,
-    clientTimestamp: null,
-    useServerNow: true,
-  });
-
-  if (payload.captureId) {
+  // Score is now included for today — email coach a Reject link to reverse it.
+  const habitId = result?.body?.data?.id;
+  if (habitId != null) {
     try {
-      await deleteCaptureById({
-        captureId: payload.captureId,
+      await emailCoachRejectOption({
+        habitId,
         userId,
+        memberName: member?.UserName,
+        coachUserId: coach?.userId,
+        coachEmail: coach?.email,
+        coachName: coach?.name,
       });
     } catch (err) {
-      logger.warn('good-habits.verify: failed to discard original capture', {
-        captureId: payload.captureId,
+      logger.warn('good-habits.verify: reject-option email failed', {
+        habitId,
+        userId: String(userId),
         err: err?.message || String(err),
       });
     }

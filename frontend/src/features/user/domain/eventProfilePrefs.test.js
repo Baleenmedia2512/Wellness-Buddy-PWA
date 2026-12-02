@@ -27,4 +27,15 @@ describe('pickEventProfilePrefs', () => {
       'WORLD TEAM',
     );
   });
+
+  it('keeps any typed city instead of filtering to the legacy list', () => {
+    assert.equal(
+      pickEventProfilePrefs({ eventYourCity: '  Tirunelveli ' }).eventYourCity,
+      'TIRUNELVELI',
+    );
+    assert.equal(
+      pickEventProfilePrefs({ eventYourCity: '' }).eventYourCity,
+      '',
+    );
+  });
 });

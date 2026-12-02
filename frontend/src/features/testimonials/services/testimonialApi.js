@@ -24,9 +24,9 @@ function parseApiResponse(res, fallbackMessage) {
  */
 export async function submitTestimonial(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/submit`,
+    url: `${base()}/submit`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to submit testimonial');
 }
@@ -37,9 +37,9 @@ export async function submitTestimonial(payload) {
  */
 export async function editTestimonial(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/edit`,
+    url: `${base()}/edit`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to update testimonial');
 }
@@ -50,9 +50,9 @@ export async function editTestimonial(payload) {
  */
 export async function syncProfilePhotosToTestimonial(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/sync-profile-photos`,
+    url: `${base()}/sync-profile-photos`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to sync profile photos to testimonial');
 }
@@ -91,9 +91,9 @@ export async function getMyVideoTestimonial(userId) {
  */
 export async function verifyTestimonialOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/verify-otp`,
+    url: `${base()}/verify-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   const result = res.data;
   if (!result?.success) throw new Error(result?.message || 'OTP verification failed');
@@ -126,7 +126,7 @@ export async function listForCoach(coachId, opts = {}) {
     page: String(page),
     limit: String(limit),
   });
-  if (scope === 'full') params.set('scope', 'full');
+  if (scope === 'full' || scope === 'team') params.set('scope', scope);
   if (search) params.set('search', search);
   if (healthIssue) params.set('healthIssue', healthIssue);
   if (uploadFilter && uploadFilter !== 'all') params.set('uploadFilter', uploadFilter);
@@ -177,11 +177,11 @@ export async function getTestimonialDetail(userId, coachId) {
  */
 export async function prepareTestimonialVideoUpload(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/prepare-video-upload`,
+    url: `${base()}/prepare-video-upload`,
     headers: { 'Content-Type': 'application/json' },
     connectTimeout: 30000,
     readTimeout: 60000,
-    data:    payload,
+    data: payload,
   });
   const result = parseCapacitorHttpJson(res.data);
   if (res.status < 200 || res.status >= 300 || !result?.success) {
@@ -206,9 +206,9 @@ export { uploadTestimonialVideoInChunks as uploadTestimonialVideoFile } from './
  */
 export async function submitTestimonialVideo(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/submit-video`,
+    url: `${base()}/submit-video`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to upload video testimonial');
 }
@@ -219,9 +219,9 @@ export async function submitTestimonialVideo(payload) {
  */
 export async function verifyTestimonialVideoOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/verify-video-otp`,
+    url: `${base()}/verify-video-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   const result = res.data;
   if (!result?.success) throw new Error(result?.message || 'Video OTP verification failed');
@@ -235,7 +235,7 @@ export async function verifyTestimonialVideoOtp(payload) {
  */
 export async function getTestimonialVideoReport(coachId, scope = 'direct') {
   const params = new URLSearchParams({ coachId: String(coachId) });
-  if (scope === 'full') params.set('scope', 'full');
+  if (scope === 'full' || scope === 'team') params.set('scope', scope);
   const res = await CapacitorHttp.get({
     url: `${base()}/video-report?${params.toString()}`,
   });
@@ -282,9 +282,9 @@ export async function getTeamTestimonialReport(coachId) {
  */
 export async function submitAllEdits(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/submit-all-edits`,
+    url: `${base()}/submit-all-edits`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to submit updates');
 }
@@ -296,9 +296,9 @@ export async function submitAllEdits(payload) {
  */
 export async function verifyUnifiedOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/verify-unified-otp`,
+    url: `${base()}/verify-unified-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'OTP verification failed');
 }
@@ -309,9 +309,9 @@ export async function verifyUnifiedOtp(payload) {
  */
 export async function resendUnifiedOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/resend-unified-otp`,
+    url: `${base()}/resend-unified-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to resend OTP');
 }
@@ -322,22 +322,35 @@ export async function resendUnifiedOtp(payload) {
  */
 export async function cancelUnifiedOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/cancel-unified-otp`,
+    url: `${base()}/cancel-unified-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to cancel OTP');
 }
 
 /**
- * Member: request email OTP to allow Transformation on all upline coach websites.
+ * Delete the member's transformation collage photo, weights, and duration.
+ * @param {{ userId: number }} payload
+ */
+export async function deleteTestimonialPhoto(payload) {
+  const res = await CapacitorHttp.post({
+    url: `${base()}/delete-photo`,
+    headers: { 'Content-Type': 'application/json' },
+    data: payload,
+  });
+  return parseApiResponse(res, 'Failed to delete transformation photo');
+}
+
+/**
+ * Member: request mobile SMS OTP to allow Transformation on all upline coach websites.
  * @param {{ userId: number, websiteDisplayAgreed?: boolean }} payload
  */
 export async function requestDisplayConsentOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/request-display-consent-otp`,
+    url: `${base()}/request-display-consent-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to send website display consent OTP');
 }
@@ -348,9 +361,9 @@ export async function requestDisplayConsentOtp(payload) {
  */
 export async function verifyDisplayConsentOtp(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/verify-display-consent-otp`,
+    url: `${base()}/verify-display-consent-otp`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Website display consent verification failed');
 }
@@ -361,9 +374,9 @@ export async function verifyDisplayConsentOtp(payload) {
  */
 export async function revokeDisplayConsent(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/revoke-display-consent`,
+    url: `${base()}/revoke-display-consent`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to remove from websites');
 }
@@ -374,9 +387,9 @@ export async function revokeDisplayConsent(payload) {
  */
 export async function updateMemberHealthIssues(payload) {
   const res = await CapacitorHttp.post({
-    url:     `${base()}/update-health-issues`,
+    url: `${base()}/update-health-issues`,
     headers: { 'Content-Type': 'application/json' },
-    data:    payload,
+    data: payload,
   });
   return parseApiResponse(res, 'Failed to update health issue');
 }

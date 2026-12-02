@@ -26,9 +26,17 @@
 				<string>com.googleusercontent.apps.610941252952-epffmqng5h6043i51fmolvameuqr5sue</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.wellnessvalley.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>wellnessvalley</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>86</string>
+	<string>90</string>
 	<key>GIDClientID</key>
 	<string>610941252952-epffmqng5h6043i51fmolvameuqr5sue.apps.googleusercontent.com</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -74,7 +82,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Wellness Valley needs camera access to capture food photos for nutrition analysis.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Wellness Valley saves new member phone numbers to your contacts when you create a Body Parameters card.</string>
+	<string>Wellness Valley can save a member's name and phone number to your device contacts when you create a Body Parameters card. Contact data is not uploaded to our servers.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Wellness Valley uses your location to verify attendance at your wellness center.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

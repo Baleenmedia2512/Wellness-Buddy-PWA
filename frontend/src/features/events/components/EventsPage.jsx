@@ -15,13 +15,19 @@ import { canAccessNavPage } from '../../nav-page-access/domain/navAccess.rules.j
 import { getUserId } from '../../../shared/services/getUserId.js';
 import { fetchProfile, saveProfile } from '../../user/services/profileService.js';
 import WorkingPhysicalCentreField from '../../user/components/profile/WorkingPhysicalCentreField.js';
+import CityAutocompleteInput from '../../../shared/components/CityAutocompleteInput.jsx';
 import {
   COMMUNITY_ID_PLACEHOLDER,
   COMMUNITY_ID_MAX_LENGTH,
   COMMUNITY_ID_MIN_LENGTH,
   sanitizeCommunityIdInput,
 } from '../../user/domain/communityId.js';
-import { pickEventProfilePrefs, EVENT_LEVEL_OPTIONS, EVENT_TRANSLATION_OPTIONS, EVENT_YOUR_CITY_OPTIONS } from '../../user/domain/eventProfilePrefs.js';
+import {
+  pickEventProfilePrefs,
+  EVENT_LEVEL_OPTIONS,
+  EVENT_TRANSLATION_OPTIONS,
+  EVENT_YOUR_CITY_MAX_LENGTH,
+} from '../../user/domain/eventProfilePrefs.js';
 import { getCachedProfile } from '../../user/services/user.api.js';
 import { fetchWallet } from '../../wallet/services/walletApi.js';
 import { WalletButton } from '../../wallet/index.js';
@@ -140,10 +146,9 @@ const registrationFieldBase =
   'mt-2 box-border w-full max-w-full min-w-0 min-h-11 rounded-lg border bg-white px-3 py-2.5 text-base leading-normal text-gray-900 outline-none focus:ring-2';
 
 const registrationInputClass = (hasError) =>
-  `${registrationFieldBase} ${
-    hasError
-      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-100'
-      : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
+  `${registrationFieldBase} ${hasError
+    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-100'
+    : 'border-gray-300 focus:border-emerald-600 focus:ring-emerald-100'
   }`;
 
 function isAttendOnline(value) {
@@ -189,9 +194,9 @@ function getMissingProfileGaps(source) {
     { key: 'phoneNumber', label: 'Phone Number', value: source?.phoneNumber, type: 'tel', placeholder: '10-digit phone number' },
     { key: 'idNo', label: 'Community ID', value: source?.idNo, type: 'communityId', placeholder: COMMUNITY_ID_PLACEHOLDER },
     { key: 'eventTranslation', label: 'Translation', value: source?.eventTranslation, type: 'select', options: EVENT_TRANSLATION_OPTIONS, placeholder: 'Choose translation' },
-    { key: 'eventYourCity', label: 'Living city', value: source?.eventYourCity, type: 'select', options: EVENT_YOUR_CITY_OPTIONS, placeholder: 'Choose living city' },
+    { key: 'eventYourCity', label: 'Living city', value: source?.eventYourCity, type: 'city', placeholder: 'Type your living city' },
     { key: 'eventLevel', label: 'Community Position', value: source?.eventLevel, type: 'select', options: EVENT_LEVEL_OPTIONS, placeholder: 'Choose community position' },
-    { key: 'clubNo', label: 'Working Physical Centre', value: source?.clubNo, type: 'centre', placeholder: 'Choose physical centre' },
+    { key: 'clubNo', label: 'Working Club', value: source?.clubNo, type: 'centre', placeholder: 'Choose club' },
   ];
   return list.filter((item) => !text(item.value));
 }
@@ -292,7 +297,7 @@ function buildRegistrationDefaults(profileData, user, userId) {
       user?.communityId,
       user?.CommunityId,
     ),
-    // Club No — from Profile Working Physical Centre (name, then id).
+    // Club No — from Profile Working Club (name, then id).
     clubNo: pickProfileText(
       data?.workingPhysicalCentre?.name,
       data?.workingPhysicalCentre?.Name,
@@ -755,7 +760,7 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
     if (teamIncharge?.name && !daicyTeamIncharge?.name) {
       nextErrors.daicyTeamIncharge = required;
     }
-    if (!trimmedClubNo) nextErrors.clubNo = forFriend ? required : 'Set Working Physical Centre in Profile';
+    if (!trimmedClubNo) nextErrors.clubNo = forFriend ? required : 'Set Working Club in Profile';
     if (!trimmedZoomEmail) nextErrors.zoomEmail = forFriend ? required : 'Set Email in Profile';
     else if (!trimmedZoomEmail.includes('@')) nextErrors.zoomEmail = 'Enter an email address';
     if (!trimmedName) nextErrors.name = forFriend ? required : 'Set Name in Profile';
@@ -1059,9 +1064,9 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
                               setter(inputEvent.target.value);
                               clearFieldError(id.includes('name') ? 'name'
                                 : id.includes('phone') ? 'phoneNumber'
-                                : id.includes('email') ? 'zoomEmail'
-                                : id.includes('id') ? 'idNo'
-                                : 'clubNo');
+                                  : id.includes('email') ? 'zoomEmail'
+                                    : id.includes('id') ? 'idNo'
+                                      : 'clubNo');
                             }}
                             className={registrationInputClass(Boolean(error))}
                           />
@@ -1108,26 +1113,28 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
                         <label htmlFor="event-registration-friend-city-trigger" className="block text-sm font-semibold text-gray-900">
                           Your city <span className="text-rose-600">*</span>
                         </label>
-                        <RegistrationSelect
-                          id="event-registration-friend-city"
-                          name="yourCity"
-                          required
-                          value={yourCity}
-                          options={EVENT_YOUR_CITY_OPTIONS.map((value) => ({ value, label: value }))}
-                          hasError={Boolean(formErrors.yourCity)}
-                          onChange={(next) => {
-                            setYourCity(next);
-                            clearFieldError('yourCity');
-                          }}
-                        />
+                        <div className="mt-2">
+                          <CityAutocompleteInput
+                            id="event-registration-friend-city-trigger"
+                            name="yourCity"
+                            required
+                            value={yourCity}
+                            maxLength={EVENT_YOUR_CITY_MAX_LENGTH}
+                            hasError={Boolean(formErrors.yourCity)}
+                            placeholder="Type city"
+                            onChange={(next) => {
+                              setYourCity(next);
+                              clearFieldError('yourCity');
+                            }}
+                          />
+                        </div>
                         {formErrors.yourCity ? <p className="mt-2 text-sm text-rose-600" role="alert">{formErrors.yourCity}</p> : null}
                       </div>
                     </div>
                   ) : null}
                   <div
-                    className={`rounded-xl border bg-white p-4 ${
-                      formErrors.attendCity ? 'border-rose-400' : 'border-white/80'
-                    }`}
+                    className={`rounded-xl border bg-white p-4 ${formErrors.attendCity ? 'border-rose-400' : 'border-white/80'
+                      }`}
                   >
                     <label htmlFor="event-registration-attend-city-trigger" className="block text-sm font-semibold text-gray-900">
                       Attending City <span className="text-rose-600">*</span>
@@ -1157,9 +1164,8 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
 
                   {!isAttendOnline(attendCity) ? (
                     <div
-                      className={`rounded-xl border bg-white p-4 ${
-                        formErrors.foodType ? 'border-rose-400' : 'border-white/80'
-                      }`}
+                      className={`rounded-xl border bg-white p-4 ${formErrors.foodType ? 'border-rose-400' : 'border-white/80'
+                        }`}
                     >
                       <label htmlFor="event-registration-food-type-trigger" className="block text-sm font-semibold text-gray-900">
                         Food Type <span className="text-rose-600">*</span>
@@ -1341,16 +1347,14 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
                     key={tab.id}
                     type="button"
                     onClick={() => setMainTab(tab.id)}
-                    className={`relative rounded-lg px-2 py-2 ${
-                      mainTab === tab.id ? 'bg-emerald-800 text-white' : 'text-gray-700 hover:bg-gray-50'
-                    }`}
+                    className={`relative rounded-lg px-2 py-2 ${mainTab === tab.id ? 'bg-emerald-800 text-white' : 'text-gray-700 hover:bg-gray-50'
+                      }`}
                   >
                     {tab.label}
                     {tab.id === 'bookings' && unseenCancelNotes.length > 0 ? (
                       <span
-                        className={`ml-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                          mainTab === tab.id ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'
-                        }`}
+                        className={`ml-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full px-1 text-[10px] font-bold ${mainTab === tab.id ? 'bg-white text-rose-700' : 'bg-rose-600 text-white'
+                          }`}
                       >
                         {unseenCancelNotes.length}
                       </span>
@@ -1423,9 +1427,8 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
                     return (
                       <article
                         key={event.id}
-                        className={`relative isolate overflow-hidden rounded-xl border p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-4 ${style.card} ${
-                          isFinished ? 'opacity-90 saturate-[0.85]' : ''
-                        }`}
+                        className={`relative isolate overflow-hidden rounded-xl border p-3 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md sm:p-4 ${style.card} ${isFinished ? 'opacity-90 saturate-[0.85]' : ''
+                          }`}
                       >
                         {isFinished ? (
                           <EventFinishedSign className="absolute right-2 top-1 z-20 rotate-[-8deg]" />
@@ -1589,6 +1592,16 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
                         </option>
                       ))}
                     </select>
+                  ) : gap.type === 'city' ? (
+                    <CityAutocompleteInput
+                      value={gapForm.eventYourCity || ''}
+                      onChange={(val) => {
+                        setGapForm((prev) => ({ ...prev, eventYourCity: val }));
+                        setGapFormErrors((prev) => ({ ...prev, eventYourCity: undefined }));
+                      }}
+                      maxLength={EVENT_YOUR_CITY_MAX_LENGTH}
+                      placeholder={gap.placeholder}
+                    />
                   ) : gap.key === 'clubNo' ? (
                     <WorkingPhysicalCentreField
                       userId={viewerUserId}
@@ -1707,11 +1720,10 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
               <button
                 type="button"
                 onClick={closeRegisterDialog}
-                className={`w-full rounded-xl py-3 text-sm font-bold ${
-                  walletBlock && !walletBlock.unavailable
+                className={`w-full rounded-xl py-3 text-sm font-bold ${walletBlock && !walletBlock.unavailable
                     ? 'border border-gray-300 text-gray-800'
                     : 'bg-emerald-600 text-white'
-                }`}
+                  }`}
               >
                 OK
               </button>

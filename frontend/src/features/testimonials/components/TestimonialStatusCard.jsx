@@ -4,16 +4,9 @@
  * When status is "pending", the member enters the OTP that their coach
  * shared with them (coach received it by email after submission).
  */
-import React, { useState } from 'react';
-import { CheckCircle, Clock, Pencil, ShieldCheck } from 'lucide-react';
+import React from 'react';
+import { AlertCircle, CheckCircle, Clock, Mail, Pencil } from 'lucide-react';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
-import NativeInput from '../../../shared/components/NativeInput.jsx';
-import { verifyTestimonialOtp } from '../services/testimonialApi.js';
-import {
-  EMAIL_OTP_LENGTH,
-  extractOtpFromText,
-  isValidEmailOtp,
-} from '../../user/domain/otpLength';
 import { PORTRAIT_IMAGE_CLASS_SM } from '../services/testimonialFormUtils.js';
 
 function StatusBadge({ status }) {
@@ -24,49 +17,26 @@ function StatusBadge({ status }) {
       </span>
     );
   }
+  if (status === 'rejected') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-100 text-red-800 text-xs font-bold">
+        <AlertCircle className="h-3.5 w-3.5" /> Rejected by Coach
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
-      <Clock className="h-3.5 w-3.5" /> Pending Sponsor Verification
+      <Clock className="h-3.5 w-3.5" /> Pending Sponsor Approval
     </span>
   );
 }
 
-export default function TestimonialStatusCard({ testimonial, onEdit, onAddAfter, onVerified }) {
-  const [otp,        setOtp]        = useState('');
-  const [verifying,  setVerifying]  = useState(false);
-  const [otpError,   setOtpError]   = useState(null);
-  const [showOtpBox, setShowOtpBox] = useState(false);
-
+export default function TestimonialStatusCard({ testimonial, onEdit, onAddAfter }) {
   if (!testimonial) return null;
 
   const diff      = Math.abs(testimonial.afterWeightKg - testimonial.beforeWeightKg).toFixed(1);
   const arrow     = testimonial.goalType === 'loss' ? '↓' : '↑';
   const goalLabel = testimonial.goalType === 'loss' ? 'Weight Loss' : 'Weight Gain';
-
-  const handleOtpInput = (raw) => {
-    const extracted = extractOtpFromText(raw, EMAIL_OTP_LENGTH);
-    setOtp(extracted ?? String(raw ?? '').replace(/\D/g, '').slice(0, EMAIL_OTP_LENGTH));
-    setOtpError(null);
-  };
-
-  const handleVerify = async () => {
-    setOtpError(null);
-    if (!isValidEmailOtp(otp.trim())) {
-      setOtpError('Enter the 4-digit OTP your sponsor shared with you');
-      return;
-    }
-    setVerifying(true);
-    try {
-      await verifyTestimonialOtp({ testimonialId: testimonial.id, otp: otp.trim() });
-      setShowOtpBox(false);
-      setOtp('');
-      if (onVerified) onVerified();
-    } catch (err) {
-      setOtpError(err.message || 'Invalid OTP. Ask your sponsor to share it again.');
-    } finally {
-      setVerifying(false);
-    }
-  };
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
@@ -149,64 +119,31 @@ export default function TestimonialStatusCard({ testimonial, onEdit, onAddAfter,
         </TouchFeedbackButton>
       )}
 
-      {/* ── OTP section — member enters OTP shared by coach ─────────────── */}
+      {/* ── Approval pending — coach clicks Approve or Reject in email ───── */}
       {testimonial.status === 'pending' && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3">
-          <p className="text-sm text-amber-800 font-medium">
-            📧 Your sponsor received a verification email with a 4-digit OTP.
-            Ask them to share it with you, then enter it below.
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-1">
+          <p className="text-sm text-amber-800 font-medium flex items-center gap-2">
+            <Mail className="h-4 w-4 shrink-0" />
+            Waiting for coach approval
           </p>
-          {!showOtpBox ? (
-            <TouchFeedbackButton
-              onClick={() => setShowOtpBox(true)}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              I have the OTP — Enter it now
-            </TouchFeedbackButton>
-          ) : (
-            <div className="space-y-3">
-              <NativeInput
-                otp
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                autoComplete="one-time-code"
-                maxLength={EMAIL_OTP_LENGTH}
-                placeholder="_ _ _ _"
-                value={otp}
-                onChange={(e) => handleOtpInput(e.target.value)}
-                onPaste={(e) => {
-                  e.preventDefault();
-                  handleOtpInput(e.clipboardData?.getData('text') ?? '');
-                }}
-                className="w-full text-center text-2xl font-bold tracking-[0.4em] border-2 border-amber-300 rounded-xl py-3 focus:outline-none focus:ring-2 focus:ring-amber-400 bg-white"
-                autoFocus
-              />
-              {otpError && (
-                <p className="text-xs text-red-600 text-center">{otpError}</p>
-              )}
-              <div className="flex gap-2">
-                <TouchFeedbackButton
-                  onClick={() => { setShowOtpBox(false); setOtp(''); setOtpError(null); }}
-                  className="flex-1 py-2.5 rounded-xl border-2 border-gray-300 text-gray-600 text-sm font-semibold"
-                >
-                  Cancel
-                </TouchFeedbackButton>
-                <TouchFeedbackButton
-                  onClick={handleVerify}
-                  disabled={verifying || otp.length !== EMAIL_OTP_LENGTH}
-                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold transition-colors disabled:opacity-60"
-                >
-                  {verifying ? 'Verifying…' : 'Verify'}
-                </TouchFeedbackButton>
-              </div>
-            </div>
-          )}
+          <p className="text-xs text-amber-700">
+            Your sponsor received an email with Approve and Reject buttons.
+          </p>
         </div>
       )}
 
-      {/* Edit button — always available, resets to pending + new OTP to coach */}
+      {testimonial.status === 'rejected' && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 space-y-1">
+          <p className="text-sm text-red-800 font-semibold">
+            Rejected — not accepted by coach
+          </p>
+          <p className="text-xs text-red-700">
+            Please edit your testimonial and submit again for approval.
+          </p>
+        </div>
+      )}
+
+      {/* Edit button — always available, resets to pending + emails coach */}
       <TouchFeedbackButton
         onClick={onEdit}
         className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border-2 border-gray-300 text-gray-700 text-sm font-semibold hover:border-green-400 hover:text-green-700 transition-colors"
@@ -217,7 +154,7 @@ export default function TestimonialStatusCard({ testimonial, onEdit, onAddAfter,
 
       {testimonial.status === 'pending' && (
         <p className="text-xs text-gray-400 text-center">
-          Editing resets verification — your sponsor gets a new OTP by email.
+          Editing sends a fresh Approve / Reject email to your sponsor.
         </p>
       )}
     </div>

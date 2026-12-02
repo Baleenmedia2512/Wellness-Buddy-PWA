@@ -10,9 +10,7 @@ import {
   isHeightLocked,
   validateHeightCm,
 } from '../../domain/heightChange';
-import { EMAIL_OTP_LENGTH } from '../../domain/otpLength';
-import useOtpInput from '../../hooks/useOtpInput';
-import OtpInputCells from '../../../../shared/components/OtpInputCells.jsx';
+import CoachEmailApprovalBanner from './CoachEmailApprovalBanner';
 
 const inputCls =
   'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none';
@@ -27,12 +25,12 @@ const HeightField = ({
   lockedHeight = null,
   onRequestOtp,
   onVerifyOtp,
+  onRefresh = null,
   busy = false,
   error = '',
   otpPending = false,
   destinationMasked = '',
 }) => {
-  const otpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const inputRef = useRef(null);
   const baselineRef = useRef('');
   const locked = otpEnabled && isHeightLocked(lockedHeight);
@@ -62,11 +60,6 @@ const HeightField = ({
     || (otpPending && isChanging)
   );
   const showCancelIcon = (editingLocked || (otpPending && isChanging)) && !busy;
-
-  useEffect(() => {
-    otpCtl.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when OTP step appears
-  }, [otpPending]);
 
   useEffect(() => {
     if (!locked) {
@@ -112,11 +105,6 @@ const HeightField = ({
     if (!canSubmit || !onRequestOtp || !check.valid) return;
     setIsChanging(false);
     onRequestOtp(check.value);
-  };
-
-  const handleVerify = (code) => {
-    if (!onVerifyOtp || busy) return;
-    onVerifyOtp(code);
   };
 
   if (!otpEnabled) {
@@ -216,14 +204,14 @@ const HeightField = ({
                 ? 'Sending verification code'
                 : canFinishUnchangedEdit
                   ? 'Done editing height'
-                  : (locked || otpPending ? 'Send approval code to coach' : 'Confirm height')
+                  : (locked || otpPending ? 'Send approval email to coach' : 'Confirm height')
             }
             title={
               busy
                 ? 'Sending…'
                 : canFinishUnchangedEdit
                   ? 'Done'
-                  : (locked || otpPending ? 'Send to coach' : 'Confirm')
+                  : (locked || otpPending ? 'Email coach' : 'Confirm')
             }
           >
             <Check className="w-4 h-4" strokeWidth={2.5} />
@@ -244,36 +232,15 @@ const HeightField = ({
       )}
 
       {otpPending && !isChanging && (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            We sent a 4-digit approval code to your coach
-            {destinationMasked ? ` (${destinationMasked})` : ''}. Ask them for the code, then enter it here.
-          </p>
-          <OtpInputCells
-            otpCtl={otpCtl}
-            length={EMAIL_OTP_LENGTH}
-            emailOtp
-            disabled={busy}
-            onComplete={handleVerify}
-            cellClassName="w-10 h-12 text-center text-lg font-semibold border border-gray-300 rounded-lg"
-          />
-          <button
-            type="button"
-            disabled={busy || !otpCtl.isComplete}
-            onClick={() => handleVerify(otpCtl.value)}
-            className="w-full py-2 rounded-lg text-sm font-semibold text-white bg-green-600 disabled:bg-gray-300 disabled:text-gray-500"
-          >
-            {busy ? 'Checking…' : 'Confirm height'}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !check.valid}
-            onClick={handleSubmit}
-            className="w-full py-2 rounded-lg text-xs font-medium text-green-700 border border-green-200"
-          >
-            Resend code to coach
-          </button>
-        </div>
+        <CoachEmailApprovalBanner
+          className="mt-3"
+          title="Waiting for coach approval"
+          coachName={destinationMasked || 'your coach'}
+          changedFields={height ? [`Height ${String(height).trim()} cm`] : ['Height']}
+          busy={busy}
+          onResend={handleSubmit}
+          resendLabel="Resend email"
+        />
       )}
 
       {error && (

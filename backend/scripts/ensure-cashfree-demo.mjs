@@ -11,6 +11,7 @@ import { readFileSync, existsSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
+import { insertTeamRow } from './lib/insertTeamRow.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const backendRoot = resolve(__dirname, '..');
@@ -70,17 +71,6 @@ function summarize(row) {
   };
 }
 
-async function insertTeamRow(prisma, data) {
-  return prisma.$transaction(async (tx) => {
-    const max = await tx.team_table.aggregate({ _max: { UserId: true } });
-    const UserId = Number(max._max.UserId || 0) + 1;
-    return tx.team_table.create({
-      data: { ...data, UserId },
-      select: ROW_SELECT,
-    });
-  });
-}
-
 async function main() {
   const prisma = createPrisma();
   try {
@@ -118,12 +108,12 @@ async function main() {
       EntryUser: 'Cashfree Demo',
       Password: 'User@123#',
       TargetWeightInKg: 0,
-    });
-    console.log('Created Cashfree demo account:', summarize(created));
-    console.log('Login: phone', DEMO_PHONE, 'OTP 1234');
-  } finally {
-    await prisma.$disconnect();
-  }
+  }, ROW_SELECT);
+  console.log('Created Cashfree demo account:', summarize(created));
+  console.log('Login: phone', DEMO_PHONE, 'OTP 1234');
+} finally {
+  await prisma.$disconnect();
+}
 }
 
 main().catch((err) => {

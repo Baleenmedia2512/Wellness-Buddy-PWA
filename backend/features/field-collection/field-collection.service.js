@@ -104,7 +104,10 @@ function applySavedScalars(values, row) {
 }
 
 async function loadContext(userId, appVersion) {
-  const user = await userRepo.findByUserId(userId, '"UserId", "Role", "Email"');
+  const user = await userRepo.findByUserId(
+    userId,
+    '"UserId", "Role", "Email", "EntryDateTime"',
+  );
   if (!user) throw new ValidationError(404, 'User not found');
   // Always the signed-in row, never a 60s profile snapshot from before this save.
   const profile = await getProfile({
@@ -174,6 +177,7 @@ export async function getPrompts({ userId, appVersion = null, deferKeys = [] }) 
     role,
     now: new Date(nowIso),
     deferKeys,
+    onboardedAt: user.EntryDateTime || null,
   });
   if (plan.step === 'scheduled' && plan.scheduled) {
     const current = states[plan.scheduled.key];
@@ -212,7 +216,8 @@ export async function recordPromptAction({ userId, fieldKey, action, appVersion 
   }
   const { user, values, role, fields, states, nowIso } = await loadContext(userId, appVersion);
   const field = fields.find((item) => item.key === fieldKey);
-  if (!field || field.phase !== 'scheduled') {
+  if (!field) throw new ValidationError(400, 'Unknown field');
+  if (action === 'skip' && field.phase !== 'scheduled') {
     throw new ValidationError(400, 'Only later fields can be skipped or clocked here');
   }
   if (action === 'filled') {
@@ -228,6 +233,7 @@ export async function recordPromptAction({ userId, fieldKey, action, appVersion 
     state: states[fieldKey] || null,
     role,
     now: new Date(nowIso),
+    onboardedAt: user.EntryDateTime || null,
   });
   if (mode !== 'ask_skippable') {
     throw new ValidationError(400, 'This field cannot be skipped now');

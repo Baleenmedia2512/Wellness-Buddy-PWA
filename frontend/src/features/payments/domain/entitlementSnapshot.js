@@ -1,21 +1,10 @@
 /**
- * One confirmed access snapshot per member.
- * Premium fields stay compatible with the existing membership cache.
- * Trial and feature flags are added beside them. A failed check does not write.
+ * Trial / report entitlement snapshot per member.
+ * Access is none | trial | ended. A failed check does not write.
  */
-import { normalizePremiumMembershipStatus } from './premiumStatusStore.js';
-
-/** Premium with no server expiry is shown for at most one day, then refreshed. */
-export const UNBOUND_PREMIUM_MS = 24 * 60 * 60 * 1000;
-const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
 export function blankEntitlement() {
   return {
-    premium: false,
-    daysLeft: null,
-    expiresAt: null,
-    expiresAtDisplay: null,
-    showExpiryWarning: false,
     access: 'none',
     trialDaysLeft: null,
     trialExpiresAtDisplay: null,
@@ -27,106 +16,52 @@ export function blankEntitlement() {
 }
 
 /**
- * End of the server expiry date in India time, as UTC milliseconds.
- * @param {unknown} expiresAtYmd
- * @returns {number|null}
+ * @param {unknown} raw
+ * @returns {'none'|'trial'|'ended'}
  */
-export function premiumExpiryMs(expiresAtYmd) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(expiresAtYmd || '').trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utc = Date.UTC(year, month - 1, day, 23, 59, 59, 999) - IST_OFFSET_MS;
-  const check = new Date(utc + IST_OFFSET_MS);
-  if (
-    check.getUTCFullYear() !== year
-    || check.getUTCMonth() !== month - 1
-    || check.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return utc;
+export function normalizeAccess(raw) {
+  const access = typeof raw === 'string' ? raw : 'none';
+  if (access === 'trial' || access === 'ended' || access === 'none') return access;
+  return 'none';
 }
 
 /**
- * Read a stored row. Older rows have only the Premium fields.
  * @param {unknown} raw
  */
 export function snapshotFromStored(raw) {
-  const premium = normalizePremiumMembershipStatus(raw);
   const stored = raw && typeof raw === 'object' ? raw : {};
-  const legacy = stored.reportLoaded == null && stored.access == null;
-  if (legacy) {
-    return {
-      ...premium,
-      access: premium.premium ? 'premium' : 'none',
-      trialDaysLeft: null,
-      trialExpiresAtDisplay: null,
-      canSeeReportDetails: premium.premium === true,
-      canUseHostTools: premium.premium === true,
-      reportLoaded: premium.premium === true,
-      confirmedAt: Number.isFinite(Number(stored.confirmedAt)) ? Number(stored.confirmedAt) : null,
-    };
-  }
-  const access = typeof stored.access === 'string' ? stored.access : (premium.premium ? 'premium' : 'none');
-  const open = access === 'premium' || access === 'trial';
+  const access = normalizeAccess(stored.access);
+  const open = access === 'trial'
+    || stored.canSeeReportDetails === true
+    || stored.canUseHostTools === true;
   return {
-    ...premium,
-    access: premium.premium ? 'premium' : access,
+    access,
     trialDaysLeft: Number.isFinite(Number(stored.trialDaysLeft)) ? Number(stored.trialDaysLeft) : null,
     trialExpiresAtDisplay: typeof stored.trialExpiresAtDisplay === 'string' && stored.trialExpiresAtDisplay.trim()
       ? stored.trialExpiresAtDisplay.trim()
       : null,
-    canSeeReportDetails: premium.premium ? true : (stored.canSeeReportDetails === true || open),
-    canUseHostTools: premium.premium ? true : (stored.canUseHostTools === true || open),
-    reportLoaded: stored.reportLoaded === true || premium.premium === true,
+    canSeeReportDetails: open || access === 'trial',
+    canUseHostTools: open || access === 'trial',
+    reportLoaded: stored.reportLoaded === true,
     confirmedAt: Number.isFinite(Number(stored.confirmedAt)) ? Number(stored.confirmedAt) : null,
   };
 }
 
 /**
- * Display copy. Does not change the stored row.
- * A passed server expiry, or a Premium row with no expiry older than a day,
- * stops counting as Premium until the server confirms it again.
+ * Display freshness. Trial rows are not auto-expired here — the server is source of truth.
  * @param {object|null|undefined} snapshot
- * @param {number} nowMs
+ * @param {number} [_nowMs]
  */
-export function applyEntitlementFreshness(snapshot, nowMs) {
+export function applyEntitlementFreshness(snapshot, _nowMs) {
   const snap = snapshot && typeof snapshot === 'object' ? snapshot : blankEntitlement();
-  if (snap.premium !== true) return snap;
-  const now = Number(nowMs);
-  if (!Number.isFinite(now)) return snap;
-  const expiry = premiumExpiryMs(snap.expiresAt);
-  const confirmedAt = Number.isFinite(Number(snap.confirmedAt)) ? Number(snap.confirmedAt) : null;
-  const expired = expiry != null
-    ? now > expiry
-    : (confirmedAt == null || now - confirmedAt > UNBOUND_PREMIUM_MS);
-  if (!expired) return snap;
-  const trialOpen = snap.access === 'trial';
-  return {
-    ...snap,
-    premium: false,
-    showExpiryWarning: false,
-    access: trialOpen ? 'trial' : 'ended',
-    canSeeReportDetails: trialOpen,
-    canUseHostTools: trialOpen,
-    stale: true,
-  };
+  return snap;
 }
 
 function applyReport(snapshot, report) {
-  const access = typeof report?.access === 'string' ? report.access : 'none';
-  if (snapshot.premium && access !== 'premium') {
-    return {
-      ...snapshot,
-      access: 'premium',
-      canSeeReportDetails: true,
-      canUseHostTools: true,
-      reportLoaded: true,
-    };
-  }
-  const open = access === 'premium' || access === 'trial';
+  const access = normalizeAccess(report?.access);
+  const open = access === 'trial'
+    || report?.canSeeDetails === true
+    || report?.canUseHostTools === true;
   const daysLeft = Number.isFinite(Number(report?.daysLeft)) ? Number(report.daysLeft) : null;
   const expiresAtDisplay = typeof report?.expiresAtDisplay === 'string' && report.expiresAtDisplay.trim()
     ? report.expiresAtDisplay.trim()
@@ -138,16 +73,15 @@ function applyReport(snapshot, report) {
     trialExpiresAtDisplay: access === 'trial'
       ? (expiresAtDisplay || snapshot.trialExpiresAtDisplay)
       : null,
-    canSeeReportDetails: open,
-    canUseHostTools: open,
+    canSeeReportDetails: open || access === 'trial',
+    canUseHostTools: open || access === 'trial',
     reportLoaded: true,
-    ...(access === 'premium' ? { premium: true } : {}),
   };
 }
 
 /**
  * @param {object|null|undefined} previous
- * @param {unknown} answer null, a legacy membership value, or an entitlement packet
+ * @param {unknown} answer null, or an entitlement packet with report
  * @returns {{ status: object, write: boolean }}
  */
 export function reduceEntitlement(previous, answer) {
@@ -155,49 +89,20 @@ export function reduceEntitlement(previous, answer) {
   if (answer == null) return { status: prev, write: false };
 
   if (answer && answer.entitlementPacket === true) {
-    if (answer.premiumConfirmed !== true && answer.reportConfirmed !== true) {
+    if (answer.reportConfirmed !== true) {
       return { status: prev, write: false };
     }
     let next = { ...prev };
-    if (answer.premiumConfirmed === true) {
-      const status = normalizePremiumMembershipStatus(answer.premium);
-      next = { ...next, ...status };
-      if (status.premium) {
-        next.access = 'premium';
-        next.canSeeReportDetails = true;
-        next.canUseHostTools = true;
-        next.trialDaysLeft = null;
-        next.trialExpiresAtDisplay = null;
-        next.reportLoaded = true;
-      } else if (prev.access === 'premium' && answer.reportConfirmed !== true) {
-        next.access = 'none';
-        next.canSeeReportDetails = false;
-        next.canUseHostTools = false;
-        next.reportLoaded = false;
-      }
-    }
-    if (answer.reportConfirmed === true && answer.report) {
+    if (answer.report) {
       next = applyReport(next, answer.report);
     }
     return { status: next, write: true };
   }
 
-  const status = normalizePremiumMembershipStatus(answer);
-  return {
-    status: {
-      ...prev,
-      ...status,
-      reportLoaded: true,
-      ...(status.premium
-        ? {
-          access: 'premium',
-          canSeeReportDetails: true,
-          canUseHostTools: true,
-          trialDaysLeft: null,
-          trialExpiresAtDisplay: null,
-        }
-        : {}),
-    },
-    write: true,
-  };
+  // Direct report payload (no packet wrapper)
+  if (answer && typeof answer === 'object' && typeof answer.access === 'string') {
+    return { status: applyReport(prev, answer), write: true };
+  }
+
+  return { status: prev, write: false };
 }
