@@ -287,8 +287,8 @@ function ApprovalStatusBadge({ testimonial }) {
   let badgeCls = 'bg-gray-700 text-white border-gray-800 shadow-sm';
   let Icon = AlertCircle;
   if (verified) {
-    label = 'Verified';
-    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200';
+    label = 'Approved';
+    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200 animate-[pulse-once_1s_ease-in-out]';
     Icon = CheckCircle;
   } else if (rejected) {
     label = 'Rejected';
@@ -636,6 +636,11 @@ function UnifiedOtpInline({
 
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3 relative">
+      <div className="flex items-center justify-center gap-2.5 h-10" aria-label="Waiting for sponsor approval" role="status">
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce [animation-delay:-0.3s]" />
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce [animation-delay:-0.15s]" />
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce" />
+      </div>
       <div className="flex items-start gap-2">
         <Clock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
         <div className="space-y-1">
@@ -2033,7 +2038,7 @@ function MemberCard({
                     onLoad={() => setCollageImageBroken(false)}
                   />
                 </button>
-              ) : (
+              ) : editable && collageMetaOpen ? null : (
                 <button
                   type="button"
                   onClick={editable ? () => openPhotoPicker(collageGalRef) : undefined}
@@ -2075,7 +2080,7 @@ function MemberCard({
               </div>
             )}
 
-                {editable && hasCollageImage && collageMetaOpen && (
+                {editable && hasCollageImage && !collageMetaOpen && (
                   <div className="px-3 pb-3 flex justify-center">
                     <button
                       type="button"
