@@ -107,19 +107,19 @@ describe('isCommunityIdConfirmed', () => {
 });
 
 describe('communityIdPendingApprovalMessage', () => {
-  it('names the sponsor and email for the 4-digit code banner', () => {
+  it('names the sponsor and email for the approve/reject banner', () => {
     const text = communityIdPendingApprovalMessage({
       sponsorName: 'Nitheesh Lingam',
       sponsorEmail: 'nitheesh@example.com',
     });
-    assert.match(text, /4-digit code sent to Nitheesh Lingam \(nitheesh@example\.com\)/);
-    assert.match(text, /Enter the code to continue/);
+    assert.match(text, /Approval email sent to Nitheesh Lingam \(nitheesh@example\.com\)/);
+    assert.match(text, /Approve or Reject/);
   });
 
   it('falls back when the sponsor name is missing', () => {
     assert.match(
       communityIdPendingApprovalMessage({ sponsorName: '' }),
-      /4-digit code sent to your sponsor\./,
+      /Approval email sent to your sponsor\./,
     );
   });
 });

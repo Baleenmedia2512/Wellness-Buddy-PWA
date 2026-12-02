@@ -7,7 +7,7 @@
  */
 import { isAtLeastVersion } from '../../app-version/domain/version.rules.js';
 
-/** First app version that uses site credits instead of trial/Premium for Digital Portfolio. */
+/** First app version that uses site credits instead of the shared free trial for Digital Portfolio. */
 export const PORTFOLIO_SITE_SLOTS_MIN = '3.5.7';
 
 export const PORTFOLIO_SITE_ENTITLEMENT_DAYS = 365;

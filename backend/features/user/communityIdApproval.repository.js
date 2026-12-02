@@ -148,6 +148,18 @@ export async function markApproved(id) {
   if (error) throw error;
 }
 
+export async function markRejected(id) {
+  const db = getMysqlClient();
+  const { error } = await db
+    .from(TABLE)
+    .update({
+      Status: 'rejected',
+      ProcessedAt: nowUtc(),
+    })
+    .eq('Id', id);
+  if (error) throw error;
+}
+
 export async function findTeamIdOwners(communityId, excludeUserId = null) {
   const code = String(communityId || '').trim();
   if (!code) return [];

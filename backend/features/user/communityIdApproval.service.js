@@ -9,10 +9,11 @@ import { isEnabled } from '../../shared/lib/feature-flags.js';
 import { clearUserProfileCache } from './profileCache.js';
 import { getMysqlClient } from '../../utils/mysqlClient.js';
 import { assignLeadSeat, releaseLeadSeat, releaseOtherLeadSeats, resolveLeadSeatForUser } from '../../utils/coachTeamSeats.js';
-import { generateEmailOtp } from '../auth/domain/otp-length.rules.js';
-import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import * as userRepo from './user.repository.js';
 import * as requestRepo from './communityIdApproval.repository.js';
+import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
+import { APPROVAL_TYPE_COMMUNITY_ID } from '../approvals/workflows/userApprovals.workflow.js';
 import { normalizeTeamCodeFromCommunityId } from './domain/communityIdTeamCodeSync.rules.js';
 import {
   CLAIM_ALREADY_OWNED,
@@ -338,8 +339,6 @@ export async function requestCommunityIdApproval({ email = null, userId = null, 
     ? (await resolveMainSponsorName(classified.mainSponsorId))
     : null;
 
-  const otp = generateEmailOtp();
-  const otpHash = await bcrypt.hash(otp, COMMUNITY_ID_OTP_BCRYPT_COST);
   const requestedAt = nowUtc();
   const otpExpiresAt = communityIdOtpExpiresAt(new Date(requestedAt)).toISOString();
 
@@ -352,7 +351,7 @@ export async function requestCommunityIdApproval({ email = null, userId = null, 
     RequestKind: classified.kind,
     MainSponsorId: classified.mainSponsorId,
     MainSponsorName: mainSponsorName,
-    OtpHash: otpHash,
+    OtpHash: 'central_email_approval',
     OtpExpiresAt: otpExpiresAt,
     OtpSentAt: requestedAt,
     OtpAttempts: 0,
@@ -360,39 +359,69 @@ export async function requestCommunityIdApproval({ email = null, userId = null, 
     RequestedAt: requestedAt,
   });
 
-  const mail = classified.kind === REQUEST_KIND_CO_SPONSOR
-    ? buildCoSponsorCommunityIdOtpEmail({
-      otp,
-      memberName: requester.UserName,
-      memberPhone: requester.PhoneNumber,
-      communityId: classified.code,
-      mainSponsorName,
-      expiresHours: COMMUNITY_ID_OTP_HOURS,
-    })
-    : buildCreateCommunityIdOtpEmail({
-      otp,
-      memberName: requester.UserName,
-      memberPhone: requester.PhoneNumber,
-      communityId: classified.code,
-      expiresHours: COMMUNITY_ID_OTP_HOURS,
-    });
+  const memberName = String(requester.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
+  const isCoSponsor = classified.kind === REQUEST_KIND_CO_SPONSOR;
 
   try {
-    await sendTransactionalMail({
-      to: approver.Email,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
+    await requestApproval({
+      approvalType: APPROVAL_TYPE_COMMUNITY_ID,
+      entityId: inserted?.Id != null ? String(inserted.Id) : classified.code,
+      requesterUserId: requester.UserId,
+      requesterName: requester.UserName,
+      requesterEmail: requester.Email,
+      approverUserId: approver.UserId,
+      approverEmail: approver.Email,
+      approverName: approver.UserName || 'Sponsor',
+      expiresInMs: COMMUNITY_ID_OTP_HOURS * 60 * 60 * 1000,
+      requestDetails: {
+        memberName,
+        communityId: classified.code,
+        requestKind: classified.kind,
+        mainSponsorName,
+      },
+      metadata: {
+        legacyRequestId: inserted?.Id ?? null,
+        communityId: classified.code,
+        requestKind: classified.kind,
+      },
+      emailContent: {
+        subject: isCoSponsor
+          ? `${memberName} - Community ID Co-Sponsor approval (${classified.code})`
+          : `${memberName} - create Community ID ${classified.code}`,
+        title: isCoSponsor ? 'Community ID Co-Sponsor Approval' : 'Create Community ID Approval',
+        approverName: approver.UserName || 'Sponsor',
+        memberName,
+        summaryLines: [
+          isCoSponsor
+            ? `${memberName} requested to become Co-Sponsor with ${mainSponsorName || 'the main sponsor'} on Community ID ${classified.code}.`
+            : `${memberName} requested to create Community ID ${classified.code}.`,
+        ],
+        detailsRows: [
+          { label: 'Member', value: memberName },
+          ...(requester.PhoneNumber ? [{ label: 'Phone', value: String(requester.PhoneNumber) }] : []),
+          ...(confirmedCode && confirmedCode !== classified.code
+            ? [{ label: 'Current Community ID', value: String(confirmedCode) }]
+            : []),
+          { label: confirmedCode && confirmedCode !== classified.code ? 'New Community ID' : 'Community ID', value: classified.code },
+          { label: 'Role', value: isCoSponsor ? 'Co-Sponsor' : 'Sponsor' },
+        ],
+        expiresText: `Click Approve to confirm or Reject to decline. This request expires in ${COMMUNITY_ID_OTP_HOURS} hours.`,
+        referenceId: inserted?.Id ?? null,
+      },
     });
   } catch (err) {
-    logger.warn('[community-id] sponsor OTP email failed', {
+    logger.warn('[community-id] sponsor approval email failed', {
       requesterId: requester.UserId,
       message: err?.message,
     });
-    throw new ValidationError(502, 'Could not email the approval code to your sponsor. Please try again.');
+    await requestRepo.cancelPendingByRequesterId(requester.UserId).catch(() => {});
+    throwApprovalDispatchError(err, {
+      fallbackMessage: 'Could not email the approval request to your sponsor. Please try again.',
+      selfApproverMessage: 'You cannot approve your own Community ID request. Choose a different sponsor.',
+    });
   }
 
-  logger.info('[community-id] approval OTP sent', {
+  logger.info('[community-id] approval email sent', {
     requesterId: requester.UserId,
     kind: classified.kind,
     communityId: classified.code,
@@ -409,12 +438,104 @@ export async function requestCommunityIdApproval({ email = null, userId = null, 
     httpStatus: 200,
     body: {
       success: true,
-      message: classified.kind === REQUEST_KIND_CO_SPONSOR
-        ? 'Approval code sent to your sponsor. They will confirm you as Co-Sponsor.'
-        : 'Approval code sent to your sponsor. Community ID is pending until they approve.',
+      message: isCoSponsor
+        ? 'Approval request emailed to your sponsor. They can Approve or Reject directly from their inbox.'
+        : 'Approval request emailed to your sponsor. Your Community ID will apply once they click Approve.',
+      approvalMode: 'email_action',
       communityIdRequest: publicRequest,
       expiresIn: '24 hours',
     },
+  };
+}
+
+export async function applyApprovedCommunityId({
+  requesterId,
+  requestRowId = null,
+  email = null,
+} = {}) {
+  const requester = await loadRequester({ email, userId: requesterId });
+  if (!requester) throw new ValidationError(404, 'User not found');
+
+  const pending = await requestRepo.findPendingByRequesterId(requester.UserId);
+  if (!pending || (requestRowId != null && Number(pending.Id) !== Number(requestRowId))) {
+    throw new ValidationError(404, 'No active Community ID request found.');
+  }
+
+  const db = getMysqlClient();
+  const nextCode = normalizeTeamCodeFromCommunityId(pending.CommunityId);
+  const profileHint = normalizeTeamCodeFromCommunityId(requester.CommunityId)
+    || normalizeTeamCodeFromCommunityId(requester.TeamId);
+  const previousSeat = await resolveLeadSeatForUser(db, requester.UserId, profileHint);
+  const previousCode = normalizeTeamCodeFromCommunityId(previousSeat.teamId);
+
+  if (nextCode) {
+    await releaseOtherLeadSeats(db, Number(requester.UserId), nextCode);
+  } else if (previousSeat.seat && previousCode) {
+    await releaseLeadSeat(db, Number(requester.UserId), previousCode);
+  }
+
+  const seatResult = await assignLeadSeat(
+    db,
+    nextCode || pending.CommunityId,
+    Number(requester.UserId),
+  );
+  if (!seatResult.ok) {
+    throw new ValidationError(409, seatResult.error || 'This Community ID is unavailable.');
+  }
+
+  const resolvedSeat = seatResult.seat === 'already'
+    ? (pending.RequestKind === REQUEST_KIND_CO_SPONSOR ? 'co-sponsor' : 'sponsor')
+    : seatResult.seat;
+
+  const approver = await requestRepo.findUserIdentity(pending.ApproverId);
+  const coachTeamId = resolveCoachTeamIdFromApprover({
+    approverCommunityId: approver?.CommunityId,
+    approverTeamId: approver?.TeamId,
+    approverCoachTeamId: approver?.CoachTeamId,
+    existingCoachTeamId: requester.CoachTeamId,
+  });
+
+  const confirmedCode = nextCode || pending.CommunityId;
+  const teamUpdate = {
+    CommunityId: confirmedCode,
+    TeamId: confirmedCode,
+  };
+  if (coachTeamId) {
+    teamUpdate.CoachTeamId = coachTeamId;
+  }
+
+  await userRepo.updateUserById(requester.UserId, teamUpdate);
+  await requestRepo.markApproved(pending.Id);
+
+  logger.info('[community-id] request approved', {
+    requesterId: requester.UserId,
+    communityId: confirmedCode,
+    coachTeamId: coachTeamId || null,
+    teamSeat: resolvedSeat,
+  });
+
+  clearProfileCache({ email: requester.Email, userId: requester.UserId });
+
+  return {
+    confirmedCode,
+    resolvedSeat,
+    memberName: requester.UserName || 'Member',
+    detail: resolvedSeat === 'co-sponsor'
+      ? `Confirmed as Co-Sponsor of ${confirmedCode}.`
+      : `Confirmed as Sponsor of ${confirmedCode}.`,
+  };
+}
+
+export async function rejectPendingCommunityId({ requesterId, requestRowId = null } = {}) {
+  const requester = await loadRequester({ userId: requesterId }).catch(() => null);
+  const pending = requester ? await requestRepo.findPendingByRequesterId(requester.UserId).catch(() => null) : null;
+  const targetId = requestRowId ?? pending?.Id;
+  if (targetId != null) {
+    await requestRepo.markRejected(targetId);
+  }
+  return {
+    memberName: requester?.UserName || 'Member',
+    detail: 'Community ID request was rejected by sponsor.',
   };
 }
 
@@ -465,77 +586,35 @@ export async function verifyCommunityIdOtp({ email = null, userId = null, otp })
     );
   }
 
-  const db = getMysqlClient();
-  const nextCode = normalizeTeamCodeFromCommunityId(pending.CommunityId);
-  const profileHint = normalizeTeamCodeFromCommunityId(requester.CommunityId)
-    || normalizeTeamCodeFromCommunityId(requester.TeamId);
-  const previousSeat = await resolveLeadSeatForUser(
-    db,
-    requester.UserId,
-    profileHint,
-  );
-  const previousCode = normalizeTeamCodeFromCommunityId(previousSeat.teamId);
-
-  // Release old / stale seats first, then claim the new code.
-  // Assign-before-release left users on two teams and blocked later changes.
-  if (nextCode) {
-    await releaseOtherLeadSeats(db, Number(requester.UserId), nextCode);
-  } else if (previousSeat.seat && previousCode) {
-    await releaseLeadSeat(db, Number(requester.UserId), previousCode);
-  }
-
-  const seatResult = await assignLeadSeat(
-    db,
-    nextCode || pending.CommunityId,
-    Number(requester.UserId),
-  );
-  if (!seatResult.ok) {
-    throw new ValidationError(409, seatResult.error || 'This Community ID is unavailable.');
-  }
-
-  const resolvedSeat = seatResult.seat === 'already'
-    ? (pending.RequestKind === REQUEST_KIND_CO_SPONSOR ? 'co-sponsor' : 'sponsor')
-    : seatResult.seat;
-
-  const approver = await requestRepo.findUserIdentity(pending.ApproverId);
-  const coachTeamId = resolveCoachTeamIdFromApprover({
-    approverCommunityId: approver?.CommunityId,
-    approverTeamId: approver?.TeamId,
-    approverCoachTeamId: approver?.CoachTeamId,
-    existingCoachTeamId: requester.CoachTeamId,
-  });
-
-  const confirmedCode = nextCode || pending.CommunityId;
-  const teamUpdate = {
-    CommunityId: confirmedCode,
-    TeamId: confirmedCode,
-  };
-  if (coachTeamId) {
-    teamUpdate.CoachTeamId = coachTeamId;
-  }
-
-  await userRepo.updateUserById(requester.UserId, teamUpdate);
-  await requestRepo.markApproved(pending.Id);
-
-  logger.info('[community-id] request approved', {
+  const applied = await applyApprovedCommunityId({
     requesterId: requester.UserId,
-    communityId: confirmedCode,
-    coachTeamId: coachTeamId || null,
-    teamSeat: resolvedSeat,
+    requestRowId: pending.Id,
+    email: requester.Email || email,
   });
 
-  clearProfileCache({ email: requester.Email, userId: requester.UserId });
+  try {
+    await recordLegacyApprovalDecision({
+      approvalType: APPROVAL_TYPE_COMMUNITY_ID,
+      entityId: String(pending.Id),
+      requesterUserId: requester.UserId,
+      status: 'approved',
+      action: 'legacy_otp_verified',
+      reason: 'Verified via OTP compatibility endpoint',
+    });
+  } catch {
+    /* non-fatal */
+  }
 
   return {
     httpStatus: 200,
     body: {
       success: true,
-      message: resolvedSeat === 'co-sponsor'
+      message: applied.resolvedSeat === 'co-sponsor'
         ? 'You are now Co-Sponsor of this Community ID.'
         : 'Community ID confirmed. You are the Sponsor.',
-      communityId: confirmedCode,
-      teamId: confirmedCode,
-      teamSeat: resolvedSeat,
+      communityId: applied.confirmedCode,
+      teamId: applied.confirmedCode,
+      teamSeat: applied.resolvedSeat,
     },
   };
 }

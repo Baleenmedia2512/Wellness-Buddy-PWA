@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS community_positions_table (
 INSERT IGNORE INTO community_positions_table
   (Code, Label, FeatureKey, UsageNote, SortOrder, IsActive)
 VALUES
+  ('GUEST', 'Guest', 'guest', 'Default role for new users before Community ID verification.', 5, 1),
   ('PC', 'PC', 'pc', 'Profile role. Features check the key pc.', 10, 1),
   ('ASSOCIATE', 'ASSOCIATE', 'associate', 'Profile role. Features check the key associate.', 20, 1),
   ('SV', 'SV', 'sv', 'Profile role. Features check the key sv.', 30, 1),

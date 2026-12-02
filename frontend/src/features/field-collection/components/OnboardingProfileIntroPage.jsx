@@ -1,5 +1,6 @@
 /**
  * While-entering step for the profile introduction fields an admin marked required.
+ * No coach OTP here — Profile Save handles gated first fills / changes (ADR-0018).
  */
 import React, { useEffect, useState } from 'react';
 import { fetchProfile, saveProfile } from '../../user/services/profileService';

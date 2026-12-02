@@ -137,7 +137,7 @@ export function isTransformationWeightLoss(beforeKg, afterKg) {
  */
 export function canShareTransformationPhoto(testimonial) {
   if (!testimonial?.beforeImageUrl) return false;
-  if (testimonial.status !== 'verified') return false;
+  if (testimonial.status !== 'verified' || testimonial.coachRejected) return false;
   if (testimonial.hasPendingOtp || testimonial.otpPending) return false;
   return true;
 }
@@ -205,6 +205,48 @@ export function hasStoredTransformationPhotoCard(testimonial) {
     return false;
   }
   return true;
+}
+
+/**
+ * True when the transformation card represents a single ChatGPT poster collage
+ * (no separate in-app Before/After panels, weight bars, or app disclaimer).
+ */
+export function resolveTestimonialShareAsCollage({
+  testimonial = null,
+  draftBefore = null,
+  draftAfter = null,
+  beforeImageSrc = null,
+  afterImageSrc = null,
+} = {}) {
+  if (draftBefore?.uploadSource === 'manual' || draftAfter?.uploadSource === 'manual') {
+    return false;
+  }
+  if (draftBefore?.uploadSource === 'chatgpt' || draftAfter?.uploadSource === 'chatgpt') {
+    return true;
+  }
+  if (draftBefore?.imageBase64 || draftAfter?.imageBase64) {
+    return Boolean(
+      draftBefore?.imageBase64
+      && draftAfter?.imageBase64
+      && draftBefore.imageBase64 === draftAfter.imageBase64,
+    );
+  }
+  const beforePath = testimonial?.beforeImagePath ?? testimonial?.before_image_path ?? '';
+  const afterPath = testimonial?.afterImagePath ?? testimonial?.after_image_path ?? '';
+  if (/(?:^|\/)manual_/i.test(beforePath) || /(?:^|\/)manual_/i.test(afterPath)) {
+    return false;
+  }
+  if (isProfileSeededTransformation(testimonial) && !hasStoredTransformationBefore(testimonial)) {
+    return false;
+  }
+  if (typeof testimonial?.shareAsCollage === 'boolean') {
+    return testimonial.shareAsCollage;
+  }
+  if (beforePath && afterPath) {
+    if (beforePath === afterPath) return true;
+    if (/(?:^|\/)collage_/i.test(beforePath) && /(?:^|\/)collage_/i.test(afterPath)) return true;
+  }
+  return Boolean(beforeImageSrc && afterImageSrc && beforeImageSrc === afterImageSrc);
 }
 
 /** CSS class for portrait testimonial thumbnails — cover fills the frame; top-anchored so faces stay visible. */

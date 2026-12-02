@@ -54,14 +54,13 @@ describe('resolveMatrixRole', () => {
 });
 
 describe('DEFAULT_NAV_ACCESS_MATRIX', () => {
-  it('seeds customer to Home, Events, Diary, Programmes, Transformation, and BroadCast', () => {
+  it('seeds customer to Home, Events, Diary, Programmes, and Transformation', () => {
     const pages = DEFAULT_NAV_ACCESS_MATRIX.user;
     assert.equal(pages.home, true);
     assert.equal(pages.events, true);
     assert.equal(pages.dashboard, true);
     assert.equal(pages.enrollment, true);
     assert.equal(pages.testimonials, true);
-    assert.equal(pages.broadcast, true);
     assert.equal(pages['create-event'], true);
     assert.equal(pages['event-check-in'], false);
     assert.equal(pages['activity-report'], false);
@@ -82,7 +81,6 @@ describe('DEFAULT_NAV_ACCESS_MATRIX', () => {
         counselling: false,
         'physical-club': false,
         reports: false,
-        broadcast: true,
       },
       coach: { home: true },
       admin: { home: true },
@@ -106,7 +104,6 @@ describe('DEFAULT_NAV_ACCESS_MATRIX', () => {
         counselling: false,
         'physical-club': false,
         reports: false,
-        broadcast: true,
       },
       coach: { home: true },
       admin: { home: true },
@@ -137,27 +134,26 @@ describe('DEFAULT_NAV_ACCESS_MATRIX', () => {
     }
   });
 
-  it('keeps an explicit BroadCast off and fills the key when an older matrix omits it', () => {
+  it('keeps an explicit page off and fills missing keys from defaults when an older matrix omits them', () => {
     const older = {
       user: {
         home: true,
         dashboard: true,
-        enrollment: true,
         testimonials: true,
         'activity-report': false,
         counselling: false,
         'physical-club': false,
         reports: false,
       },
-      coach: { home: true, broadcast: false },
+      coach: { home: true, enrollment: false },
       admin: { home: true },
       developer: { home: true },
     };
     const filled = matrixWithDefaultsForNewPages(older);
-    assert.equal(filled.user.broadcast, true);
+    assert.equal(filled.user.enrollment, true);
     assert.equal(filled.user.reports, false);
-    assert.equal(filled.coach.broadcast, false);
-    assert.equal(filled.admin.broadcast, true);
+    assert.equal(filled.coach.enrollment, false);
+    assert.equal(filled.admin.enrollment, true);
   });
 });
 

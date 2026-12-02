@@ -69,7 +69,7 @@ function addCalendarDaysYmd(ymd, days) {
 
 /**
  * When the 14-day trial stops: 12:00 AM IST on the morning after the last active day.
- * Same clock style as Premium (`13 Dec 2026, 11:59 PM`).
+ * Same clock style as other IST displays (`13 Dec 2026, 11:59 PM`).
  * @param {unknown} startYmd India date the trial started
  * @returns {string|null}
  */
@@ -106,25 +106,17 @@ export function reportTrialWindow(startYmd, todayYmd) {
 }
 
 /**
- * Free trial is once only. After Premium expires (or trial ends), access is
- * `ended` → recharge — never offer trial again.
+ * Free trial is once only. After the trial ends, access is `ended`.
  * @param {{
- *   premium?: boolean,
- *   everPaid?: boolean,
  *   startYmd?: string|null,
  *   todayYmd?: string|null,
  * }} input
- * @returns {{ access: 'premium'|'trial'|'ended'|'none', daysLeft: number|null }}
+ * @returns {{ access: 'trial'|'ended'|'none', daysLeft: number|null }}
  */
 export function resolveReportAccess({
-  premium = false,
-  everPaid = false,
   startYmd = null,
   todayYmd = null,
 } = {}) {
-  if (premium) return { access: 'premium', daysLeft: null };
-  // Had Premium before (now expired) → recharge only, no second free trial.
-  if (everPaid) return { access: 'ended', daysLeft: 0 };
   if (!startYmd) return { access: 'none', daysLeft: null };
   const window = reportTrialWindow(startYmd, todayYmd);
   if (window.active) return { access: 'trial', daysLeft: window.daysLeft };
@@ -137,7 +129,7 @@ export function resolveReportAccess({
  * @returns {boolean}
  */
 export function canSeeReportDetails(access) {
-  return access === 'premium' || access === 'trial';
+  return access === 'trial';
 }
 
 /**

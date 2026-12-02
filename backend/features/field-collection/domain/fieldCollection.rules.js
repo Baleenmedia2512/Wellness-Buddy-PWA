@@ -7,8 +7,9 @@
  * A saved value closes the field. Skips left and time left do not show it again.
  * While entering, a missing field blocks. An empty later field can be skipped
  * until the skip limit or the must-fill day, then it blocks.
- * Every (days) is the gap before the next ask while the value is still empty.
- * 0 asks again the same day only when the field is still empty.
+ * Every (days) ≥ 1: days after onboarding (EntryDateTime) before the first ask,
+ * and the gap before the next ask after a skip while the value is still empty.
+ * Ask-later fields are never shown on the onboarding day when Every is used.
  * A field limited to specific positions stays hidden until a position is saved.
  *
  * Mirrors frontend/src/features/field-collection/domain/fieldCollection.rules.js
@@ -63,7 +64,7 @@ const PHOTO_KEYS = Object.freeze(Object.keys(PHOTO_SLOT_BY_KEY));
 export const FIELD_LABELS = Object.freeze({
   communityPosition: 'Community Position',
   gender: 'Gender',
-  age: 'Age',
+  age: 'Date of birth (as per Aadhaar)',
   height: 'Height',
   diet: 'Diet',
   lifestyle: 'Lifestyle',
@@ -290,7 +291,7 @@ export function normalizeFieldPolicy(input) {
         locked: false,
       };
     }
-    const askEveryDays = clampInt(row.askEveryDays, 0, 365, base.askEveryDays ?? 1);
+    const askEveryDays = clampInt(row.askEveryDays, 1, 365, base.askEveryDays ?? 1);
     const maxSkips = clampInt(row.maxSkips, 0, 30, base.maxSkips);
     const mustFillWithinDays = clampInt(
       row.mustFillWithinDays,
@@ -329,6 +330,7 @@ export function decideField({
   state = null,
   role = 'member',
   now,
+  onboardedAt = null,
 }) {
   if (!field) return 'hidden';
   if (role === 'exempt') return 'hidden';
@@ -344,8 +346,16 @@ export function decideField({
 
   const row = state || emptyState();
   const configuredEvery = Number(field.askEveryDays);
-  const askEveryDays = Number.isFinite(configuredEvery) ? configuredEvery : 1;
-  // 0 means an empty field is due again the same day, including after a skip.
+  const askEveryDays = Number.isFinite(configuredEvery) && configuredEvery >= 1
+    ? configuredEvery
+    : 1;
+
+  // First ask waits Every (days) after onboarding. Missing onboardedAt
+  // keeps prior behaviour (due now) so cron/admin paths without a date still work.
+  const neverOpened = !row.cycleStartedAt && !row.lastSkippedAt;
+  if (neverOpened && onboardedAt && istDaysSince(onboardedAt, now) < askEveryDays) {
+    return 'satisfied';
+  }
 
   const deadlineHit = Boolean(
     row.cycleStartedAt
@@ -357,7 +367,7 @@ export function decideField({
   // Exhausted skips become blocking only on the *next* due ask, not immediately
   // after the user taps Skip (that felt like skip was broken).
   // Must-fill deadline still wins over a recent skip.
-  const skippedRecently = askEveryDays > 0 && Boolean(
+  const skippedRecently = Boolean(
     row.lastSkippedAt && istDaysSince(row.lastSkippedAt, now) < askEveryDays,
   );
   if (skippedRecently && !deadlineHit) return 'satisfied';
@@ -377,6 +387,7 @@ export function planCollectionStep({
   role = 'member',
   now,
   deferKeys = [],
+  onboardedAt = null,
 }) {
   const policy = normalizeFieldPolicy(fields);
   const decisions = policy.map((field) => ({
@@ -387,6 +398,7 @@ export function planCollectionStep({
       state: states[field.key] || null,
       role,
       now,
+      onboardedAt,
     }),
   }));
 
@@ -428,6 +440,30 @@ export function planCollectionStep({
     .map((item) => item.field.key);
   if (profileFields.length > 0) {
     return { step: 'profileIntro', entryFields: [], photoSlots: [], profileFields, scheduled: null };
+  }
+
+  // Any prompt-based field configured as "Required while entering" (e.g. healthIssues,
+  // currentWeight, fatPercent, bodyAge, chest, waist, hip) that is blocking:
+  const blockingEntry = decisions.find((item) => {
+    return item.field.phase === 'entry' && item.mode === 'ask_blocking';
+  });
+  if (blockingEntry) {
+    return {
+      step: 'scheduled',
+      entryFields: [],
+      photoSlots: [],
+      profileFields: [],
+      scheduled: {
+        key: blockingEntry.field.key,
+        label: blockingEntry.field.label,
+        mode: 'ask_blocking',
+        askEveryDays: null,
+        maxSkips: 0,
+        mustFillWithinDays: null,
+        skipCount: 0,
+        skipsRemaining: 0,
+      },
+    };
   }
 
   const deferred = new Set(deferKeys);

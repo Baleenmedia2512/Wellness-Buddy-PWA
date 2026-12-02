@@ -1,7 +1,7 @@
 /**
  * Digital Portfolio API access (§5.1).
  * Next-release clients: hub open (site credits gate create/publish separately).
- * Older / missing version: keep events-trial / Premium gate.
+ * Older / missing version: keep events-trial gate.
  */
 import { getClientAppVersion } from '../../../shared/lib/client-app-version.js';
 import { assertEventsHostToolsAllowed } from '../../payments/api/events-access.handler.js';

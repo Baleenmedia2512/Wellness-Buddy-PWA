@@ -222,7 +222,7 @@ export function validateListForCoach(query) {
   const normalized = normalizeTestimonialsListPagination(query || {});
   if (!normalized.coachId) throw new ValidationError(400, 'coachId is required');
   // Mine scope is frontend-only (my-testimonial); list API treats it as direct empty-safe.
-  const scope = normalized.scope === 'full' ? 'full' : 'direct';
+  const scope = ['full', 'team'].includes(normalized.scope) ? normalized.scope : 'direct';
   return {
     coachId: normalized.coachId,
     scope,
@@ -526,6 +526,7 @@ const result = {
   userId: userIdN,
   dirtySlots: [...slots],
   submitForApproval: body.submitForApproval === true,
+  uploadSource: body.uploadSource === 'manual' ? 'manual' : body.uploadSource === 'chatgpt' ? 'chatgpt' : null,
   displayedBeforeUrl: optionalDisplayedPhotoUrl(body.displayedBeforeUrl),
   displayedAfterUrl: optionalDisplayedPhotoUrl(body.displayedAfterUrl),
 };
@@ -702,5 +703,17 @@ export function validateCancelUnifiedOtp(body) {
     result.restoreData = restoreData;
   }
   return result;
+}
+
+/**
+ * Validate payload for POST /api/testimonials/delete-photo
+ */
+export function validateDeleteTransformationPhoto(body) {
+  if (!body) throw new ValidationError(400, 'Request body is missing');
+  const userIdN = parseInt(body.userId, 10);
+  if (!body.userId || isNaN(userIdN) || userIdN < 1) {
+    throw new ValidationError(400, 'userId must be a valid integer');
+  }
+  return { userId: userIdN };
 }
 

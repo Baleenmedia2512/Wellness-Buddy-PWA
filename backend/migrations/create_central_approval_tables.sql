@@ -1,0 +1,56 @@
+-- Migration: create_central_approval_tables
+-- Centralized reusable email-based approval requests & audit history.
+
+CREATE TABLE IF NOT EXISTS approval_workflow_requests_table (
+  id                VARCHAR(64)  NOT NULL,
+  approval_type     VARCHAR(64)  NOT NULL,
+  entity_id         VARCHAR(128) NULL,
+  requester_user_id BIGINT       NULL,
+  requester_name    VARCHAR(191) NULL,
+  requester_email   VARCHAR(191) NULL,
+  approver_user_id  BIGINT       NULL,
+  approver_email    VARCHAR(191) NOT NULL,
+  approver_name     VARCHAR(191) NULL,
+  status            VARCHAR(24)  NOT NULL DEFAULT 'pending',
+  token_hash        CHAR(64)     NULL,
+  expires_at        DATETIME(3)  NOT NULL,
+  request_details   JSON         NOT NULL,
+  metadata          JSON         NULL,
+  decided_by_user_id BIGINT      NULL,
+  decided_by_email  VARCHAR(191) NULL,
+  decided_by_name   VARCHAR(191) NULL,
+  decided_action    VARCHAR(24)  NULL,
+  decision_reason   VARCHAR(500) NULL,
+  decided_at        DATETIME(3)  NULL,
+  created_at        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_approval_workflow_token_hash (token_hash),
+  KEY idx_approval_workflow_type_req_status (approval_type, requester_user_id, status),
+  KEY idx_approval_workflow_type_ent_status (approval_type, entity_id, status),
+  KEY idx_approval_workflow_approver_status (approver_user_id, status),
+  KEY idx_approval_workflow_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS approval_history_table (
+  id                BIGINT       NOT NULL AUTO_INCREMENT,
+  request_id        VARCHAR(64)  NOT NULL,
+  approval_type     VARCHAR(64)  NOT NULL,
+  entity_id         VARCHAR(128) NULL,
+  requester_user_id BIGINT       NULL,
+  approver_user_id  BIGINT       NULL,
+  approver_email    VARCHAR(191) NULL,
+  actor_user_id     BIGINT       NULL,
+  actor_email       VARCHAR(191) NULL,
+  actor_name        VARCHAR(191) NULL,
+  action            VARCHAR(32)  NOT NULL,
+  previous_status   VARCHAR(24)  NULL,
+  new_status        VARCHAR(24)  NOT NULL,
+  request_details   JSON         NOT NULL,
+  metadata          JSON         NULL,
+  created_at        DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  KEY idx_approval_history_request (request_id, created_at),
+  KEY idx_approval_history_type_req (approval_type, requester_user_id, created_at),
+  KEY idx_approval_history_approver (approver_user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

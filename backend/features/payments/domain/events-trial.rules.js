@@ -16,7 +16,7 @@ import {
 
 /** Same length as Reports — one shared free trial. */
 export const EVENTS_TRIAL_LENGTH_DAYS = REPORT_TRIAL_LENGTH_DAYS;
-/** First app version whose Digital Portfolio requires trial or Premium. */
+/** First app version whose Digital Portfolio requires an active free trial. */
 export const EVENTS_HOST_MIN_VERSION = '3.5.7';
 
 export { trialStartIstYmd, reportTrialWindow as eventsTrialWindow, resolveReportAccess as resolveEventsAccess };

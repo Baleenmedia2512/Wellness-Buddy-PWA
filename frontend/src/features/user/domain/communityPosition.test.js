@@ -5,9 +5,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_COMMUNITY_POSITION_CODE,
   communityPositionDraftAfterSync,
   communityPositionFromProfile,
   clearSavedCommunityPosition,
+  filterSelectableCommunityPositions,
+  isGuestCommunityPosition,
   readSavedCommunityPosition,
   rememberConfirmedCommunityPosition,
   rememberSavedCommunityPosition,
@@ -128,7 +131,24 @@ describe('saved community position', () => {
       responseOk: true,
     }), false);
     assert.equal(shouldSuppressCommunityPositionStep('communityPosition', 'PC'), true);
+    assert.equal(shouldSuppressCommunityPositionStep('communityPosition', 'GUEST'), true);
     assert.equal(shouldSuppressCommunityPositionStep('communityPosition', ''), false);
     assert.equal(shouldSuppressCommunityPositionStep('photos', 'PC'), false);
+  });
+});
+
+describe('GUEST position filtering', () => {
+  it('identifies GUEST and removes it from selectable options', () => {
+    assert.equal(DEFAULT_COMMUNITY_POSITION_CODE, 'GUEST');
+    assert.equal(isGuestCommunityPosition('guest'), true);
+    assert.equal(isGuestCommunityPosition('PC'), false);
+    assert.deepEqual(
+      filterSelectableCommunityPositions([
+        { code: 'GUEST', label: 'Guest' },
+        { code: 'PC', label: 'PC' },
+        { code: 'SV', label: 'SV' },
+      ]).map((r) => r.code),
+      ['PC', 'SV'],
+    );
   });
 });

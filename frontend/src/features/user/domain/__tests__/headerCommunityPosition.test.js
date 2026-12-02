@@ -12,11 +12,14 @@ describe('Header Community Position display rule', () => {
       || user?.eventLevel
       || user?.EventLevel
       || '';
-    if (fromUser) return String(fromUser).trim();
+    if (fromUser) {
+      const trimmed = String(fromUser).trim();
+      return trimmed.toUpperCase() === 'GUEST' ? 'Guest' : trimmed;
+    }
 
     const userId = user?.id || user?.UserId || user?.userId || null;
     const fromSaved = readSavedCommunityPosition(userId, storage);
-    if (fromSaved) return fromSaved;
+    if (fromSaved) return fromSaved.toUpperCase() === 'GUEST' ? 'Guest' : fromSaved;
 
     if (profileData) {
       const pos = communityPositionFromProfile(profileData, userId, storage);
@@ -26,16 +29,20 @@ describe('Header Community Position display rule', () => {
         || profileData.communityPosition?.code
         || (typeof profileData.communityPosition === 'string' ? profileData.communityPosition : '')
         || '';
-      if (resolvedPos) return String(resolvedPos).trim();
+      if (resolvedPos) {
+        const trimmed = String(resolvedPos).trim();
+        return trimmed.toUpperCase() === 'GUEST' ? 'Guest' : trimmed;
+      }
     }
 
     return 'Guest';
   }
 
-  it('defaults to "Guest" when no community position is configured', () => {
+  it('defaults to "Guest" when no community position is configured or GUEST is set', () => {
     assert.equal(resolveHeaderCommunityPosition({ user: null }), 'Guest');
     assert.equal(resolveHeaderCommunityPosition({ user: {} }), 'Guest');
     assert.equal(resolveHeaderCommunityPosition({ user: { id: 101 } }), 'Guest');
+    assert.equal(resolveHeaderCommunityPosition({ user: { eventLevel: 'GUEST' } }), 'Guest');
   });
 
   it('returns the position code when set on user object', () => {
@@ -61,8 +68,8 @@ describe('Header Community Position display rule', () => {
         if (k === 'wv.communityPosition.saved.42') return 'MILL TEAM';
         return null;
       },
-      setItem() {},
-      removeItem() {},
+      setItem() { },
+      removeItem() { },
     };
     assert.equal(
       resolveHeaderCommunityPosition({
@@ -73,3 +80,4 @@ describe('Header Community Position display rule', () => {
     );
   });
 });
+

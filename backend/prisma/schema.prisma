@@ -2,7 +2,8 @@
 // Table queries go through Prisma. Regenerate with: npm run prisma:pull
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-1.1.x"]
 }
 
 datasource db {
@@ -131,6 +132,59 @@ model approval_requests_table {
   ProcessedAt   DateTime?
 }
 
+model approval_workflow_requests_table {
+  id                 String    @id @db.VarChar(64)
+  approval_type      String    @db.VarChar(64)
+  entity_id          String?   @db.VarChar(128)
+  requester_user_id  BigInt?
+  requester_name     String?   @db.VarChar(191)
+  requester_email    String?   @db.VarChar(191)
+  approver_user_id   BigInt?
+  approver_email     String    @db.VarChar(191)
+  approver_name      String?   @db.VarChar(191)
+  status             String    @default("pending") @db.VarChar(24)
+  token_hash         String?   @unique(map: "uq_approval_workflow_token_hash") @db.Char(64)
+  expires_at         DateTime  @db.DateTime(3)
+  request_details    Json
+  metadata           Json?
+  decided_by_user_id BigInt?
+  decided_by_email   String?   @db.VarChar(191)
+  decided_by_name    String?   @db.VarChar(191)
+  decided_action     String?   @db.VarChar(24)
+  decision_reason    String?   @db.VarChar(500)
+  decided_at         DateTime? @db.DateTime(3)
+  created_at         DateTime  @default(now()) @db.DateTime(3)
+  updated_at         DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([approval_type, requester_user_id, status], map: "idx_approval_workflow_type_req_status")
+  @@index([approval_type, entity_id, status], map: "idx_approval_workflow_type_ent_status")
+  @@index([approver_user_id, status], map: "idx_approval_workflow_approver_status")
+  @@index([expires_at], map: "idx_approval_workflow_expires")
+}
+
+model approval_history_table {
+  id                BigInt   @id @default(autoincrement())
+  request_id        String   @db.VarChar(64)
+  approval_type     String   @db.VarChar(64)
+  entity_id         String?  @db.VarChar(128)
+  requester_user_id BigInt?
+  approver_user_id  BigInt?
+  approver_email    String?  @db.VarChar(191)
+  actor_user_id     BigInt?
+  actor_email       String?  @db.VarChar(191)
+  actor_name        String?  @db.VarChar(191)
+  action            String   @db.VarChar(32)
+  previous_status   String?  @db.VarChar(24)
+  new_status        String   @db.VarChar(24)
+  request_details   Json
+  metadata          Json?
+  created_at        DateTime @default(now()) @db.DateTime(3)
+
+  @@index([request_id, created_at], map: "idx_approval_history_request")
+  @@index([approval_type, requester_user_id, created_at], map: "idx_approval_history_type_req")
+  @@index([approver_user_id, created_at], map: "idx_approval_history_approver")
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model body_parameters_cards {
   id                      BigInt   @id @default(autoincrement())
@@ -257,6 +311,23 @@ model community_position_requests_table {
   ProcessedAt  DateTime?
 
   @@index([RequesterId, Status], map: "idx_community_position_requests_requester_status")
+}
+
+model profile_change_requests_table {
+  Id             BigInt    @id @default(autoincrement())
+  RequesterId    BigInt
+  ApproverId     BigInt
+  PendingPayload Json
+  ChangedKeys    Json
+  OtpHash        String    @db.VarChar(255)
+  OtpExpiresAt   DateTime
+  OtpSentAt      DateTime?
+  OtpAttempts    Int       @default(0)
+  Status         String    @default("pending") @db.VarChar(16)
+  RequestedAt    DateTime
+  ProcessedAt    DateTime?
+
+  @@index([RequesterId, Status], map: "idx_profile_change_requests_requester_status")
 }
 
 model daily_step_activity {
@@ -767,6 +838,7 @@ model team_table {
   ConsentDeviceInfo                                                                           String?                                 @db.LongText
   BodyFat                                                                                     Decimal?                                @db.Decimal(5, 2)
   Age                                                                                         Int?
+  DateOfBirth                                                                                 DateTime?                               @db.Date
   VisceralFat                                                                                 Decimal?                                @db.Decimal(20, 6)
   BodyAge                                                                                     Decimal?                                @db.Decimal(20, 6)
   ChestCm                                                                                     Decimal?                                @db.Decimal(20, 6)

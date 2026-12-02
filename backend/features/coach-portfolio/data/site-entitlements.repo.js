@@ -1,6 +1,6 @@
 /**
  * Per-site yearly entitlements for Digital Portfolio.
- * Table ensured on first use (same pattern as premium_orders_table).
+ * Table ensured on first use.
  */
 import { getPrisma } from '../../../shared/lib/prisma.js';
 import logger from '../../../shared/lib/logger.js';

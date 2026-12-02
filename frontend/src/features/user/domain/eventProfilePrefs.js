@@ -13,6 +13,7 @@ export const EVENT_TRANSLATION_OPTIONS = Object.freeze([
 
 /** Released roles used by field collection until a screen loads the catalog. */
 export const EVENT_LEVEL_OPTIONS = Object.freeze([
+  'GUEST',
   'PC',
   'ASSOCIATE',
   'SV',
@@ -23,6 +24,8 @@ export const EVENT_LEVEL_OPTIONS = Object.freeze([
   'MILL TEAM',
   'PT',
 ]);
+
+export const EVENT_YOUR_CITY_MAX_LENGTH = 40;
 
 export const EVENT_YOUR_CITY_OPTIONS = Object.freeze([
   'OTHER COUNTRY',
@@ -57,16 +60,18 @@ export function normalizeEventPrefOption(value, options) {
   return options.includes(next) ? next : '';
 }
 
+export function normalizeEventCity(value) {
+  if (value == null || String(value).trim() === '') return '';
+  return cleanUpper(value).slice(0, EVENT_YOUR_CITY_MAX_LENGTH);
+}
+
 export function pickEventProfilePrefs(data = {}) {
   return {
     eventTranslation: normalizeEventPrefOption(
       data.eventTranslation ?? data.EventTranslation,
       EVENT_TRANSLATION_OPTIONS,
     ),
-    eventYourCity: normalizeEventPrefOption(
-      data.eventYourCity ?? data.EventYourCity,
-      EVENT_YOUR_CITY_OPTIONS,
-    ),
+    eventYourCity: normalizeEventCity(data.eventYourCity ?? data.EventYourCity),
     eventLevel: normalizeStoredCommunityPosition(data.eventLevel ?? data.EventLevel),
   };
 }
