@@ -27,6 +27,7 @@ import { getCachedProfile } from '../user/services/user.api';
 import { refreshMarathonWeightComparisonCache } from '../weight/services/weight.api';
 import { getDailyWellnessScoreCached } from '../wellness-score-sheet/services/dailyWellnessScoreCache';
 import { formatWellnessScoreWhatsAppNoticeLines } from '../wellness-score-sheet/domain/wellnessScoreShareCaption';
+import { resolveWellnessScoreShareDelta } from '../wellness-score-sheet/services/wellnessScoreShareBaseline';
 
 /**
  * Profile IANA when set; otherwise the device timezone (same as DetoxDayReminder).
@@ -349,9 +350,16 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
     );
     const score = wellnessScore
       || getDailyWellnessScoreCached(scoreUserId, scoreDate);
+    // Arrow + points vs the member's previous post (same IST day).
+    const scoreDelta = resolveWellnessScoreShareDelta(
+      scoreUserId,
+      scoreDate,
+      score?.totalEarned,
+    );
     wellnessScoreLines = formatWellnessScoreWhatsAppNoticeLines(
       score?.totalEarned,
       score?.totalPossible,
+      scoreDelta,
     );
   }
 
