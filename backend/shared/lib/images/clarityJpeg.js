@@ -19,6 +19,16 @@ export const TRANSFORM_CLARITY_JPEG_QUALITY_MIN = 72;
 export const TRANSFORM_CLARITY_MIN_SIDE_PX = 960;
 
 /**
+ * Diary meal / capture photos — keep the same ~800 px the AI analysed (not the 22 KB thumb).
+ * Keep in sync with frontend/src/shared/constants/limits.js (DIARY_STORAGE_*).
+ */
+export const DIARY_CLARITY_MAX_SIDE_PX = 800;
+export const DIARY_CLARITY_TARGET_BYTES = 180 * 1024;
+export const DIARY_CLARITY_JPEG_QUALITY_START = 88;
+export const DIARY_CLARITY_JPEG_QUALITY_MIN = 75;
+export const DIARY_CLARITY_MIN_SIDE_PX = 512;
+
+/**
  * @param {Buffer} input
  * @param {{
  *   maxSidePx: number,
@@ -74,6 +84,16 @@ export function compressTransformationJpeg(input) {
     qualityStart: TRANSFORM_CLARITY_JPEG_QUALITY_START,
     qualityMin: TRANSFORM_CLARITY_JPEG_QUALITY_MIN,
     minSidePx: TRANSFORM_CLARITY_MIN_SIDE_PX,
+  });
+}
+
+export function compressDiaryJpeg(input) {
+  return compressClarityJpeg(input, {
+    maxSidePx: DIARY_CLARITY_MAX_SIDE_PX,
+    targetBytes: DIARY_CLARITY_TARGET_BYTES,
+    qualityStart: DIARY_CLARITY_JPEG_QUALITY_START,
+    qualityMin: DIARY_CLARITY_JPEG_QUALITY_MIN,
+    minSidePx: DIARY_CLARITY_MIN_SIDE_PX,
   });
 }
 

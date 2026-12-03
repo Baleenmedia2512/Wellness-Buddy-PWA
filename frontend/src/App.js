@@ -183,7 +183,10 @@ import {
   getCachedLocationFields,
 } from "./shared/services/userLocationCache";
 import { validateImageFreshness } from "./shared/utils/imageValidator";
-import { toStorageThumbnail } from "./shared/utils/storageThumbnail";
+import {
+  toStorageThumbnail,
+  DIARY_STORAGE_THUMB_OPTIONS,
+} from "./shared/utils/storageThumbnail";
 import { ManualWeightEntryModal, saveWeight } from "./features/weight";
 import {
   SmartFoodSearchModal,
@@ -7219,8 +7222,11 @@ function WellnessValleyApp() {
           if (!capUserId) {
             throw new Error("Unable to resolve user account");
           }
-          // DB stores a ~22 KB thumb; in-memory `processedImage` stays at AI size.
-          const storageImage = await toStorageThumbnail(processedImage);
+          // DB stores a clear ~800 px diary copy; in-memory `processedImage` stays at AI size.
+          const storageImage = await toStorageThumbnail(
+            processedImage,
+            DIARY_STORAGE_THUMB_OPTIONS,
+          );
           const capRes = await fetch(
             `${apiBaseUrl}/api/background-analysis/captures`,
             {

@@ -2879,7 +2879,9 @@ export async function resendUnifiedOtp(rawBody) {
 
   const decision = issueCoachDecision(TESTIMONIAL_OTP_VALIDITY_HOURS);
 
+  // Keep testimonials_table.coach_id in sync with team_table so the approval authorizes the real coach.
   await repo.updateTestimonial(row.id, {
+    coachId: recipient.coachId,
     otpHash: decision.tokenHash,
     otpExpiresAt: decision.expiresAtIst,
   });
