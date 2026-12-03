@@ -93,8 +93,6 @@ import {
   subscribeAvatarDisplayVersion,
 } from '../../user/services/avatarDisplayVersion.js';
 import { seedMineTestimonialFromProfileSlots } from '../../user/domain/transformationBeforeAfter';
-import WebsiteDisplayConsentCard from './WebsiteDisplayConsentCard.jsx';
-import { isFlagEnabled } from '../../../config/featureFlags.js';
 import {
   compressImage,
   TRANSFORMATION_SAFE_BYTES,
@@ -525,6 +523,10 @@ function UploadFilterChip({ filterKey, count, activeFilter, onToggle }) {
 // ── Unified OTP entry (after submit-all-edits) ────────────────────────────────
 
 const OTP_VALIDITY_HOURS_DEFAULT = 24;
+/** While waiting for the coach, re-check the server this often (same cadence as the sponsor approval screen). */
+const APPROVAL_POLL_MS = 5000;
+/** How long the green "Coach approved" tick stays before the panel closes. */
+const APPROVED_TICK_MS = 3500;
 
 function isOtpExpiredClient(otpExpiresAt) {
   if (!otpExpiresAt) return false;
@@ -542,6 +544,7 @@ function UnifiedOtpInline({
   onOtpMetaUpdate,
   onRefreshStatus,
   onClose,
+  approved = false,
 }) {
   const [refreshing, setRefreshing] = React.useState(false);
   const [resending, setResending] = React.useState(false);
@@ -615,6 +618,28 @@ function UnifiedOtpInline({
     };
   }, [dismissed, onRefreshStatus]);
 
+  // Poll while waiting so the green tick appears without tapping Refresh (like the sponsor approval screen).
+  React.useEffect(() => {
+    if (approved || dismissed || expired || typeof onRefreshStatus !== 'function') {
+      return undefined;
+    }
+    let inFlight = false;
+    const poll = async () => {
+      if (inFlight) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try {
+        await onRefreshStatus();
+      } catch (e) {
+        console.warn('[Transformation] approval status poll failed:', e?.message || e);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const id = setInterval(poll, APPROVAL_POLL_MS);
+    return () => clearInterval(id);
+  }, [approved, dismissed, expired, onRefreshStatus]);
+
   const resend = async () => {
     setErr(null);
     setInfo(null);
@@ -638,6 +663,24 @@ function UnifiedOtpInline({
 
   if (dismissed) {
     return null;
+  }
+
+  if (approved) {
+    return (
+      <div
+        className="bg-green-50 border border-green-200 rounded-2xl p-4 flex flex-col items-center gap-2"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="w-14 h-14 rounded-full bg-green-100 flex items-center justify-center">
+          <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+          </svg>
+        </div>
+        <p className="text-sm font-semibold text-green-800">Coach approved</p>
+        <p className="text-xs text-green-700 text-center">Your transformation has been approved.</p>
+      </div>
+    );
   }
 
   return (
@@ -856,6 +899,7 @@ function MemberCard({
   const [submitDone, setSubmitDone] = useState(false);
   const [unifiedOtpVerified, setUnifiedOtpVerified] = useState(false);
   const [unifiedOtpDismissed, setUnifiedOtpDismissed] = useState(false);
+  const [approvedFlash, setApprovedFlash] = useState(false);
   const [mediaEpoch, setMediaEpoch] = useState(0);
 
   useEffect(() => {
@@ -1208,6 +1252,25 @@ function MemberCard({
     setPromptCopied(false);
     setSubmitError(null);
   }, [userId]);
+
+  /** Trash icon: delete on the server first, so the photo does not come back on reload / tab switch. */
+  const handleDeleteCollage = useCallback(async () => {
+    if (deletingCollage) return;
+    setDeletingCollage(true);
+    setSubmitError(null);
+    try {
+      await deleteTestimonialPhoto({ userId });
+      clearCollageSlot();
+      if (typeof onMineRefresh === 'function') {
+        await onMineRefresh();
+      }
+    } catch (err) {
+      console.error('[Transformation] Delete collage failed:', err);
+      setSubmitError(err?.message || 'Could not delete the picture. Please try again.');
+    } finally {
+      setDeletingCollage(false);
+    }
+  }, [clearCollageSlot, deletingCollage, onMineRefresh, userId]);
 
   const handleCollageShare = useCallback(async () => {
     const src = draftBefore?.previewUrl
@@ -1670,10 +1733,13 @@ function MemberCard({
         return;
       }
       clearDrafts();
+      // A real submit supersedes any earlier cancel, so the pending photo must not be hidden on reload.
+      clearCancelledPhotoHidden(userId);
       // Show OTP immediately from submit response; refresh media/profile in background.
       if (otpSent || patched?.hasPendingOtp) {
         setUnifiedOtpDismissed(false);
         setUnifiedOtpVerified(false);
+        setApprovedFlash(false);
         setSubmitDone(true);
       }
       void reloadMine(patched);
@@ -1733,15 +1799,49 @@ function MemberCard({
     )
   );
 
-  const handleRefreshApprovalStatus = useCallback(async () => {
+  // The waiting panel closes only when the server reports the photo as verified.
+  // Refresh / tab-focus reloads data but must not hide a pending approval.
+  useEffect(() => {
+    if (testimonialStatus === 'verified') {
+      setSubmitDone(false);
+      setUnifiedOtpVerified(true);
+    }
+  }, [testimonialStatus]);
+
+  // When the server stops waiting on the coach after we were waiting: close the waiting panel.
+  // Approved → show the green tick briefly; rejected → the rejected card shows instead.
+  const serverAwaitingApproval = testimonialStatus === 'pending'
+    || videoStatus === 'pending'
+    || Boolean(testimonial?.hasPendingOtp)
+    || Boolean(testimonial?.otpPending);
+  const wasAwaitingApprovalRef = useRef(false);
+  useEffect(() => {
+    const wasAwaiting = wasAwaitingApprovalRef.current;
+    wasAwaitingApprovalRef.current = serverAwaitingApproval;
+    if (!wasAwaiting || serverAwaitingApproval) return;
     setSubmitDone(false);
-    setUnifiedOtpVerified(true);
+    const approved = !unifiedOtpDismissed
+      && testimonialStatus !== 'rejected'
+      && videoStatus !== 'rejected'
+      && (testimonialStatus === 'verified' || videoStatus === 'verified');
+    if (approved) {
+      setUnifiedOtpVerified(true);
+      setApprovedFlash(true);
+    }
+  }, [serverAwaitingApproval, testimonialStatus, videoStatus, unifiedOtpDismissed]);
+
+  useEffect(() => {
+    if (!approvedFlash) return undefined;
+    const id = setTimeout(() => setApprovedFlash(false), APPROVED_TICK_MS);
+    return () => clearTimeout(id);
+  }, [approvedFlash]);
+
+  const handleRefreshApprovalStatus = useCallback(async () => {
     clearCancelledPhotoHidden(userId);
     if (typeof onMineRefresh === 'function') {
       await onMineRefresh();
     }
-    onOtpVerified?.();
-  }, [onOtpVerified, onMineRefresh, testimonial, userId]);
+  }, [onMineRefresh, userId]);
 
   const handleUnifiedOtpClose = useCallback(async () => {
     setUnifiedOtpDismissed(true);
@@ -1986,7 +2086,7 @@ function MemberCard({
               {editable && !isPhotoPendingApproval && (hasCollageMeta || hasCollageImage) ? (
                 <button
                   type="button"
-                  onClick={() => { void clearCollageSlot(); }}
+                  onClick={() => { void handleDeleteCollage(); }}
                   disabled={deletingCollage}
                   className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full bg-red-50 text-red-600 border border-red-100 disabled:opacity-50"
                   aria-label="Delete before and after picture"
@@ -2222,8 +2322,9 @@ function MemberCard({
         {renderSubmitControls('transformation')}
 
         {/* Coach approval status — after submit, or when pending coach decision */}
-        {showUnifiedOtp && (
+        {(showUnifiedOtp || approvedFlash) && (
           <UnifiedOtpInline
+            approved={approvedFlash}
             userId={userId}
             sponsorName={testimonial?.sponsorName}
             otpExpiresAt={testimonial?.otpExpiresAt}
@@ -2385,21 +2486,6 @@ function MemberCard({
                 <CheckCircle className="h-3 w-3 shrink-0" /> Videos verified
               </p>
             )}
-
-            {/* Upline website consent — directly under Result Video / Videos verified */}
-            {editable
-              && isFlagEnabled('ff.testimonial-upline-display-consent')
-              && testimonial
-              && (testimonial.status === 'verified' || testimonial.videoStatus === 'verified') ? (
-              <WebsiteDisplayConsentCard
-                userId={userId}
-                testimonial={testimonial}
-                onChanged={() => {
-                  if (typeof onMineRefresh === 'function') void onMineRefresh();
-                  else if (typeof onOtpVerified === 'function') onOtpVerified();
-                }}
-              />
-            ) : null}
 
             {editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
               <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-medium">
@@ -2664,7 +2750,8 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         videoStatus: video?.videoStatus ?? seeded?.videoStatus ?? testimonial?.videoStatus ?? 'none',
         videoVerifiedAt: video?.videoVerifiedAt ?? seeded?.videoVerifiedAt ?? testimonial?.videoVerifiedAt ?? null,
       };
-      if (hideCancelledPhoto && merged.status !== 'verified') {
+      // Only hide profile-seeded / reverted photos. A pending upload the server already stored stays visible until approved.
+      if (hideCancelledPhoto && merged.status !== 'verified' && !hasStoredTransformationBefore(merged)) {
         merged.beforeImageUrl = null;
         merged.afterImageUrl = null;
         merged.beforeImagePath = null;

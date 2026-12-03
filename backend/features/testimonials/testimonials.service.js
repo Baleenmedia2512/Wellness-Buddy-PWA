@@ -21,6 +21,8 @@ import {
   shouldShowPreviousNewEmailCards,
 } from './domain/emailPreviousCard.rules.js';
 import {
+  isSelfApprovalAllowed,
+  isSelfCoachLink,
   resolveOtpRecipientIds,
   toPositiveUserId,
 } from './domain/otpRecipient.rules.js';
@@ -126,17 +128,24 @@ function issueCoachDecision(hoursFromNow = TESTIMONIAL_OTP_VALIDITY_HOURS) {
  *   source: 'coach'|'co-coach'|null,
  * }|null>}
  */
+const SELF_COACH_LINK_MESSAGE =
+  'Your coach link points to your own account, so approval cannot be sent. Please ask admin to assign a different coach.';
+
 async function resolveVerificationRecipient(userId) {
   const userInfo = await repo.findCoachIdForUser(userId);
   if (!userInfo) return null;
 
+  // A self-linked CoachId is not a real sponsor: ignore it and look for a co-coach instead.
+  const selfLinked = !isSelfApprovalAllowed() && isSelfCoachLink(userId, userInfo.coachId);
+  const memberCoachId = selfLinked ? null : userInfo.coachId;
+
   let coCoachPartnerId = null;
-  if (!toPositiveUserId(userInfo.coachId)) {
+  if (!toPositiveUserId(memberCoachId)) {
     coCoachPartnerId = await repo.findCoCoachPartnerId(userId);
   }
 
   const { recipientId, source } = resolveOtpRecipientIds({
-    memberCoachId: userInfo.coachId,
+    memberCoachId,
     coCoachPartnerId,
   });
 
@@ -146,6 +155,7 @@ async function resolveVerificationRecipient(userId) {
       coachId: null,
       coachInfo: null,
       source: null,
+      selfLinked,
     };
   }
 
@@ -167,6 +177,7 @@ async function resolveVerificationRecipient(userId) {
 
 function requireVerificationRecipient(recipient, message) {
   if (!recipient?.coachId) {
+    if (recipient?.selfLinked) throw new ValidationError(422, SELF_COACH_LINK_MESSAGE);
     throw new ValidationError(400, message);
   }
   return recipient;
@@ -2263,9 +2274,15 @@ async function readBeforePhotoBytes(beforeRef) {
   }
 }
 
-async function copyBeforePhotoToAfter(existing, userId) {
+/**
+ * @param {object} existing
+ * @param {number} userId
+ * @param {string|null} [beforePathOverride] - Before file uploaded in this same request.
+ *   Must be used in preference to the stored DB path, which may be stale or missing.
+ */
+async function copyBeforePhotoToAfter(existing, userId, beforePathOverride = null) {
   if (!displayedPairNeedsAfterCopy(existing)) return existing;
-  const beforeRef = existing.before_image_path ?? existing.beforeImagePath;
+  const beforeRef = beforePathOverride || existing.before_image_path || existing.beforeImagePath;
   const bytes = await readBeforePhotoBytes(beforeRef);
   if (!bytes || bytes.length < 32) {
     throw new Error('Could not read Before photo to create After for coach approval.');
@@ -2339,8 +2356,33 @@ export async function submitAllEdits(rawBody) {
     if (stored) existing = stored;
   }
 
+  // Upload the Before the member just sent BEFORE any Before→After copy. Otherwise the copy
+  // reads the old stored path (possibly missing from storage) and ignores the new photo.
+  const ts = Date.now();
+  const isCollageUpload = Boolean(
+    slots.has('before')
+    && slots.has('after')
+    && payload.beforeImageBase64
+    && payload.afterImageBase64
+    && payload.beforeImageBase64 === payload.afterImageBase64,
+  );
+  const isManualUpload = payload.uploadSource === 'manual';
+  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
+  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
+  const photoUpdates = {};
+
+  if (slots.has('before') && payload.beforeImageBase64) {
+    const beforePath = storagePath(payload.userId, beforePrefix, ts);
+    await repo.uploadImage(payload.beforeImageBase64, beforePath);
+    photoUpdates.beforeImagePath = beforePath;
+  }
+
   if (payload.submitForApproval && existing && displayedPairNeedsAfterCopy(existing)) {
-    const copied = await copyBeforePhotoToAfter(existing, payload.userId);
+    const copied = await copyBeforePhotoToAfter(
+      existing,
+      payload.userId,
+      photoUpdates.beforeImagePath ?? null,
+    );
     if (copied) existing = copied;
   }
 
@@ -2397,25 +2439,7 @@ export async function submitAllEdits(rawBody) {
     };
   }
 
-  // Upload new photos
-  const ts = Date.now();
-  const isCollageUpload = Boolean(
-    slots.has('before')
-    && slots.has('after')
-    && payload.beforeImageBase64
-    && payload.afterImageBase64
-    && payload.beforeImageBase64 === payload.afterImageBase64,
-  );
-  const isManualUpload = payload.uploadSource === 'manual';
-  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
-  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
-  const photoUpdates = {};
-
-  if (slots.has('before') && payload.beforeImageBase64) {
-    const beforePath = storagePath(payload.userId, beforePrefix, ts);
-    await repo.uploadImage(payload.beforeImageBase64, beforePath);
-    photoUpdates.beforeImagePath = beforePath;
-  }
+  // Upload new After photo (Before was uploaded above, before the copy step).
   if (slots.has('after') && payload.afterImageBase64) {
     const afterPath = storagePath(payload.userId, afterPrefix, ts);
     await repo.uploadImage(payload.afterImageBase64, afterPath);
@@ -2470,7 +2494,11 @@ export async function submitAllEdits(rawBody) {
   // so coach OTP can start (weight/duration-only edits used to save with otpSent:false).
   if (payload.submitForApproval && !photoNeedsOtp && hasRealBeforePhoto(existing)) {
     if (displayedPairNeedsAfterCopy(existing)) {
-      const copied = await copyBeforePhotoToAfter(existing, payload.userId);
+      const copied = await copyBeforePhotoToAfter(
+        existing,
+        payload.userId,
+        photoUpdates.beforeImagePath ?? null,
+      );
       if (copied) existing = copied;
     }
     const retryBefore = photoUpdates.beforeImagePath ?? existing.before_image_path;
@@ -2837,6 +2865,9 @@ export async function resendUnifiedOtp(rawBody) {
   }
 
   const recipient = await resolveVerificationRecipient(userId);
+  if (recipient?.selfLinked) {
+    throw new ValidationError(422, SELF_COACH_LINK_MESSAGE);
+  }
   if (!recipient?.coachId) {
     throw new ValidationError(422, 'You do not have a sponsor or co-coach assigned yet.');
   }
@@ -2848,7 +2879,9 @@ export async function resendUnifiedOtp(rawBody) {
 
   const decision = issueCoachDecision(TESTIMONIAL_OTP_VALIDITY_HOURS);
 
+  // Keep testimonials_table.coach_id in sync with team_table so the approval authorizes the real coach.
   await repo.updateTestimonial(row.id, {
+    coachId: recipient.coachId,
     otpHash: decision.tokenHash,
     otpExpiresAt: decision.expiresAtIst,
   });

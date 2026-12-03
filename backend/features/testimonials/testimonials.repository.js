@@ -398,6 +398,7 @@ export async function updateTestimonial(id, payload) {
   if (payload.status                 !== undefined) updates.status                   = payload.status;
   if (payload.otpHash                !== undefined) updates.otp_hash                 = payload.otpHash;
   if (payload.otpExpiresAt           !== undefined) updates.otp_expires_at           = payload.otpExpiresAt;
+  if (payload.coachId                !== undefined) updates.coach_id                 = payload.coachId;
   if (payload.verifiedAt             !== undefined) updates.verified_at              = payload.verifiedAt;
   if (payload.recoveredHealthIssues  !== undefined) updates.recovered_health_issues  = payload.recoveredHealthIssues;
   if (payload.websiteDisplayAgreed !== undefined) {

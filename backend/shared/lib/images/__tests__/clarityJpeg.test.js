@@ -7,10 +7,13 @@ import sharp from 'sharp';
 import {
   compressProfileJpeg,
   compressTransformationJpeg,
+  compressDiaryJpeg,
   PROFILE_CLARITY_MAX_SIDE_PX,
   PROFILE_CLARITY_TARGET_BYTES,
   TRANSFORM_CLARITY_MAX_SIDE_PX,
   TRANSFORM_CLARITY_TARGET_BYTES,
+  DIARY_CLARITY_MAX_SIDE_PX,
+  DIARY_CLARITY_TARGET_BYTES,
 } from '../clarityJpeg.js';
 import { AVATAR_TARGET_BYTES } from '../avatarJpeg.js';
 
@@ -37,6 +40,24 @@ describe('compressProfileJpeg', () => {
     const meta = await sharp(bytes).metadata();
     assert.ok((meta.width || 0) <= PROFILE_CLARITY_MAX_SIDE_PX);
     assert.ok((meta.height || 0) <= PROFILE_CLARITY_MAX_SIDE_PX);
+  });
+});
+
+describe('compressDiaryJpeg', () => {
+  it('keeps diary photos clear: ~800 px and well above the 22 KB thumb', async () => {
+    const input = await noisyJpeg({ width: 1600, height: 1200 });
+    const { bytes, contentType } = await compressDiaryJpeg(input);
+    assert.equal(contentType, 'image/jpeg');
+    assert.ok(bytes.length <= DIARY_CLARITY_TARGET_BYTES, `got ${bytes.length}`);
+    assert.ok(bytes.length > AVATAR_TARGET_BYTES, 'diary photo should stay clearer than 22 KB thumbs');
+    const meta = await sharp(bytes).metadata();
+    assert.ok((meta.width || 0) <= DIARY_CLARITY_MAX_SIDE_PX);
+    assert.ok((meta.height || 0) <= DIARY_CLARITY_MAX_SIDE_PX);
+    assert.ok(Math.max(meta.width || 0, meta.height || 0) >= 512);
+  });
+
+  it('rejects empty input', async () => {
+    await assert.rejects(() => compressDiaryJpeg(Buffer.alloc(0)), /empty/i);
   });
 });
 
