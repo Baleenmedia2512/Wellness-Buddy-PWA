@@ -1275,7 +1275,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     <tr key={`${record.userId}-${record.date}-${record.time}-${index}`} className="hover:bg-gray-50">
                       <ActivityReportMemberNameCell
                         record={record}
-                        canHide={canHideTeamMembers && Number(record.userId) !== Number(user?.id)}
+                        canHide={canManageHidden && Number(record.userId) !== Number(user?.id)}
                         onOpenHideMenu={setHideMenu}
                         onOpenProfile={setProfileUserId}
                       />
