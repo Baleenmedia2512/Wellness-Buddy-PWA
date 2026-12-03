@@ -34,6 +34,7 @@ export default async function handler(req, res) {
     return runService(res, () => recordPromptAction({
       userId: requireUserId(body.userId),
       fieldKey: String(body.fieldKey || ''),
+      fieldKeys: Array.isArray(body.fieldKeys) ? body.fieldKeys.map((k) => String(k || '')) : undefined,
       action: String(body.action || ''),
       appVersion: getClientAppVersion(req),
     }));

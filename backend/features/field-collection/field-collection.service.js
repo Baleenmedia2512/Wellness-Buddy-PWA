@@ -160,6 +160,8 @@ function inactiveBody() {
         entryFields: [],
         photoSlots: [],
         scheduled: null,
+        scheduledFields: [],
+        skippableFields: [],
         profileFields: [],
         fields: [],
       },
@@ -179,13 +181,22 @@ export async function getPrompts({ userId, appVersion = null, deferKeys = [] }) 
     deferKeys,
     onboardedAt: user.EntryDateTime || null,
   });
-  if (plan.step === 'scheduled' && plan.scheduled) {
-    const current = states[plan.scheduled.key];
-    if (!current?.cycleStartedAt) {
-      const written = await repo.markCycleStart(user.UserId, plan.scheduled.key, nowIso);
-      if (written?.cycle_started_at) {
-        plan.scheduled.cycleStartedAt = written.cycle_started_at;
+  if (plan.step === 'scheduled') {
+    const items = Array.isArray(plan.scheduledFields) && plan.scheduledFields.length
+      ? plan.scheduledFields
+      : (plan.scheduled ? [plan.scheduled] : []);
+    for (const item of items) {
+      if (item.phase !== 'scheduled') continue;
+      const current = states[item.key];
+      if (!current?.cycleStartedAt) {
+        const written = await repo.markCycleStart(user.UserId, item.key, nowIso);
+        if (written?.cycle_started_at) {
+          item.cycleStartedAt = written.cycle_started_at;
+        }
       }
+    }
+    if (plan.scheduled && items[0]?.cycleStartedAt) {
+      plan.scheduled.cycleStartedAt = items[0].cycleStartedAt;
     }
   }
   return {
@@ -199,6 +210,8 @@ export async function getPrompts({ userId, appVersion = null, deferKeys = [] }) 
         entryFields: plan.entryFields,
         photoSlots: plan.photoSlots,
         scheduled: plan.scheduled,
+        scheduledFields: plan.scheduledFields || [],
+        skippableFields: plan.skippableFields || [],
         profileFields: plan.profileFields || [],
         fields,
       },
@@ -206,26 +219,74 @@ export async function getPrompts({ userId, appVersion = null, deferKeys = [] }) 
   };
 }
 
-export async function recordPromptAction({ userId, fieldKey, action, appVersion = null }) {
+export async function recordPromptAction({
+  userId,
+  fieldKey,
+  fieldKeys = null,
+  action,
+  appVersion = null,
+}) {
   if (!isEnabled('ff.field-collection')) {
     throw new ValidationError(404, 'Feature not enabled');
   }
-  if (!FIELD_KEYS.includes(fieldKey)) throw new ValidationError(400, 'Unknown field');
-  if (action !== 'skip' && action !== 'filled') {
-    throw new ValidationError(400, 'Action must be skip or filled');
+  if (action !== 'skip' && action !== 'filled' && action !== 'skip_all') {
+    throw new ValidationError(400, 'Action must be skip, skip_all, or filled');
   }
+
+  if (action === 'skip_all') {
+    const { user, values, role, fields, states, nowIso } = await loadContext(userId, appVersion);
+    const now = new Date(nowIso);
+    const onboardedAt = user.EntryDateTime || null;
+    const skippedKeys = [];
+    for (const field of fields) {
+      if (field.phase !== 'scheduled') continue;
+      const mode = decideField({
+        field,
+        values,
+        state: states[field.key] || null,
+        role,
+        now,
+        onboardedAt,
+      });
+      if (mode !== 'ask_skippable') continue;
+      const state = states[field.key] || { skipCount: 0, cycleStartedAt: null };
+      const written = await repo.markSkipped(
+        user.UserId,
+        field.key,
+        nowIso,
+        (state.skipCount || 0) + 1,
+        state.cycleStartedAt || nowIso,
+      );
+      if (!written) {
+        throw new ValidationError(503, 'Field collection storage is not ready. Run the field collection migration.');
+      }
+      skippedKeys.push(field.key);
+    }
+    return { httpStatus: 200, body: { ok: true, data: { skippedKeys } } };
+  }
+
+  const keysToMark = action === 'filled' && Array.isArray(fieldKeys) && fieldKeys.length > 0
+    ? Array.from(new Set(fieldKeys.map((k) => String(k || '').trim()).filter(Boolean)))
+    : [fieldKey];
+  if (keysToMark.length === 0 || keysToMark.some((key) => !FIELD_KEYS.includes(key))) {
+    throw new ValidationError(400, 'Unknown field');
+  }
+
   const { user, values, role, fields, states, nowIso } = await loadContext(userId, appVersion);
-  const field = fields.find((item) => item.key === fieldKey);
-  if (!field) throw new ValidationError(400, 'Unknown field');
-  if (action === 'skip' && field.phase !== 'scheduled') {
-    throw new ValidationError(400, 'Only later fields can be skipped or clocked here');
-  }
   if (action === 'filled') {
-    const written = await repo.markFilled(user.UserId, fieldKey, nowIso);
-    if (!written) {
-      throw new ValidationError(503, 'Field collection storage is not ready. Run the field collection migration.');
+    for (const key of keysToMark) {
+      const written = await repo.markFilled(user.UserId, key, nowIso);
+      if (!written) {
+        throw new ValidationError(503, 'Field collection storage is not ready. Run the field collection migration.');
+      }
     }
     return { httpStatus: 200, body: { ok: true } };
+  }
+
+  const field = fields.find((item) => item.key === fieldKey);
+  if (!field) throw new ValidationError(400, 'Unknown field');
+  if (field.phase !== 'scheduled') {
+    throw new ValidationError(400, 'Only later fields can be skipped or clocked here');
   }
   const mode = decideField({
     field,

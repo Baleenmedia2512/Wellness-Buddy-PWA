@@ -344,6 +344,7 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
     workingPhysicalCentreId: '',
   });
   const [gapFormErrors, setGapFormErrors] = useState({});
+  const [gapCityValid, setGapCityValid] = useState(true);
   const [savingGapProfile, setSavingGapProfile] = useState(false);
   const [seenCancelIds, setSeenCancelIds] = useState(() => readSeenEventCancellationIds());
   const [loading, setLoading] = useState(true);
@@ -584,6 +585,8 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
         : gapForm[gap.key];
       if (!String(val || '').trim()) {
         errors[gap.key] = `${gap.label} is required`;
+      } else if (gap.key === 'eventYourCity' && !gapCityValid) {
+        errors[gap.key] = 'Please select a valid Living city from the suggestions.';
       }
     }
     if (Object.keys(errors).length > 0) {
@@ -690,6 +693,7 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
           workingPhysicalCentreId: defaults.workingPhysicalCentreId || '',
         });
         setGapFormErrors({});
+        setGapCityValid(true);
         return;
       }
 
@@ -1593,15 +1597,25 @@ function EventsPage({ user, initialTab = 'events', allowedPages = null }) {
                       ))}
                     </select>
                   ) : gap.type === 'city' ? (
-                    <CityAutocompleteInput
-                      value={gapForm.eventYourCity || ''}
-                      onChange={(val) => {
-                        setGapForm((prev) => ({ ...prev, eventYourCity: val }));
-                        setGapFormErrors((prev) => ({ ...prev, eventYourCity: undefined }));
-                      }}
-                      maxLength={EVENT_YOUR_CITY_MAX_LENGTH}
-                      placeholder={gap.placeholder}
-                    />
+                    <div>
+                      <CityAutocompleteInput
+                        value={gapForm.eventYourCity || ''}
+                        onChange={(val) => {
+                          setGapForm((prev) => ({ ...prev, eventYourCity: val }));
+                          setGapFormErrors((prev) => ({ ...prev, eventYourCity: undefined }));
+                        }}
+                        onValidityChange={setGapCityValid}
+                        allowCustom={false}
+                        hasError={Boolean(gapFormErrors.eventYourCity)}
+                        maxLength={EVENT_YOUR_CITY_MAX_LENGTH}
+                        placeholder={gap.placeholder}
+                      />
+                      {gapFormErrors.eventYourCity && gapCityValid ? (
+                        <p className="mt-1 text-xs text-rose-600" role="alert">
+                          {gapFormErrors.eventYourCity}
+                        </p>
+                      ) : null}
+                    </div>
                   ) : gap.key === 'clubNo' ? (
                     <WorkingPhysicalCentreField
                       userId={viewerUserId}

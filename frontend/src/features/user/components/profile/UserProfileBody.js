@@ -100,6 +100,7 @@ const UserProfileBody = ({
           setEventTranslation={form.setEventTranslation}
           eventYourCity={form.eventYourCity}
           setEventYourCity={form.setEventYourCity}
+          onCityValidityChange={form.setEventYourCityValid}
         />
         <ProfileIntroFields
           values={{

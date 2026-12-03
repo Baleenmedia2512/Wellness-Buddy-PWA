@@ -283,6 +283,7 @@ import TouchFeedbackButton from "./shared/components/TouchFeedbackButton";
 import LocationGuard from "./shared/components/LocationGuard";
 import { ADMIN_CONFIG_TABS } from "./shell/domain/adminConfigSetupTabs";
 import KeepAlivePanel from "./shell/components/KeepAlivePanel";
+import { createNavHistoryGuard } from "./shell/domain/navHistoryGuard";
 import {
   isAdminLikeRole,
   normalizeAppRole,
@@ -374,6 +375,12 @@ const ManualEntryPage = lazy(
 const prefetchManualEntryPage = () => {
   void import("./shell/components/ManualEntryPage");
 };
+/** Warm primary nav chunks on idle so Diary / Activity open immediately on tap. */
+const prefetchPrimaryNavPages = () => {
+  void import("./shell/components/Dashboard");
+  void import("./features/activity/components/ActivityReport");
+  void import("./features/nutrition/components/NutritionDashboard");
+};
 function createCaptureShareToken() {
   if (
     typeof crypto !== "undefined" &&
@@ -407,7 +414,31 @@ function WellnessValleyApp() {
   // Which full-page overlay is visible. null = Home. Keep-alive nav modules
   // stay mounted after first visit; inactive ones use display:none so scroll /
   // search / filters survive tab switches (same idea as Home under overlays).
-  const [activeOverlayPage, setActiveOverlayPage] = useState(null);
+  const [activeOverlayPage, setActiveOverlayPageState] = useState(null);
+  const activeOverlayPageRef = useRef(null);
+  const navHistoryGuardRef = useRef(null);
+  if (!navHistoryGuardRef.current) {
+    navHistoryGuardRef.current = createNavHistoryGuard("main");
+  }
+  const setActiveOverlayPage = useCallback((updater) => {
+    if (typeof updater === "function") {
+      setActiveOverlayPageState((prev) => {
+        const next = updater(prev);
+        activeOverlayPageRef.current = next;
+        return next;
+      });
+    } else {
+      activeOverlayPageRef.current = updater;
+      setActiveOverlayPageState(updater);
+    }
+  }, []);
+  const popHistoryToMain = useCallback(() => {
+    const currentWvPage = window.history.state?.wvPage;
+    if (currentWvPage && currentWvPage !== "main") {
+      navHistoryGuardRef.current.beginProgrammaticBack();
+      window.history.back();
+    }
+  }, []);
   const [dashboardInitialTab, setDashboardInitialTab] = useState(null); // 'nutrition' | 'weight' | null
   // Deep-link (App Link) seed values for Dashboard ? set when the app is
   // opened via /share/<token> and the resolve API confirms permission.
@@ -1086,6 +1117,8 @@ function WellnessValleyApp() {
   }, []);
   // Survives async checkProfileCompletion after Complete Profile save — without this,
   // status:"complete" immediately clears the Transformation Photos step on mobile.
+  // Transformation Photos onboarding prompt is currently hidden (do not ask new users).
+  const ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING = false;
   const transformationPhotosGateRef = useRef(false);
   // After Left/Centre/Right are saved this session, do not re-open on a stale profile cache.
   const transformationPhotosConfirmedRef = useRef(false);
@@ -1368,7 +1401,14 @@ function WellnessValleyApp() {
   // popstate re-calls the relevant show* setters so history.go(-1) works.
   useEffect(() => {
     const handlePopState = (event) => {
-      const page = event.state?.wvPage ?? "main";
+      const rawPage = event.state?.wvPage ?? "main";
+      const resolved = navHistoryGuardRef.current.resolvePopState(rawPage);
+      if (resolved.action === "restore_page") {
+        // Stale async history.back() popstate arrived after user already tapped a new tab.
+        window.history.pushState({ wvPage: resolved.page }, "");
+        return;
+      }
+      const page = resolved.page;
       if (page === "main") {
         // Incomplete classify flow must survive reload/back — restore Classify photo.
         const pendingClassify = Session.getPendingClassifyCapture();
@@ -1672,10 +1712,7 @@ function WellnessValleyApp() {
           setShowCompleteProfile(false);
           profileCompletedRef.current = true;
           // Field collection owns Community Position and the photo gate.
-          if (
-            isFlagEnabled("ff.field-collection") &&
-            fieldCollectionLiveRef.current
-          ) {
+          if (!ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING || (isFlagEnabled('ff.field-collection') && fieldCollectionLiveRef.current)) {
             transformationPhotosGateRef.current = false;
             setShowOnboardingTransformationPhotos(false);
             return;
@@ -2644,6 +2681,7 @@ function WellnessValleyApp() {
       if (activeOverlayPage === "enrollment") {
         enrollmentHistoryPushedRef.current = false;
         setActiveOverlayPage(null);
+        navHistoryGuardRef.current.resetToMain();
         // replaceState — see prior note; avoid popstate re-opening enrollment.
         window.history.replaceState({ wvPage: "main" }, "");
         Session.setCurrentPage("main");
@@ -2661,8 +2699,7 @@ function WellnessValleyApp() {
       // Keep-alive show* flags stay true so state/scroll survive.
       setActiveOverlayPage(null);
       Session.setCurrentPage("main");
-      const currentWvPage = window.history.state?.wvPage;
-      if (currentWvPage && currentWvPage !== "main") window.history.back();
+      popHistoryToMain();
       return true;
     };
 
@@ -2933,6 +2970,7 @@ function WellnessValleyApp() {
         setShowDashboard(true);
         setActiveOverlayPage("dashboard");
         Session.setCurrentPage("dashboard");
+        navHistoryGuardRef.current.beginOpenPage("dashboard");
         // Push a browser history entry so the native back button can return to home.
         window.history.pushState({ wvPage: "dashboard" }, "");
       } finally {
@@ -2987,12 +3025,9 @@ function WellnessValleyApp() {
     // previously-visited pages instead of leaving the app.
     // Guard: only pop if the current entry is a tracked page (not already
     // at 'main' or an unknown external entry).
-    const currentWvPage = window.history.state?.wvPage;
-    if (currentWvPage && currentWvPage !== "main") {
-      window.history.back();
-    }
+    popHistoryToMain();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- all setters are stable; refs are not reactive
-  }, []);
+  }, [popHistoryToMain]);
 
   // -- Cross-tab navigation helper -------------------------------------------
   // Used by the persistent 5-tab nav bar rendered on every full-page view
@@ -3055,8 +3090,16 @@ function WellnessValleyApp() {
         Session.setCurrentPage("main");
         if (isOnSubPage) {
           refreshOnTabFocus();
-          window.history.back();
+          popHistoryToMain();
         }
+        return;
+      }
+
+      // Already on this exact tab (avoid redundant history entries / state churn on double-tap).
+      if (
+        activeOverlayPageRef.current === targetPage &&
+        targetPage !== "create-event"
+      ) {
         return;
       }
 
@@ -3076,6 +3119,7 @@ function WellnessValleyApp() {
         enrollmentHistoryPushedRef.current = false;
         if (isOnSubPage) {
           // Replace history so back still → Home. No tabVisitKey bump (preserves scroll).
+          navHistoryGuardRef.current.beginOpenPage("dashboard");
           window.history.replaceState({ wvPage: "dashboard" }, "");
           Session.setCurrentPage("dashboard");
           setShowDashboard(true);
@@ -3115,6 +3159,7 @@ function WellnessValleyApp() {
       // Soft refetch keys are for intentional remounts / pull-refresh — not tab switches.
       // Bumping here remounted list state and wiped scroll/search on every tab return.
 
+      navHistoryGuardRef.current.beginOpenPage(historyPage);
       if (isOnSubPage) {
         window.history.replaceState({ wvPage: historyPage }, "");
       } else {
@@ -3253,8 +3298,27 @@ function WellnessValleyApp() {
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- setters/refs stable; showDashboardPage stable
     },
-    [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus],
+    [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus, popHistoryToMain],
   );
+
+  // Warm primary nav chunks (Diary, Activity, Nutrition) during idle time once signed in
+  // so first tab taps open immediately without waiting on a blank Suspense fallback.
+  const primaryNavPrefetchedRef = useRef(false);
+  useEffect(() => {
+    if (primaryNavPrefetchedRef.current) return undefined;
+    if (!user || !isOtpVerified || !isUserActive || onboardingHardBlocking) {
+      return undefined;
+    }
+    primaryNavPrefetchedRef.current = true;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(() => prefetchPrimaryNavPages(), {
+        timeout: 2500,
+      });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(prefetchPrimaryNavPages, 1200);
+    return () => clearTimeout(timer);
+  }, [user, isOtpVerified, isUserActive, onboardingHardBlocking]);
 
   useEffect(() => {
     const openProfile = () => navigateTo("profile");
@@ -3833,15 +3897,18 @@ function WellnessValleyApp() {
         setShowOnboardingIdentity(false);
         setShowCompleteProfile(false);
         // New users (gate ref) and existing users missing Left/Centre/Right.
-        const photosDecision = resolveTransformationPhotosGate({
-          confirmedThisSession: transformationPhotosConfirmedRef.current,
-          profile: result.data,
-          fetchFailed: false,
-        });
-        if (transformationPhotosGateRef.current || photosDecision === "show") {
+        const photosDecision = ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING
+          ? resolveTransformationPhotosGate({
+            confirmedThisSession: transformationPhotosConfirmedRef.current,
+            profile: result.data,
+            fetchFailed: false,
+          })
+          : 'hide';
+        if (ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING && (transformationPhotosGateRef.current || photosDecision === "show")) {
           transformationPhotosGateRef.current = true;
           setShowOnboardingTransformationPhotos(true);
         } else {
+          transformationPhotosGateRef.current = false;
           setShowOnboardingTransformationPhotos(false);
         }
         if (!silent) setProfileChecking(false);
@@ -6993,6 +7060,7 @@ function WellnessValleyApp() {
       });
       showManualEntryRef.current = true;
       setShowManualEntry(true);
+      navHistoryGuardRef.current.beginOpenPage("manual-entry");
       window.history.pushState({ wvPage: "manual-entry" }, "");
 
       // Soft account gate — if inactive, close classify and stop upload.
@@ -8470,6 +8538,33 @@ function WellnessValleyApp() {
   // overlays (profile, classify, wellness-score, admin) still mount on top.
   // (see homeDashboardActivity + NutritionRefreshContext.triggerRefresh).
   const keepAlivePanels = [];
+  const sharedHeaderNavProps = {
+    user,
+    userRole,
+    allowedPages: navAccessPages,
+    onShowHome: () => navigateTo("home"),
+    onShowEvents: () => navigateTo("events"),
+    onShowBackgroundHistory: () => navigateTo("dashboard"),
+    onShowWellnessEnrollment: () => navigateTo("enrollment"),
+    onShowWellnessCounselling: () => navigateTo("counselling"),
+    onShowNutritionCentersMap: () => navigateTo("physical-club"),
+    onShowActivityReport: () => navigateTo("activity-report"),
+    onShowTestimonials: () => navigateTo("testimonials"),
+    onShowBroadcast: () => navigateTo("broadcast"),
+    onShowCreateEvent: () => navigateTo("create-event"),
+    onShowPaidFeatures: () => navigateTo("paid-features"),
+    onShowMapBusiness: () => navigateTo("map-business"),
+    onShowEventCheckIn: () => navigateTo("event-check-in"),
+    onShowReports: () => navigateTo("reports"),
+    onOpenProfile: () => navigateTo("profile"),
+    profileKey: headerProfileKey,
+    isIdealWeight:
+      lastWeight && idealWeight
+        ? Number(lastWeight) >= idealWeight.min - 0.5 &&
+          Number(lastWeight) <= idealWeight.value + 0.5
+        : undefined,
+  };
+
   let exclusiveOverlay = null;
 
   // Inline Profile Page — full-screen, below nav bar (no modal overlay)
@@ -8479,24 +8574,8 @@ function WellnessValleyApp() {
       <div className="ios-full-page bg-gray-50">
         <Header
           navOnly
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
+          {...sharedHeaderNavProps}
           activePage={null}
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
         />
         <div className="ios-scroll-body">
           <ProfilePageErrorBoundary onBack={() => navigateTo("home")}>
@@ -8644,36 +8723,9 @@ function WellnessValleyApp() {
         className="ios-full-page bg-[#e8f5e9]"
       >
         {/* Full Wellness Valley header + nav on every main tab. */}
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="dashboard"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="dashboard" />
         <div className="ios-scroll-body">
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingSpinner context="normal" />}>
             <Dashboard
               user={user}
               onBack={showMainPage}
@@ -8706,36 +8758,9 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="counselling"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="counselling" />
         <div className="ios-scroll-body">
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingSpinner context="normal" />}>
             <WellnessCounselling
               user={user}
               tabVisitKey={tabVisitKeys.counselling ?? 0}
@@ -8760,36 +8785,9 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="enrollment"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="enrollment" />
         <div className="ios-scroll-body">
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingSpinner context="normal" />}>
             <WellnessUniversityEnrollment
               embedded
               user={user}
@@ -8800,6 +8798,7 @@ function WellnessValleyApp() {
               onBack={() => {
                 enrollmentHistoryPushedRef.current = false;
                 setActiveOverlayPage(null);
+                navHistoryGuardRef.current.resetToMain();
                 window.history.replaceState({ wvPage: "main" }, "");
                 Session.setCurrentPage("main");
               }}
@@ -8818,36 +8817,9 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="activity-report"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="activity-report" />
         <div className="ios-scroll-body">
-          <Suspense fallback={null}>
+          <Suspense fallback={<LoadingSpinner context="normal" />}>
             <ActivityReport
               user={user}
               userRole={userRole}
@@ -8865,34 +8837,7 @@ function WellnessValleyApp() {
   if (showActivityTimeReport) {
     exclusiveOverlay = exclusiveOverlay ?? (
       <div className="ios-full-page">
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="activity-report"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="activity-report" />
         <div className="ios-scroll-body">
           <Suspense fallback={null}>
             <ActivityTimeReport
@@ -8903,9 +8848,7 @@ function WellnessValleyApp() {
                 setShowActivityTimeReport(false);
                 setActiveOverlayPage(null);
                 Session.setCurrentPage("main");
-                const currentWvPage = window.history.state?.wvPage;
-                if (currentWvPage && currentWvPage !== "main")
-                  window.history.back();
+                popHistoryToMain();
               }}
             />
           </Suspense>
@@ -8922,34 +8865,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-[#e8f5e9]"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="physical-club"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="physical-club" />
         <div className="ios-scroll-body">
           <Suspense
             fallback={
@@ -9003,34 +8919,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-gray-50"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="testimonials"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="testimonials" />
         <div className="ios-scroll-body">
           <Suspense
             fallback={<LoadingSpinner message="Loading testimonials�" />}
@@ -9066,32 +8955,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-gray-50"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="events"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="events" />
         <div className="ios-scroll-body">
           <EventsPage
             user={user}
@@ -9111,34 +8975,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-gray-50"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="broadcast"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="broadcast" />
         <div className="ios-scroll-body">
           <Suspense
             fallback={<LoadingSpinner message="Loading BroadCast..." />}
@@ -9159,33 +8996,9 @@ function WellnessValleyApp() {
         className="ios-full-page bg-gray-50"
       >
         <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
+          {...sharedHeaderNavProps}
           activePage={
             createEventTab === "checkin" ? "event-check-in" : "create-event"
-          }
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
           }
         />
         <div className="ios-scroll-body">
@@ -9207,32 +9020,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-gray-50"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="paid-features"
-          onShowHome={() => navigateTo("home")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="paid-features" />
         <div className="ios-scroll-body">
           <Suspense
             fallback={<LoadingSpinner message="Loading Paid Feature..." />}
@@ -9256,32 +9044,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-gray-50"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="map-business"
-          onShowHome={() => navigateTo("home")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="map-business" />
         <div className="ios-scroll-body">
           <Suspense
             fallback={
@@ -9313,9 +9076,7 @@ function WellnessValleyApp() {
             setActiveOverlayPage(null);
             void reloadNavAccess();
             refreshOnTabFocus();
-            const currentWvPage = window.history.state?.wvPage;
-            if (currentWvPage && currentWvPage !== "main")
-              window.history.back();
+            popHistoryToMain();
           }}
         />
       </Suspense>
@@ -9358,6 +9119,7 @@ function WellnessValleyApp() {
             keepHomeFoodPreviewRef.current = false;
             setActiveOverlayPage(null);
             Session.setCurrentPage("main");
+            navHistoryGuardRef.current.resetToMain();
             // Always land on Home — history.back() can pop to a stale Diary entry.
             window.history.replaceState({ wvPage: "main" }, "");
           }}
@@ -9458,9 +9220,7 @@ function WellnessValleyApp() {
                 rangeOpts.scoreData,
               );
             }
-            const currentWvPage = window.history.state?.wvPage;
-            if (currentWvPage && currentWvPage !== "main")
-              window.history.back();
+            popHistoryToMain();
           }}
         />
       </Suspense>
@@ -9479,34 +9239,7 @@ function WellnessValleyApp() {
         activeOverlayPage={activeOverlayPage}
         className="ios-full-page bg-gray-50"
       >
-        <Header
-          user={user}
-          userRole={userRole}
-          allowedPages={navAccessPages}
-          activePage="reports"
-          onShowHome={() => navigateTo("home")}
-          onShowEvents={() => navigateTo("events")}
-          onShowBackgroundHistory={() => navigateTo("dashboard")}
-          onShowWellnessEnrollment={() => navigateTo("enrollment")}
-          onShowWellnessCounselling={() => navigateTo("counselling")}
-          onShowNutritionCentersMap={() => navigateTo("physical-club")}
-          onShowActivityReport={() => navigateTo("activity-report")}
-          onShowTestimonials={() => navigateTo("testimonials")}
-          onShowBroadcast={() => navigateTo("broadcast")}
-          onShowCreateEvent={() => navigateTo("create-event")}
-          onShowPaidFeatures={() => navigateTo("paid-features")}
-          onShowMapBusiness={() => navigateTo("map-business")}
-          onShowEventCheckIn={() => navigateTo("event-check-in")}
-          onShowReports={() => navigateTo("reports")}
-          onOpenProfile={() => navigateTo("profile")}
-          profileKey={headerProfileKey}
-          isIdealWeight={
-            lastWeight && idealWeight
-              ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-              Number(lastWeight) <= idealWeight.value + 0.5
-              : undefined
-          }
-        />
+        <Header {...sharedHeaderNavProps} activePage="reports" />
         <div className="ios-scroll-body">
           <Suspense fallback={<LoadingSpinner message="Loading reports…" />}>
             <ReportsDashboard
@@ -9834,23 +9567,7 @@ function WellnessValleyApp() {
               </>
             )}
             <Header
-              user={user}
-              userRole={userRole}
-              allowedPages={navAccessPages}
-              onShowBackgroundHistory={() => navigateTo('dashboard')}
-              onShowHome={() => navigateTo('home')}
-              onShowEvents={() => navigateTo('events')}
-              onShowWellnessEnrollment={() => navigateTo('enrollment')}
-              onShowWellnessCounselling={() => navigateTo('counselling')}
-              onShowNutritionCentersMap={() => navigateTo('physical-club')}
-              onShowActivityReport={() => navigateTo('activity-report')}
-              onShowTestimonials={() => navigateTo('testimonials')}
-              onShowBroadcast={() => navigateTo('broadcast')}
-              onShowCreateEvent={() => navigateTo('create-event')}
-              onShowPaidFeatures={() => navigateTo('paid-features')}
-              onShowMapBusiness={() => navigateTo('map-business')}
-              onShowEventCheckIn={() => navigateTo('event-check-in')}
-              onShowReports={() => navigateTo('reports')}
+              {...sharedHeaderNavProps}
               onShowWellnessScoreSetup={() => navigateTo('wellness-score-setup')}
               wellnessScoreSetupEnabled={['admin', 'developer'].includes(userRole) && isFlagEnabled('ff.wellness-score-sheet')}
               activePage="home"
@@ -10385,8 +10102,8 @@ function WellnessValleyApp() {
               >
                 <span
                   className={`text-xs font-semibold tracking-wide ${manualModeToast === "enabled"
-                      ? "text-green-500"
-                      : "text-gray-400"
+                    ? "text-green-500"
+                    : "text-gray-400"
                     }`}
                 >
                   {manualModeToast === "enabled"
@@ -10844,88 +10561,85 @@ function WellnessValleyApp() {
             {/* -- Remaining profile fields (after sponsor OTP) ---------------------
            Gender, height, diet, metrics — then mandatory transformation photos.
       ------------------------------------------------------------------- */}
-            {showCompleteProfile &&
-              !profileChecking &&
-              !showOnboardingIdentity &&
-              !showOnboardingTransformationPhotos &&
-              user && (
-                <CompleteProfilePage
-                  user={user}
-                  apiBaseUrl={apiBaseUrl}
-                  showPictureSection={false}
-                  identityLocked
-                  snoozeData={profilePicSnoozeData}
-                  userId={user.id || user.UserId || Session.getDbUserId()}
-                  onComplete={async (savedData) => {
-                    const savedEmail =
-                      savedData?.email ||
-                      user?.email ||
-                      user?.Email ||
-                      Session.getUserEmail() ||
-                      "";
-                    const reviewedUserId =
-                      user?.id ||
-                      user?.UserId ||
-                      user?.userId ||
-                      Session.getDbUserId() ||
-                      null;
-                    if (reviewedUserId) {
-                      Session.markBcmProfileReviewed(reviewedUserId);
+            {showCompleteProfile && !profileChecking && !showOnboardingIdentity && !showOnboardingTransformationPhotos && user && (
+              <CompleteProfilePage
+                user={user}
+                apiBaseUrl={apiBaseUrl}
+                showPictureSection={false}
+                identityLocked
+                snoozeData={profilePicSnoozeData}
+                userId={user.id || user.UserId || Session.getDbUserId()}
+                onComplete={async (savedData) => {
+                  const savedEmail =
+                    savedData?.email
+                    || user?.email
+                    || user?.Email
+                    || Session.getUserEmail()
+                    || "";
+                  const reviewedUserId =
+                    user?.id
+                    || user?.UserId
+                    || user?.userId
+                    || Session.getDbUserId()
+                    || null;
+                  if (reviewedUserId) {
+                    Session.markBcmProfileReviewed(reviewedUserId);
+                  }
+                  if (savedEmail) {
+                    Session.setUserEmail(savedEmail);
+                    Session.markProfileComplete(savedEmail);
+                    const cachedRaw = Session.getOtpUserRaw();
+                    if (cachedRaw) {
+                      try {
+                        const cached = JSON.parse(cachedRaw);
+                        Session.setOtpUser({
+                          ...cached,
+                          email: savedEmail,
+                          ...(savedData?.userName
+                            ? { username: savedData.userName, userName: savedData.userName }
+                            : {}),
+                        });
+                      } catch { /* non-fatal */ }
                     }
-                    if (savedEmail) {
-                      Session.setUserEmail(savedEmail);
-                      Session.markProfileComplete(savedEmail);
-                      const cachedRaw = Session.getOtpUserRaw();
-                      if (cachedRaw) {
-                        try {
-                          const cached = JSON.parse(cachedRaw);
-                          Session.setOtpUser({
-                            ...cached,
-                            email: savedEmail,
-                            ...(savedData?.userName
-                              ? {
-                                username: savedData.userName,
-                                userName: savedData.userName,
-                              }
-                              : {}),
-                          });
-                        } catch {
-                          /* non-fatal */
-                        }
-                      }
-                    }
-                    profileCompletedRef.current = true;
+                  }
+                  profileCompletedRef.current = true;
+                  if (ENABLE_TRANSFORMATION_PHOTOS_ONBOARDING) {
                     // Set gate BEFORE setUser — email change re-runs checkProfileCompletion
                     // and must not clear the Transformation Photos step.
                     transformationPhotosGateRef.current = true;
                     setShowCompleteProfile(false);
                     setShowOnboardingTransformationPhotos(true);
-                    setProfileChecking(false);
+                  } else {
+                    transformationPhotosGateRef.current = false;
+                    setShowCompleteProfile(false);
+                    setShowOnboardingTransformationPhotos(false);
+                  }
+                  setProfileChecking(false);
 
-                    setUser((prevUser) => {
-                      if (!prevUser) return prevUser;
-                      return {
-                        ...prevUser,
-                        email: savedEmail || prevUser.email,
-                        username: savedData?.userName || prevUser.username,
-                        userName: savedData?.userName || prevUser.userName,
-                        ...(savedData?.profileImage
-                          ? {
-                            profileImage: savedData.profileImage,
-                            ProfileImage: savedData.profileImage,
-                            photoURL: savedData.profileImage,
-                          }
-                          : {}),
-                      };
-                    });
-                    if (savedData?.userName) {
-                      setSavedUserName(savedData.userName);
-                      if (savedEmail)
-                        cacheProfileUserName(savedEmail, savedData.userName);
-                    }
-                  }}
-                />
-              )}
+                  setUser((prevUser) => {
+                    if (!prevUser) return prevUser;
+                    return {
+                      ...prevUser,
+                      email: savedEmail || prevUser.email,
+                      username: savedData?.userName || prevUser.username,
+                      userName: savedData?.userName || prevUser.userName,
+                      ...(savedData?.profileImage
+                        ? {
+                          profileImage: savedData.profileImage,
+                          ProfileImage: savedData.profileImage,
+                          photoURL: savedData.profileImage,
+                        }
+                        : {}),
+                    };
+                  });
+                  if (savedData?.userName) {
+                    setSavedUserName(savedData.userName);
+                    if (savedEmail)
+                      cacheProfileUserName(savedEmail, savedData.userName);
+                  }
+                }}
+              />
+            )}
 
             {/* -- Transformation photos (mandatory Left/Centre/Right) after Complete Profile */}
             {showOnboardingTransformationPhotos &&

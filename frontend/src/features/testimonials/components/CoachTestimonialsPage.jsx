@@ -7,8 +7,8 @@
  *   • Direct/Full: header → divider → branded card → Share Image → videos → Share Video
  *     (no duplicate video block above the branded card)
  *
- * With downline: own card by default + search (no Mine/Direct/Full tabs).
- * Without downline: own card only.
+ * With downline: own card, then co-coach when paired, then direct team.
+ * Full team loads only after the user scrolls. Without downline: own card only.
  */
 import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -28,6 +28,12 @@ import {
   getTestimonialDetail, submitAllEdits, resendUnifiedOtp, cancelUnifiedOtp,
   prepareTestimonialVideoUpload, deleteTestimonialPhoto,
 } from '../services/testimonialApi.js';
+import {
+  clearCancelledPhotoHidden,
+  isCancelledPhotoHidden,
+  markCancelledPhotoHidden,
+  testimonialAfterApprovalCancel,
+} from '../services/cancelApprovalPhotos.js';
 import { getProfile } from '../../user/services/user.api.js';
 import { uploadTestimonialVideoInChunks } from '../services/testimonialVideoUpload.js';
 import TestimonialSearchBar from './TestimonialSearchBar.jsx';
@@ -287,8 +293,8 @@ function ApprovalStatusBadge({ testimonial }) {
   let badgeCls = 'bg-gray-700 text-white border-gray-800 shadow-sm';
   let Icon = AlertCircle;
   if (verified) {
-    label = 'Verified';
-    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200';
+    label = 'Approved';
+    badgeCls = 'bg-green-600 text-white border-green-700 shadow-md shadow-green-200 animate-[pulse-once_1s_ease-in-out]';
     Icon = CheckCircle;
   } else if (rejected) {
     label = 'Rejected';
@@ -636,6 +642,11 @@ function UnifiedOtpInline({
 
   return (
     <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-3 relative">
+      <div className="flex items-center justify-center gap-2.5 h-10" aria-label="Waiting for sponsor approval" role="status">
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce [animation-delay:-0.3s]" />
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce [animation-delay:-0.15s]" />
+        <span className="w-3 h-3 rounded-full bg-green-500 animate-bounce" />
+      </div>
       <div className="flex items-start gap-2">
         <Clock className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
         <div className="space-y-1">
@@ -858,6 +869,7 @@ function MemberCard({
   const cropSlotRef = useRef('before');
   const coverCrop = usePortraitCoverCrop({
     onApply: (dataUrl, key) => {
+      clearCancelledPhotoHidden(userId);
       const slot = key === 'after' || key === 'before' ? key : cropSlotRef.current;
       const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
       const previewUrl = jpegDataUrlToObjectUrl(dataUrl) || dataUrl;
@@ -957,6 +969,7 @@ function MemberCard({
     || hasDistinctTransformationAfter(testimonial)
   );
   const mediaVersion = `${testimonial?.updatedAt ?? testimonial?.id ?? ''}-${mediaEpoch}`;
+  // Cancel / delete must drop the picture everywhere, including the card below.
   const beforeRaw = collageClearedLocally
     ? null
     : (draftBefore?.previewUrl
@@ -1175,87 +1188,8 @@ function MemberCard({
     user?.userName,
   ]);
 
-  const clearCollageSlot = useCallback(async () => {
-    if (deletingCollage) return;
-    setSubmitError(null);
-    const hasPersistedRow = Boolean(testimonial?.id && userId);
-    if (hasPersistedRow) {
-      setDeletingCollage(true);
-      try {
-        const res = await deleteTestimonialPhoto({ userId });
-        baselineTestimonialRef.current = null;
-        if (baselineKey) {
-          try {
-            localStorage.removeItem(baselineKey);
-          } catch {
-            // ignore storage errors
-          }
-        }
-        setDraftBefore((prev) => {
-          revokeBlobUrl(prev?.previewUrl);
-          return null;
-        });
-        setDraftAfter((prev) => {
-          revokeBlobUrl(prev?.previewUrl);
-          return null;
-        });
-        setBeforeWeightText(null);
-        setAfterWeightText(null);
-        setDurationValueText(null);
-        setUnifiedOtpVerified(false);
-        setUnifiedOtpDismissed(true);
-        setSubmitDone(false);
-        if (typeof onMineRefresh === 'function') {
-          const nextRow = res?.testimonial
-            ? {
-              ...res.testimonial,
-              beforeImageUrl: res.testimonial.beforeImageUrl ?? null,
-              afterImageUrl: res.testimonial.afterImageUrl ?? null,
-              beforeImagePath: res.testimonial.beforeImagePath ?? null,
-              afterImagePath: res.testimonial.afterImagePath ?? null,
-              beforeWeightKg: res.testimonial.beforeWeightKg ?? null,
-              afterWeightKg: res.testimonial.afterWeightKg ?? null,
-              goalType: res.testimonial.goalType ?? null,
-              durationText: res.testimonial.durationText ?? null,
-              shareAsCollage: false,
-              coachRejected: false,
-              photosFromProfileSeed: false,
-            }
-            : {
-              id: null,
-              beforeImageUrl: null,
-              afterImageUrl: null,
-              beforeImagePath: null,
-              afterImagePath: null,
-              beforeWeightKg: null,
-              afterWeightKg: null,
-              goalType: null,
-              durationText: null,
-              shareAsCollage: false,
-              coachRejected: false,
-              status: 'incomplete',
-              hasPendingOtp: false,
-              otpPending: false,
-              otpExpired: false,
-              otpExpiresAt: null,
-              recoveredHealthIssues: [],
-              healthVideoPath: null,
-              businessVideoPath: null,
-              healthVideoUrl: null,
-              businessVideoUrl: null,
-              videoStatus: 'none',
-              photosFromProfileSeed: false,
-            };
-          await onMineRefresh(nextRow);
-        }
-      } catch (err) {
-        setSubmitError(err?.message || 'Could not delete transformation. Please try again.');
-        setDeletingCollage(false);
-        return;
-      } finally {
-        setDeletingCollage(false);
-      }
-    }
+  const clearCollageSlot = useCallback(() => {
+    markCancelledPhotoHidden(userId);
     setDraftBefore((prev) => {
       revokeBlobUrl(prev?.previewUrl);
       return { cleared: true };
@@ -1272,7 +1206,48 @@ function MemberCard({
     setCollageImageBroken(false);
     setCollageMetaSaved(false);
     setPromptCopied(false);
-  }, [baselineKey, deletingCollage, onMineRefresh, testimonial?.id, userId]);
+    setSubmitError(null);
+  }, [userId]);
+
+  const handleCollageShare = useCallback(async () => {
+    const src = draftBefore?.previewUrl
+      || (draftBefore?.imageBase64 ? `data:image/jpeg;base64,${draftBefore.imageBase64}` : null)
+      || beforeImageSrc
+      || afterImageSrc;
+    if (!src || collageImageBroken) {
+      setSubmitError('Upload the ChatGPT collage photo first, then share.');
+      return;
+    }
+    try {
+      await shareImageDirectly(src, {
+        title: 'Transformation',
+        text: [
+          user?.userName || 'Transformation',
+          shownBeforeKg != null && shownAfterKg != null
+            ? `Before ${shownBeforeKg} kg → After ${shownAfterKg} kg`
+            : null,
+          usableDuration ? `in ${displayDuration}` : null,
+        ].filter(Boolean).join(' · '),
+        fileName: `transformation-collage-${Date.now()}.jpg`,
+      });
+    } catch (err) {
+      if (!err?.message?.toLowerCase().includes('cancel')) {
+        console.error('[Transformation] Collage share failed:', err);
+        setSubmitError('Could not share collage. Please try again.');
+      }
+    }
+  }, [
+    afterImageSrc,
+    beforeImageSrc,
+    collageImageBroken,
+    displayDuration,
+    draftBefore?.imageBase64,
+    draftBefore?.previewUrl,
+    shownAfterKg,
+    shownBeforeKg,
+    usableDuration,
+    user?.userName,
+  ]);
 
   const openPhotoPicker = useCallback((inputRef) => {
     setCaptureFlowBusy(true);
@@ -1298,6 +1273,7 @@ function MemberCard({
   /** ChatGPT Before|After|Now collage → one slot; stored as before+after for existing save/OTP. */
   const handleCollageFile = useCallback(async (file) => {
     if (!file) return;
+    clearCancelledPhotoHidden(userId);
     const isFromChatGpt = Boolean(
       chatGptFlowActive || promptCopied,
     );
@@ -1371,6 +1347,7 @@ function MemberCard({
     testimonial?.beforeWeightKg,
     testimonial?.durationText,
     testimonial?.goalType,
+    userId,
   ]);
 
   const handleAdjustExisting = useCallback((slot) => {
@@ -1737,26 +1714,37 @@ function MemberCard({
     draftBefore?.compressing || draftAfter?.compressing || coverCrop.isPreparing,
   );
 
+  const testimonialStatus = String(testimonial?.status || '').toLowerCase();
+  const videoStatus = String(testimonial?.videoStatus || '').toLowerCase();
   const showUnifiedOtp = editable
     && !unifiedOtpDismissed
     && !unifiedOtpVerified
     && (submitDone
-      || testimonial?.status === 'pending'
-      || testimonial?.videoStatus === 'pending'
+      || testimonialStatus === 'pending'
+      || videoStatus === 'pending'
       || Boolean(testimonial?.hasPendingOtp)
       || Boolean(testimonial?.otpPending));
+  const isPhotoPendingApproval = showUnifiedOtp || (
+    !unifiedOtpDismissed
+    && (
+      testimonialStatus === 'pending'
+      || Boolean(testimonial?.hasPendingOtp)
+      || Boolean(testimonial?.otpPending)
+    )
+  );
 
   const handleRefreshApprovalStatus = useCallback(async () => {
     setSubmitDone(false);
+    setUnifiedOtpVerified(true);
+    clearCancelledPhotoHidden(userId);
     if (typeof onMineRefresh === 'function') {
       await onMineRefresh();
     }
     onOtpVerified?.();
-  }, [onMineRefresh, onOtpVerified]);
+  }, [onOtpVerified, onMineRefresh, testimonial, userId]);
 
   const handleUnifiedOtpClose = useCallback(async () => {
     setUnifiedOtpDismissed(true);
-    clearDrafts();
     setSubmitDone(false);
     setUnifiedOtpVerified(true);
     setSubmitError(null);
@@ -1769,47 +1757,41 @@ function MemberCard({
       } catch { }
     }
 
-    if (typeof onMineRefresh === 'function') {
-      void onMineRefresh({
-        ...(testimonial || {}),
-        ...(baseline || {}),
-        status: baseline?.status || 'verified',
-        hasPendingOtp: false,
-        otpPending: false,
-        otpExpired: false,
-        otpExpiresAt: null,
-      });
+    const keepPhotos = baseline?.status === 'verified' || Boolean(baseline?.verifiedAt);
+    if (keepPhotos) {
+      clearDrafts();
+      clearCancelledPhotoHidden(userId);
+    } else {
+      // Cancel of an unapproved upload removes the picture from the card.
+      markCancelledPhotoHidden(userId);
+      setDraftBefore((prev) => { revokeBlobUrl(prev?.previewUrl); return { cleared: true }; });
+      setDraftAfter((prev) => { revokeBlobUrl(prev?.previewUrl); return { cleared: true }; });
+      setDraftHealthPath(null);
+      setDraftBusinessPath(null);
+      setDraftHealthPreview((prev) => { revokeBlobUrl(prev); return null; });
+      setDraftBusinessPreview((prev) => { revokeBlobUrl(prev); return null; });
+      setBeforeWeightText(null);
+      setAfterWeightText(null);
+      setDurationValueText(null);
+      setActiveSubmitSection(null);
+      setExpandedSlots(new Set());
     }
+
+    const applyCancel = (reverted) => {
+      if (typeof onMineRefresh !== 'function') return;
+      return onMineRefresh(testimonialAfterApprovalCancel(testimonial, baseline, reverted));
+    };
+
+    void applyCancel(null);
 
     try {
       const result = await cancelUnifiedOtp({
         userId,
         restoreData: baseline || undefined,
       });
-      const reverted = result?.testimonial || baseline;
-      if (reverted && typeof onMineRefresh === 'function') {
-        await onMineRefresh({
-          ...(testimonial || {}),
-          ...reverted,
-          status: reverted.status || 'verified',
-          hasPendingOtp: false,
-          otpPending: false,
-          otpExpired: false,
-          otpExpiresAt: null,
-        });
-      }
+      await applyCancel(result?.testimonial || null);
     } catch {
-      if (typeof onMineRefresh === 'function') {
-        await onMineRefresh({
-          ...(testimonial || {}),
-          ...(baseline || {}),
-          status: baseline?.status || 'verified',
-          hasPendingOtp: false,
-          otpPending: false,
-          otpExpired: false,
-          otpExpiresAt: null,
-        });
-      }
+      await applyCancel(null);
     }
   }, [userId, clearDrafts, onMineRefresh, testimonial, baselineKey]);
 
@@ -2001,7 +1983,7 @@ function MemberCard({
                 <Images className="h-3 w-3 shrink-0" />
                 Before and after picture
               </p>
-              {editable && (hasCollageMeta || hasCollageImage) ? (
+              {editable && !isPhotoPendingApproval && (hasCollageMeta || hasCollageImage) ? (
                 <button
                   type="button"
                   onClick={() => { void clearCollageSlot(); }}
@@ -2033,7 +2015,7 @@ function MemberCard({
                     onLoad={() => setCollageImageBroken(false)}
                   />
                 </button>
-              ) : (
+              ) : editable && collageMetaOpen ? null : (
                 <button
                   type="button"
                   onClick={editable ? () => openPhotoPicker(collageGalRef) : undefined}
@@ -2070,602 +2052,606 @@ function MemberCard({
                   className="w-full py-2 px-3 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <HelpCircle className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
-                  Before and after photo guide
+                  Before & After Photo Guide
                 </button>
               </div>
             )}
 
-                {editable && hasCollageImage && collageMetaOpen && (
-                  <div className="px-3 pb-3 flex justify-center">
-                    <button
-                      type="button"
-                      onClick={() => openPhotoPicker(collageGalRef)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-green-300 bg-green-50 text-green-800 text-xs font-bold"
-                    >
-                      <Images className="h-3.5 w-3.5" /> Change photo
-                    </button>
-                  </div>
-                )}
-
-                {editable && pickerSlot === 'collage' && (
-                  <div className="px-3 pb-3 flex flex-wrap gap-1.5 justify-center">
-                    <button
-                      type="button"
-                      onClick={() => openPhotoPicker(collageGalRef)}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-green-600 text-white text-[10px] font-bold"
-                    >
-                      <Images className="h-3 w-3" /> Gallery / Paste
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const prompt = buildCollageChatGptPrompt({
-                            memberName: shareCardUserName || '',
-                            beforeWeightKg: shownBeforeKg,
-                            afterWeightKg: shownAfterKg,
-                            durationText: usableDuration ? displayDuration : '',
-                          });
-                          const ok = await copyTransformCollagePrompt(prompt);
-                          if (!ok) throw new Error('Clipboard unavailable');
-                          setPromptCopied(true);
-                          window.setTimeout(() => setPromptCopied(false), 2500);
-                        } catch {
-                          setSubmitError('Could not copy prompt.');
-                        }
-                      }}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-green-300 text-green-800 text-[10px] font-bold"
-                    >
-                      <Share2 className="h-3 w-3" /> {promptCopied ? 'Copied' : 'Copy prompt'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPickerSlot(null)}
-                      className="px-2 py-1.5 rounded-xl border border-gray-200 text-gray-500 text-[10px] font-bold"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                )}
-
-                {editable && collageMetaOpen && (
-                  <div className="mx-3 mb-3 rounded-2xl border border-green-200 bg-green-50/70 p-3 space-y-2.5 text-left">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-bold text-green-900">Transformation details</p>
-                      <button
-                        type="button"
-                        onClick={() => setHowToCreateOpen(true)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900"
-                      >
-                        <HelpCircle className="h-3.5 w-3.5" />
-                        Before and after photo guide
-                      </button>
-                    </div>
-                    <label className="block">
-                      <span className="text-[10px] font-semibold text-gray-500 uppercase">Before weight (kg)</span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={beforeWeightText ?? ''}
-                        onChange={(e) => setBeforeWeightText(sanitizeWeightTyping(e.target.value))}
-                        className="mt-1 w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
-                        placeholder="e.g. 82"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-[10px] font-semibold text-gray-500 uppercase">After weight (kg)</span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        autoComplete="off"
-                        value={afterWeightText ?? ''}
-                        onChange={(e) => setAfterWeightText(sanitizeWeightTyping(e.target.value))}
-                        className="mt-1 w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
-                        placeholder="e.g. 74"
-                      />
-                    </label>
-                    <div>
-                      <span className="text-[10px] font-semibold text-gray-500 uppercase">Time to achieve</span>
-                      <div className="mt-1 flex gap-2">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          autoComplete="off"
-                          value={durationValueText ?? ''}
-                          onChange={(e) => setDurationValueText(sanitizeDurationDigits(e.target.value))}
-                          className="w-24 border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
-                          placeholder="e.g. 3"
-                        />
-                        <select
-                          value={durationUnitDraft}
-                          onChange={(e) => setDurationUnitDraft(e.target.value)}
-                          className="flex-1 border border-gray-300 rounded-xl px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-400"
-                        >
-                          <option value="days">days</option>
-                          <option value="months">months</option>
-                        </select>
-                      </div>
-                    </div>
-                    {collageMetaError && (
-                      <p className="text-[11px] text-red-600 font-medium">{collageMetaError}</p>
-                    )}
-                    <p className="text-[11px] text-emerald-800 bg-emerald-100/70 border border-emerald-200 rounded-xl px-3 py-2">
-                      Once ChatGPT is opened, upload 2 photos (<span className="font-semibold">BEFORE</span> and <span className="font-semibold">AFTER</span>).
-                    </p>
-                    <div className="flex gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={closeCollageMetaForm}
-                        className="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-xs font-bold"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => { void submitCollageMetaForm(); }}
-                        className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold"
-                      >
-                        Create ChatGPT image
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <HowToCreateCollageModal
-                  isOpen={editable && howToCreateOpen}
-                  onClose={() => setHowToCreateOpen(false)}
-                  onCreateChatGpt={() => {
-                    setHowToCreateOpen(false);
-                    openCollageMetaForm({ forChatGpt: true });
-                  }}
-                />
-
-                <input
-                  ref={collageGalRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  aria-label="Collage gallery upload"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (file) { void handleCollageFile(file); setPickerSlot(null); }
-                  }}
-                />
+            {editable && hasCollageImage && collageMetaOpen && (
+              <div className="px-3 pb-3 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => openPhotoPicker(collageGalRef)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-green-300 bg-green-50 text-green-800 text-xs font-bold"
+                >
+                  <Images className="h-3.5 w-3.5" /> Change photo
+                </button>
               </div>
             )}
 
-            {renderSubmitControls('transformation')}
-
-            {/* Coach approval status — after submit, or when pending coach decision */}
-            {showUnifiedOtp && (
-              <UnifiedOtpInline
-                userId={userId}
-                sponsorName={testimonial?.sponsorName}
-                otpExpiresAt={testimonial?.otpExpiresAt}
-                otpValidityHours={testimonial?.otpValidityHours}
-                otpExpired={testimonial?.otpExpired}
-                onOtpMetaUpdate={handleUnifiedOtpMetaUpdate}
-                onRefreshStatus={handleRefreshApprovalStatus}
-                onClose={handleUnifiedOtpClose}
-              />
-            )}
-
-            {/* Rejected by coach notice (Mine) */}
-            {editable && (testimonial?.status === 'rejected' || testimonial?.coachRejected) && (
-              <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 space-y-1">
-                <p className="text-xs font-bold text-red-800">
-                  Rejected — not accepted by coach
-                </p>
-                <p className="text-xs text-red-700 leading-relaxed">
-                  Your sponsor did not accept this transformation update. Please ask your sponsor to know the reason.
-                </p>
+            {editable && pickerSlot === 'collage' && (
+              <div className="px-3 pb-3 flex flex-wrap gap-1.5 justify-center">
+                <button
+                  type="button"
+                  onClick={() => openPhotoPicker(collageGalRef)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-green-600 text-white text-[10px] font-bold"
+                >
+                  <Images className="h-3 w-3" /> Gallery / Paste
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const prompt = buildCollageChatGptPrompt({
+                        memberName: shareCardUserName || '',
+                        beforeWeightKg: shownBeforeKg,
+                        afterWeightKg: shownAfterKg,
+                        durationText: usableDuration ? displayDuration : '',
+                      });
+                      const ok = await copyTransformCollagePrompt(prompt);
+                      if (!ok) throw new Error('Clipboard unavailable');
+                      setPromptCopied(true);
+                      window.setTimeout(() => setPromptCopied(false), 2500);
+                    } catch {
+                      setSubmitError('Could not copy prompt.');
+                    }
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-green-300 text-green-800 text-[10px] font-bold"
+                >
+                  <Share2 className="h-3 w-3" /> {promptCopied ? 'Copied' : 'Copy prompt'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPickerSlot(null)}
+                  className="px-2 py-1.5 rounded-xl border border-gray-200 text-gray-500 text-[10px] font-bold"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </div>
             )}
 
-            {/* Result Video above divider — Mine upload only.
-          Direct/Full with branded card: videos live under the card (no duplicate). */}
-            {(editable || (testimonial && !showBrandedCard)) && (
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
-                    <Video className="h-3 w-3 shrink-0" /> Video
-                    <span className="font-normal normal-case tracking-normal">· max {MAX_HEALTH_VIDEO_MB} MB each</span>
-                  </p>
-                  {!showBrandedCard && canShareVideo && (
-                    <TransformationShareActions
-                      variant="icon"
-                      kind="video"
-                      userName={user.userName}
-                      testimonial={testimonial}
-                      onBeforeAction={prepareShareCard}
-                    />
-                  )}
+            {editable && collageMetaOpen && (
+              <div className="mx-3 mb-3 rounded-2xl border border-green-200 bg-green-50/70 p-3 space-y-2.5 text-left">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-green-900">Transformation details</p>
+                  <button
+                    type="button"
+                    onClick={() => setHowToCreateOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                    Before & After Photo Guide
+                  </button>
                 </div>
-                {editable && videoUploadError && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 flex items-start gap-2">
-                    <ShieldCheck className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
-                    <p className="text-xs text-amber-800 leading-relaxed">{videoUploadError}</p>
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-gray-500 uppercase">Before weight (kg)</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={beforeWeightText ?? ''}
+                    onChange={(e) => setBeforeWeightText(sanitizeWeightTyping(e.target.value))}
+                    className="mt-1 w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                    placeholder="e.g. 82"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-gray-500 uppercase">After weight (kg)</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={afterWeightText ?? ''}
+                    onChange={(e) => setAfterWeightText(sanitizeWeightTyping(e.target.value))}
+                    className="mt-1 w-full border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                    placeholder="e.g. 74"
+                  />
+                </label>
+                <div>
+                  <span className="text-[10px] font-semibold text-gray-500 uppercase">Time to achieve</span>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoComplete="off"
+                      value={durationValueText ?? ''}
+                      onChange={(e) => setDurationValueText(sanitizeDurationDigits(e.target.value))}
+                      className="w-24 border border-gray-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400"
+                      placeholder="e.g. 3"
+                    />
+                    <select
+                      value={durationUnitDraft}
+                      onChange={(e) => setDurationUnitDraft(e.target.value)}
+                      className="flex-1 border border-gray-300 rounded-xl px-2 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-400"
+                    >
+                      <option value="days">days</option>
+                      <option value="months">months</option>
+                    </select>
                   </div>
+                </div>
+                {collageMetaError && (
+                  <p className="text-[11px] text-red-600 font-medium">{collageMetaError}</p>
                 )}
-                <div className="flex flex-col gap-3">
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
-                    {editable ? (
-                      <div className="relative">
-                        {draftHealthPreview || testimonial?.healthVideoUrl ? (
-                          <>
-                            <VideoThumbnailCard
-                              url={testimonial?.healthVideoUrl ?? null}
-                              localPreviewUrl={draftHealthPreview}
-                              label="Health Video"
-                              accentColor="bg-green-600"
-                              onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
-                            />
-                            {!uploadingHealth && (
-                              <button type="button" onClick={() => healthVidRef.current?.click()}
-                                className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10"
-                                aria-label="Replace health video">
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                            )}
-                          </>
-                        ) : (
+                <p className="text-[11px] text-emerald-800 bg-emerald-100/70 border border-emerald-200 rounded-xl px-3 py-2">
+                  Once ChatGPT is opened, upload 2 photos (<span className="font-semibold">BEFORE</span> and <span className="font-semibold">AFTER</span>).
+                </p>
+                <div className="flex gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={closeCollageMetaForm}
+                    className="flex-1 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { void submitCollageMetaForm(); }}
+                    className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold"
+                  >
+                    Create ChatGPT Image Button
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <HowToCreateCollageModal
+              isOpen={editable && howToCreateOpen}
+              onClose={() => setHowToCreateOpen(false)}
+              onCreateChatGpt={() => {
+                setHowToCreateOpen(false);
+                openCollageMetaForm({ forChatGpt: true });
+              }}
+            />
+
+            <input
+              ref={collageGalRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              aria-label="Collage gallery upload"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) { void handleCollageFile(file); setPickerSlot(null); }
+              }}
+            />
+          </div>
+        )}
+
+        {renderSubmitControls('transformation')}
+
+        {/* Coach approval status — after submit, or when pending coach decision */}
+        {showUnifiedOtp && (
+          <UnifiedOtpInline
+            userId={userId}
+            sponsorName={testimonial?.sponsorName}
+            otpExpiresAt={testimonial?.otpExpiresAt}
+            otpValidityHours={testimonial?.otpValidityHours}
+            otpExpired={testimonial?.otpExpired}
+            onOtpMetaUpdate={handleUnifiedOtpMetaUpdate}
+            onRefreshStatus={handleRefreshApprovalStatus}
+            onClose={handleUnifiedOtpClose}
+          />
+        )}
+
+        {/* Rejected by coach notice (Mine) */}
+        {editable && (testimonial?.status === 'rejected' || testimonial?.coachRejected) && (
+          <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 space-y-1">
+            <p className="text-xs font-bold text-red-800">
+              Rejected — not accepted by coach
+            </p>
+            <p className="text-xs text-red-700 leading-relaxed">
+              Your sponsor did not accept this transformation update. Please ask your sponsor to know the reason.
+            </p>
+          </div>
+        )}
+
+        {/* Result Video above divider — Mine upload only.
+          Direct/Full with branded card: videos live under the card (no duplicate). */}
+        {(editable || (testimonial && !showBrandedCard)) && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
+                <Video className="h-3 w-3 shrink-0" /> Video
+                <span className="font-normal normal-case tracking-normal">· max {MAX_HEALTH_VIDEO_MB} MB each</span>
+              </p>
+              {!showBrandedCard && canShareVideo && (
+                <TransformationShareActions
+                  variant="icon"
+                  kind="video"
+                  userName={user.userName}
+                  testimonial={testimonial}
+                  onBeforeAction={prepareShareCard}
+                />
+              )}
+            </div>
+            {editable && videoUploadError && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
+                <p className="text-xs text-amber-800 leading-relaxed">{videoUploadError}</p>
+              </div>
+            )}
+            <div className="flex flex-col gap-3">
+              <div className="space-y-1">
+                <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
+                {editable ? (
+                  <div className="relative">
+                    {draftHealthPreview || testimonial?.healthVideoUrl ? (
+                      <>
+                        <VideoThumbnailCard
+                          url={testimonial?.healthVideoUrl ?? null}
+                          localPreviewUrl={draftHealthPreview}
+                          label="Health Video"
+                          accentColor="bg-green-600"
+                          onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
+                        />
+                        {!uploadingHealth && (
                           <button type="button" onClick={() => healthVidRef.current?.click()}
-                            className="w-full flex items-center justify-center bg-gray-50 border-2 border-dashed border-green-300 rounded-xl py-8 hover:bg-green-50 transition-colors"
-                            aria-label="Add health video">
-                            <Plus className="h-7 w-7 text-green-400" />
+                            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10"
+                            aria-label="Replace health video">
+                            <Pencil className="h-3 w-3" />
                           </button>
                         )}
-                        {uploadingHealth && (
-                          <div className="absolute inset-0 bg-black/60 rounded-xl flex items-center justify-center z-10">
-                            <div className="flex flex-col items-center gap-1">
-                              <Upload className="h-5 w-5 text-white animate-bounce" />
-                              <span className="text-white text-[10px] font-bold">Preparing…</span>
-                            </div>
-                          </div>
-                        )}
-                        <input ref={healthVidRef} type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/*" className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            if (file) handleVideoFile('health', file);
-                          }} />
-                      </div>
+                      </>
                     ) : (
+                      <button type="button" onClick={() => healthVidRef.current?.click()}
+                        className="w-full flex items-center justify-center bg-gray-50 border-2 border-dashed border-green-300 rounded-xl py-8 hover:bg-green-50 transition-colors"
+                        aria-label="Add health video">
+                        <Plus className="h-7 w-7 text-green-400" />
+                      </button>
+                    )}
+                    {uploadingHealth && (
+                      <div className="absolute inset-0 bg-black/60 rounded-xl flex items-center justify-center z-10">
+                        <div className="flex flex-col items-center gap-1">
+                          <Upload className="h-5 w-5 text-white animate-bounce" />
+                          <span className="text-white text-[10px] font-bold">Preparing…</span>
+                        </div>
+                      </div>
+                    )}
+                    <input ref={healthVidRef} type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/*" className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) handleVideoFile('health', file);
+                      }} />
+                  </div>
+                ) : (
+                  <VideoThumbnailCard
+                    url={testimonial?.healthVideoUrl ?? null}
+                    label="Health Video"
+                    accentColor="bg-green-600"
+                    onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
+                  />
+                )}
+                {renderSubmitControls('health')}
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Video</p>
+                {editable ? (
+                  <div className="relative">
+                    {draftBusinessPreview || testimonial?.businessVideoUrl ? (
+                      <>
+                        <VideoThumbnailCard
+                          url={testimonial?.businessVideoUrl ?? null}
+                          localPreviewUrl={draftBusinessPreview}
+                          label="Business Video"
+                          accentColor="bg-blue-600"
+                          onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
+                        />
+                        {!uploadingBusiness && (
+                          <button type="button" onClick={() => businessVidRef.current?.click()}
+                            className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10"
+                            aria-label="Replace business video">
+                            <Pencil className="h-3 w-3" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button type="button" onClick={() => businessVidRef.current?.click()}
+                        className="w-full flex items-center justify-center bg-gray-50 border-2 border-dashed border-blue-300 rounded-xl py-8 hover:bg-blue-50 transition-colors"
+                        aria-label="Add business video">
+                        <Plus className="h-7 w-7 text-blue-400" />
+                      </button>
+                    )}
+                    {uploadingBusiness && (
+                      <div className="absolute inset-0 bg-black/60 rounded-xl flex items-center justify-center z-10">
+                        <div className="flex flex-col items-center gap-1">
+                          <Upload className="h-5 w-5 text-white animate-bounce" />
+                          <span className="text-white text-[10px] font-bold">Preparing…</span>
+                        </div>
+                      </div>
+                    )}
+                    <input ref={businessVidRef} type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/*" className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) handleVideoFile('business', file);
+                      }} />
+                  </div>
+                ) : (
+                  <VideoThumbnailCard
+                    url={testimonial?.businessVideoUrl ?? null}
+                    label="Business Video"
+                    accentColor="bg-blue-600"
+                    onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
+                  />
+                )}
+                {renderSubmitControls('business')}
+              </div>
+            </div>
+            {testimonial?.videoStatus === 'verified' && (
+              <p className="text-[11px] text-green-700 font-medium flex items-center gap-1">
+                <CheckCircle className="h-3 w-3 shrink-0" /> Videos verified
+              </p>
+            )}
+
+            {/* Upline website consent — directly under Result Video / Videos verified */}
+            {editable
+              && isFlagEnabled('ff.testimonial-upline-display-consent')
+              && testimonial
+              && (testimonial.status === 'verified' || testimonial.videoStatus === 'verified') ? (
+              <WebsiteDisplayConsentCard
+                userId={userId}
+                testimonial={testimonial}
+                onChanged={() => {
+                  if (typeof onMineRefresh === 'function') void onMineRefresh();
+                  else if (typeof onOtpVerified === 'function') onOtpVerified();
+                }}
+              />
+            ) : null}
+
+            {editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-medium">
+                Videos rejected — not accepted by coach. Upload new video(s) and submit again.
+              </p>
+            )}
+            {!editable && testimonial?.videoStatus === 'pending' && (
+              <p className="text-[11px] text-amber-700 font-medium flex items-center gap-1">
+                <Clock className="h-3 w-3 shrink-0" /> Videos pending — click Approve or Reject in your email
+              </p>
+            )}
+            {!editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
+              <p className="text-[11px] text-red-700 font-medium flex items-center gap-1">
+                <AlertCircle className="h-3 w-3 shrink-0" /> Videos rejected — not accepted by coach
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Branded Transformation Results card + videos.
+          Mine: divider + share next to TRANSFORMATION CARD.
+          Direct/Full: no divider; photo share stays in the member header. */}
+        {showBrandedCard && (
+          <div className="space-y-3 pt-1">
+            {editable && (
+              <div className="flex items-center gap-2" role="separator" aria-label="Transformation card">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className="flex-1 border-t border-gray-200" />
+                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide whitespace-nowrap">
+                    Transformation card
+                  </p>
+                  <div className="flex-1 border-t border-gray-200" />
+                </div>
+                {canSharePhoto && (
+                  <TransformationShareActions
+                    variant="icon"
+                    kind="photo"
+                    cardRef={shareCardRef}
+                    userName={user.userName}
+                    testimonial={shareCardTestimonial}
+                  />
+                )}
+              </div>
+            )}
+            <VisibleTransformationCard
+              testimonial={shareCardTestimonial}
+              userName={shareCardUserName}
+            />
+
+            {/* Health + Business videos under the branded card (tap → preview) */}
+            {(draftHealthPreview || draftBusinessPreview
+              || testimonial?.healthVideoUrl || testimonial?.businessVideoUrl
+              || testimonial?.healthVideoPath || testimonial?.businessVideoPath) && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
+                      <Video className="h-3 w-3 shrink-0" /> Video
+                    </p>
+                    {canShareVideo && (
+                      <TransformationShareActions
+                        variant="icon"
+                        kind="video"
+                        userName={user.userName}
+                        testimonial={testimonial}
+                        onBeforeAction={prepareShareCard}
+                      />
+                    )}
+                  </div>
+                  <div className="flex gap-3">
+                    <div className="flex-1 space-y-1">
+                      <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
                       <VideoThumbnailCard
                         url={testimonial?.healthVideoUrl ?? null}
+                        localPreviewUrl={draftHealthPreview}
                         label="Health Video"
                         accentColor="bg-green-600"
                         onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
                       />
-                    )}
-                    {renderSubmitControls('health')}
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Video</p>
-                    {editable ? (
-                      <div className="relative">
-                        {draftBusinessPreview || testimonial?.businessVideoUrl ? (
-                          <>
-                            <VideoThumbnailCard
-                              url={testimonial?.businessVideoUrl ?? null}
-                              localPreviewUrl={draftBusinessPreview}
-                              label="Business Video"
-                              accentColor="bg-blue-600"
-                              onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
-                            />
-                            {!uploadingBusiness && (
-                              <button type="button" onClick={() => businessVidRef.current?.click()}
-                                className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors z-10"
-                                aria-label="Replace business video">
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                            )}
-                          </>
-                        ) : (
-                          <button type="button" onClick={() => businessVidRef.current?.click()}
-                            className="w-full flex items-center justify-center bg-gray-50 border-2 border-dashed border-blue-300 rounded-xl py-8 hover:bg-blue-50 transition-colors"
-                            aria-label="Add business video">
-                            <Plus className="h-7 w-7 text-blue-400" />
-                          </button>
-                        )}
-                        {uploadingBusiness && (
-                          <div className="absolute inset-0 bg-black/60 rounded-xl flex items-center justify-center z-10">
-                            <div className="flex flex-col items-center gap-1">
-                              <Upload className="h-5 w-5 text-white animate-bounce" />
-                              <span className="text-white text-[10px] font-bold">Preparing…</span>
-                            </div>
-                          </div>
-                        )}
-                        <input ref={businessVidRef} type="file" accept="video/mp4,video/webm,video/quicktime,video/3gpp,video/*" className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            if (file) handleVideoFile('business', file);
-                          }} />
-                      </div>
-                    ) : (
+                    </div>
+                    <div className="flex-1 space-y-1">
+                      <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Video</p>
                       <VideoThumbnailCard
                         url={testimonial?.businessVideoUrl ?? null}
+                        localPreviewUrl={draftBusinessPreview}
                         label="Business Video"
                         accentColor="bg-blue-600"
                         onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
                       />
-                    )}
-                    {renderSubmitControls('business')}
-                  </div>
-                </div>
-                {testimonial?.videoStatus === 'verified' && (
-                  <p className="text-[11px] text-green-700 font-medium flex items-center gap-1">
-                    <CheckCircle className="h-3 w-3 shrink-0" /> Videos verified
-                  </p>
-                )}
-
-                {/* Upline website consent — directly under Result Video / Videos verified */}
-                {editable
-                  && isFlagEnabled('ff.testimonial-upline-display-consent')
-                  && testimonial
-                  && (testimonial.status === 'verified' || testimonial.videoStatus === 'verified') ? (
-                  <WebsiteDisplayConsentCard
-                    userId={userId}
-                    testimonial={testimonial}
-                    onChanged={() => {
-                      if (typeof onMineRefresh === 'function') void onMineRefresh();
-                      else if (typeof onOtpVerified === 'function') onOtpVerified();
-                    }}
-                  />
-                ) : null}
-
-                {editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 font-medium">
-                    Videos rejected — not accepted by coach. Upload new video(s) and submit again.
-                  </p>
-                )}
-                {!editable && testimonial?.videoStatus === 'pending' && (
-                  <p className="text-[11px] text-amber-700 font-medium flex items-center gap-1">
-                    <Clock className="h-3 w-3 shrink-0" /> Videos pending — click Approve or Reject in your email
-                  </p>
-                )}
-                {!editable && (testimonial?.videoStatus === 'rejected' || testimonial?.videoCoachRejected) && (
-                  <p className="text-[11px] text-red-700 font-medium flex items-center gap-1">
-                    <AlertCircle className="h-3 w-3 shrink-0" /> Videos rejected — not accepted by coach
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Branded Transformation Results card + videos.
-          Mine: divider + share next to TRANSFORMATION CARD.
-          Direct/Full: no divider; photo share stays in the member header. */}
-            {showBrandedCard && (
-              <div className="space-y-3 pt-1">
-                {editable && (
-                  <div className="flex items-center gap-2" role="separator" aria-label="Transformation card">
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <div className="flex-1 border-t border-gray-200" />
-                      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide whitespace-nowrap">
-                        Transformation card
-                      </p>
-                      <div className="flex-1 border-t border-gray-200" />
                     </div>
-                    {canSharePhoto && (
-                      <TransformationShareActions
-                        variant="icon"
-                        kind="photo"
-                        cardRef={shareCardRef}
-                        userName={user.userName}
-                        testimonial={shareCardTestimonial}
-                      />
-                    )}
                   </div>
-                )}
-                <VisibleTransformationCard
-                  testimonial={shareCardTestimonial}
-                  userName={shareCardUserName}
-                />
-
-                {/* Health + Business videos under the branded card (tap → preview) */}
-                {(draftHealthPreview || draftBusinessPreview
-                  || testimonial?.healthVideoUrl || testimonial?.businessVideoUrl
-                  || testimonial?.healthVideoPath || testimonial?.businessVideoPath) && (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
-                          <Video className="h-3 w-3 shrink-0" /> Video
-                        </p>
-                        {canShareVideo && (
-                          <TransformationShareActions
-                            variant="icon"
-                            kind="video"
-                            userName={user.userName}
-                            testimonial={testimonial}
-                            onBeforeAction={prepareShareCard}
-                          />
-                        )}
-                      </div>
-                      <div className="flex gap-3">
-                        <div className="flex-1 space-y-1">
-                          <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
-                          <VideoThumbnailCard
-                            url={testimonial?.healthVideoUrl ?? null}
-                            localPreviewUrl={draftHealthPreview}
-                            label="Health Video"
-                            accentColor="bg-green-600"
-                            onNeedUrl={!testimonial?.healthVideoUrl && testimonial?.healthVideoPath ? loadHealthVideoUrl : undefined}
-                          />
-                        </div>
-                        <div className="flex-1 space-y-1">
-                          <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Business Video</p>
-                          <VideoThumbnailCard
-                            url={testimonial?.businessVideoUrl ?? null}
-                            localPreviewUrl={draftBusinessPreview}
-                            label="Business Video"
-                            accentColor="bg-blue-600"
-                            onNeedUrl={!testimonial?.businessVideoUrl && testimonial?.businessVideoPath ? loadBusinessVideoUrl : undefined}
-                          />
-                        </div>
-                      </div>
-                      {testimonial?.videoStatus === 'verified' && (
-                        <p className="text-[11px] text-green-700 font-medium flex items-center gap-1">
-                          <CheckCircle className="h-3 w-3 shrink-0" /> Videos verified
-                        </p>
-                      )}
-                    </div>
+                  {testimonial?.videoStatus === 'verified' && (
+                    <p className="text-[11px] text-green-700 font-medium flex items-center gap-1">
+                      <CheckCircle className="h-3 w-3 shrink-0" /> Videos verified
+                    </p>
                   )}
-              </div>
-            )}
-
-            {/* Approval hint — team members only */}
-            {!editable && testimonial?.status === 'pending' && (
-              <p className="text-xs text-amber-700 font-medium bg-amber-100 rounded-xl px-3 py-2 text-center flex items-center justify-center gap-1.5">
-                <Mail className="h-3.5 w-3.5 shrink-0" />
-                Approval email sent to you — click Approve or Reject in the email
-              </p>
-            )}
-            {!editable && (testimonial?.status === 'rejected' || testimonial?.coachRejected) && (
-              <p className="text-xs text-red-700 font-medium bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center flex items-center justify-center gap-1.5">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                Rejected — not accepted by coach
-              </p>
-            )}
-
-            {/* No testimonial — team view only (Mine always has Add slots above) */}
-            {!editable && !testimonial && (
-              <div className="flex items-center gap-2 py-1">
-                <AlertCircle className="h-4 w-4 text-gray-400 flex-shrink-0" />
-                <p className="text-xs text-gray-500 italic">No testimonial uploaded yet</p>
-              </div>
-            )}
-
-            {expandedPhoto && (
-              <FullscreenProfilePhotoViewer
-                isOpen
-                src={expandedPhoto.url}
-                alt={expandedPhoto.label}
-                title={expandedPhoto.label}
-                onClose={() => setExpandedPhoto(null)}
-                onViewProfile={user?.userId != null ? () => {
-                  setExpandedPhoto(null);
-                  setProfileOpen(true);
-                } : undefined}
-              />
-            )}
-            <TeamMemberProfileModal
-              isOpen={profileOpen}
-              onClose={() => setProfileOpen(false)}
-              memberEmail={user?.email || user?.Email}
-              memberUserId={user?.userId}
-              apiBaseUrl={getApiBaseUrl()}
-            />
-            <CustomAlertModal
-              isOpen={Boolean(videoSizeAlert)}
-              onClose={() => setVideoSizeAlert(null)}
-              title="Video too large"
-              message={videoSizeAlert}
-              type="warning"
-              confirmText="OK"
-            />
-
-            {/* Hidden full-size share card for sharp html2canvas capture (preview above is scaled). */}
-            {shareCardTestimonial && (
-              <div
-                aria-hidden="true"
-                style={{
-                  position: 'fixed',
-                  left: -10000,
-                  top: 0,
-                  width: CARD_W,
-                  height: 'auto',
-                  opacity: 0,
-                  pointerEvents: 'none',
-                  zIndex: -1,
-                  overflow: 'hidden',
-                }}
-              >
-                <TransformationCardContent
-                  ref={shareCardRef}
-                  testimonial={shareCardTestimonial}
-                  userName={shareCardUserName}
-                />
-              </div>
-            )}
+                </div>
+              )}
           </div>
+        )}
+
+        {/* Approval hint — team members only */}
+        {!editable && testimonial?.status === 'pending' && (
+          <p className="text-xs text-amber-700 font-medium bg-amber-100 rounded-xl px-3 py-2 text-center flex items-center justify-center gap-1.5">
+            <Mail className="h-3.5 w-3.5 shrink-0" />
+            Approval email sent to you — click Approve or Reject in the email
+          </p>
+        )}
+        {!editable && (testimonial?.status === 'rejected' || testimonial?.coachRejected) && (
+          <p className="text-xs text-red-700 font-medium bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-center flex items-center justify-center gap-1.5">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            Rejected — not accepted by coach
+          </p>
+        )}
+
+        {/* No testimonial — team view only (Mine always has Add slots above) */}
+        {!editable && !testimonial && (
+          <div className="flex items-center gap-2 py-1">
+            <AlertCircle className="h-4 w-4 text-gray-400 flex-shrink-0" />
+            <p className="text-xs text-gray-500 italic">No testimonial uploaded yet</p>
+          </div>
+        )}
+
+        {expandedPhoto && (
+          <FullscreenProfilePhotoViewer
+            isOpen
+            src={expandedPhoto.url}
+            alt={expandedPhoto.label}
+            title={expandedPhoto.label}
+            onClose={() => setExpandedPhoto(null)}
+            onViewProfile={user?.userId != null ? () => {
+              setExpandedPhoto(null);
+              setProfileOpen(true);
+            } : undefined}
+          />
+        )}
+        <TeamMemberProfileModal
+          isOpen={profileOpen}
+          onClose={() => setProfileOpen(false)}
+          memberEmail={user?.email || user?.Email}
+          memberUserId={user?.userId}
+          apiBaseUrl={getApiBaseUrl()}
+        />
+        <CustomAlertModal
+          isOpen={Boolean(videoSizeAlert)}
+          onClose={() => setVideoSizeAlert(null)}
+          title="Video too large"
+          message={videoSizeAlert}
+          type="warning"
+          confirmText="OK"
+        />
+
+        {/* Hidden full-size share card for sharp html2canvas capture (preview above is scaled). */}
+        {shareCardTestimonial && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'fixed',
+              left: -10000,
+              top: 0,
+              width: CARD_W,
+              height: 'auto',
+              opacity: 0,
+              pointerEvents: 'none',
+              zIndex: -1,
+              overflow: 'hidden',
+            }}
+          >
+            <TransformationCardContent
+              ref={shareCardRef}
+              testimonial={shareCardTestimonial}
+              userName={shareCardUserName}
+            />
+          </div>
+        )}
+      </div>
     </div>
-      );
+  );
 }
 
-      export default function CoachTestimonialsPage({user, reloadSignal = 0, tabVisitKey = 0}) {
+export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisitKey = 0 }) {
   const [teamRows, setTeamRows] = useState([]);
-      const [mineRow, setMineRow] = useState(null);
-      const [loading, setLoading] = useState(true);
-      const [error, setError] = useState(null);
-      const [hasDownline, setHasDownline] = useState(false);
+  const [coCoachRow, setCoCoachRow] = useState(null);
+  const [mineRow, setMineRow] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [hasDownline, setHasDownline] = useState(false);
 
-      const [uploadFilter, setUploadFilter] = useState(UPLOAD_FILTERS.ALL);
-      const [searchQuery, setSearchQuery] = useState('');
-      const [isSearchOpen, setIsSearchOpen] = useState(false);
-      const [listReloadKey, setListReloadKey] = useState(0);
-      const [highlightedSuggestion, setHighlightedSuggestion] = useState(-1);
+  const [uploadFilter, setUploadFilter] = useState(UPLOAD_FILTERS.ALL);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [listReloadKey, setListReloadKey] = useState(0);
+  const [highlightedSuggestion, setHighlightedSuggestion] = useState(-1);
 
-      const [teamPerformanceByUserId, setTeamPerformanceByUserId] = useState({ });
-      /** Unfiltered unified Team size for tab badge — never overwritten by filters. */
-      const [teamMemberCount, setTeamMemberCount] = useState(null);
-      const [teamLoading, setTeamLoading] = useState(false);
-      const [teamPagination, setTeamPagination] = useState({
-        page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0,
+  const [teamPerformanceByUserId, setTeamPerformanceByUserId] = useState({});
+  /** Unfiltered unified Team size for tab badge — never overwritten by filters. */
+  const [teamMemberCount, setTeamMemberCount] = useState(null);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [teamPagination, setTeamPagination] = useState({
+    page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0,
   });
-      const [teamUploadCounts, setTeamUploadCounts] = useState({
-        fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
+  const [teamUploadCounts, setTeamUploadCounts] = useState({
+    fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
   });
-      const [loadingMore, setLoadingMore] = useState(false);
-      const loadMoreSentinelRef = useRef(null);
-      const scrollArmedRef = useRef(false);
-      const sentinelVisibleRef = useRef(false);
-      const batchSettledAtRef = useRef(0);
-      const loadGenerationRef = useRef(0);
-      const pageCacheRef = useRef(new Map());
-      const inFlightRef = useRef(new Map());
-      const mineRowRef = useRef(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMoreSentinelRef = useRef(null);
+  const scrollArmedRef = useRef(false);
+  const sentinelVisibleRef = useRef(false);
+  const batchSettledAtRef = useRef(0);
+  const loadGenerationRef = useRef(0);
+  const pageCacheRef = useRef(new Map());
+  const inFlightRef = useRef(new Map());
+  const mineRowRef = useRef(null);
 
-      const coachId = user?.userId || user?.id || null;
-      const userName = user?.userName || user?.displayName || user?.name || null;
-      const profileImage = user?.profileImage || user?.photoURL || null;
-      const phoneNumber = user?.phoneNumber || user?.PhoneNumber || null;
-      mineRowRef.current = mineRow;
+  const coachId = user?.userId || user?.id || null;
+  const userName = user?.userName || user?.displayName || user?.name || null;
+  const profileImage = user?.profileImage || user?.photoURL || null;
+  const phoneNumber = user?.phoneNumber || user?.PhoneNumber || null;
+  mineRowRef.current = mineRow;
 
   const buildMineRow = useCallback(async () => {
     if (!coachId) return null;
-      const userPayload = {
-        userId: coachId,
+    const userPayload = {
+      userId: coachId,
       userName,
       profileImage,
       phoneNumber,
     };
-      try {
+    try {
       const [testimonial, video, profileResult] = await Promise.all([
-      getMyTestimonial(coachId),
+        getMyTestimonial(coachId),
         getMyVideoTestimonial(coachId).catch(() => null),
-      getProfile({userId: coachId, cacheBust: true }).catch(() => null),
+        getProfile({ userId: coachId, cacheBust: true }).catch(() => null),
       ]);
       const latestWeightKg = profileResult?.success && profileResult?.data?.latestWeight != null
-      ? Number(profileResult.data.latestWeight)
-      : NaN;
+        ? Number(profileResult.data.latestWeight)
+        : NaN;
       if (Number.isFinite(latestWeightKg) && latestWeightKg > 0) {
         userPayload.latestWeightKg = latestWeightKg;
       }
       // New users with Left/Centre/Right: Left defaults into Before and After until a real After upload.
-      const leftUrl = profileResult?.success
-      ? profileResult?.data?.transformationPhotos?.left
-      : null;
+      const hideCancelledPhoto = isCancelledPhotoHidden(coachId);
+      const leftUrl = hideCancelledPhoto
+        ? null
+        : (profileResult?.success
+          ? profileResult?.data?.transformationPhotos?.left
+          : null);
       const seeded = seedMineTestimonialFromProfileSlots(testimonial, {
         leftUrl,
         weightKg: Number.isFinite(latestWeightKg) ? latestWeightKg : null,
       });
       if (!seeded && !video) {
-        return {user: userPayload, testimonial: null };
+        return { user: userPayload, testimonial: null };
       }
       const merged = {
         ...(seeded || {
@@ -2675,63 +2661,70 @@ function MemberCard({
           recoveredHealthIssues: [],
         }),
         id: seeded?.id ?? testimonial?.id ?? video?.testimonialId ?? null,
-      videoStatus: video?.videoStatus ?? seeded?.videoStatus ?? testimonial?.videoStatus ?? 'none',
-      videoVerifiedAt: video?.videoVerifiedAt ?? seeded?.videoVerifiedAt ?? testimonial?.videoVerifiedAt ?? null,
+        videoStatus: video?.videoStatus ?? seeded?.videoStatus ?? testimonial?.videoStatus ?? 'none',
+        videoVerifiedAt: video?.videoVerifiedAt ?? seeded?.videoVerifiedAt ?? testimonial?.videoVerifiedAt ?? null,
       };
-      return {user: userPayload, testimonial: merged };
+      if (hideCancelledPhoto && merged.status !== 'verified') {
+        merged.beforeImageUrl = null;
+        merged.afterImageUrl = null;
+        merged.beforeImagePath = null;
+        merged.afterImagePath = null;
+        merged.photosFromProfileSeed = false;
+      }
+      return { user: userPayload, testimonial: merged };
     } catch {
-      return {user: userPayload, testimonial: null };
+      return { user: userPayload, testimonial: null };
     }
   }, [coachId, userName, profileImage, phoneNumber]);
 
   /** Refresh Mine card only — no full-page loading skeleton (used after photo/video save). */
   const refreshMineRow = useCallback(async (patchedTestimonial = null) => {
     if (!coachId) return;
-      if (patchedTestimonial) {
-        setMineRow((prev) => ({
-          user: prev?.user || {
-            userId: coachId,
-            userName,
-            profileImage,
-            phoneNumber,
-          },
-          testimonial: (() => {
-            const merged = { ...(prev?.testimonial || {}), ...patchedTestimonial };
-            if (hasStoredTransformationBefore(merged) || !merged.beforeImageUrl) {
-              merged.photosFromProfileSeed = false;
-            }
-            return merged;
-          })(),
-        }));
+    if (patchedTestimonial) {
+      setMineRow((prev) => ({
+        user: prev?.user || {
+          userId: coachId,
+          userName,
+          profileImage,
+          phoneNumber,
+        },
+        testimonial: (() => {
+          const merged = { ...(prev?.testimonial || {}), ...patchedTestimonial };
+          if (hasStoredTransformationBefore(merged) || !merged.beforeImageUrl) {
+            merged.photosFromProfileSeed = false;
+          }
+          return merged;
+        })(),
+      }));
       return;
     }
-      try {
+    try {
       const mine = await buildMineRow();
       setMineRow(mine);
     } catch {
-        // Keep existing card if refresh fails.
-      }
+      // Keep existing card if refresh fails.
+    }
   }, [coachId, buildMineRow, userName, profileImage, phoneNumber]);
 
   const loadDirectAndMine = useCallback(async () => {
     if (!coachId) return;
-      if (isCaptureFlowBusy()) return;
-      const generation = loadGenerationRef.current + 1;
-      loadGenerationRef.current = generation;
-      const isFirstLoad = mineRowRef.current == null;
-      if (isFirstLoad) {
-        setLoading(true);
+    if (isCaptureFlowBusy()) return;
+    const generation = loadGenerationRef.current + 1;
+    loadGenerationRef.current = generation;
+    const isFirstLoad = mineRowRef.current == null;
+    if (isFirstLoad) {
+      setLoading(true);
       setError(null);
     }
-      pageCacheRef.current.clear();
-      setTeamMemberCount(null);
+    pageCacheRef.current.clear();
+    setTeamMemberCount(null);
     setListReloadKey((key) => key + 1);
-      try {
+    try {
       // First page only (limit 5): all direct members first, then full-team members.
       // Mine must still load if team list fails (e.g. pending DB migration).
       const [teamOutcome, mineOutcome] = await Promise.allSettled([
-      listForCoach(coachId, {scope: 'team', page: 1, limit: TEAM_PAGE_SIZE }),
-      buildMineRow(),
+        listForCoach(coachId, { scope: 'team', page: 1, limit: TEAM_PAGE_SIZE, order: 'upload-priority' }),
+        buildMineRow(),
       ]);
       if (generation !== loadGenerationRef.current) return;
 
@@ -2741,25 +2734,27 @@ function MemberCard({
 
       if (teamOutcome.status === 'fulfilled') {
         const teamResult = teamOutcome.value;
-      const team = Array.isArray(teamResult?.data) ? teamResult.data : [];
-      pageCacheRef.current.set(`team||${UPLOAD_FILTERS.ALL}|1`, teamResult);
-      setTeamRows(team);
-      setTeamPagination(teamResult?.pagination || {
-        page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: team.length,
+        const team = Array.isArray(teamResult?.data) ? teamResult.data : [];
+        pageCacheRef.current.set(`priority||${UPLOAD_FILTERS.ALL}|1`, teamResult);
+        setTeamRows(team);
+        setCoCoachRow(teamResult?.coCoach || null);
+        setTeamPagination(teamResult?.pagination || {
+          page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: team.length,
         });
-      setTeamUploadCounts(teamResult?.uploadCounts || {
-        fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
+        setTeamUploadCounts(teamResult?.uploadCounts || {
+          fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
         });
-      const total = teamResult?.pagination?.total ?? team.length;
-      setTeamMemberCount(total);
+        const total = teamResult?.pagination?.total ?? team.length;
+        setTeamMemberCount(total);
         setHasDownline(total > 0);
       } else {
         setTeamRows([]);
-      setTeamPagination({page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
-      setTeamMemberCount(0);
-      setHasDownline(false);
-      if (isFirstLoad && mineOutcome.status !== 'fulfilled') {
-        setError(teamOutcome.reason?.message || 'Failed to load testimonials');
+        setCoCoachRow(null);
+        setTeamPagination({ page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
+        setTeamMemberCount(0);
+        setHasDownline(false);
+        if (isFirstLoad && mineOutcome.status !== 'fulfilled') {
+          setError(teamOutcome.reason?.message || 'Failed to load testimonials');
         }
       }
     } catch (err) {
@@ -2771,158 +2766,162 @@ function MemberCard({
       }
     }
 
-      // Deferred: per-coach team compliance badges from team-report
-      getTeamTestimonialReport(coachId)
+    // Deferred: per-coach team compliance badges from team-report
+    getTeamTestimonialReport(coachId)
       .then((teamReport) => {
         if (generation !== loadGenerationRef.current || !teamReport) return;
-      setTeamPerformanceByUserId(teamReport.teamPerformanceByUserId ?? { });
+        setTeamPerformanceByUserId(teamReport.teamPerformanceByUserId ?? {});
       })
       .catch(() => { });
   }, [coachId, buildMineRow]);
 
-  useEffect(() => {loadDirectAndMine(); }, [loadDirectAndMine, tabVisitKey]);
+  useEffect(() => { loadDirectAndMine(); }, [loadDirectAndMine, tabVisitKey]);
 
   // Soft-refresh Mine after edit modal so pending OTP UI appears (no full loading flash)
   useEffect(() => {
     if (!reloadSignal) return;
-      let cancelled = false;
+    let cancelled = false;
     (async () => {
       try {
         const mine = await buildMineRow();
-      if (!cancelled) setMineRow(mine);
-      if (!cancelled && hasDownline) {
-        getTeamTestimonialReport(coachId)
-          .then((report) => {
-            if (!cancelled) {
-              setTeamPerformanceByUserId(report.teamPerformanceByUserId ?? {});
-            }
-          })
-          .catch(() => { });
+        if (!cancelled) setMineRow(mine);
+        if (!cancelled && hasDownline) {
+          getTeamTestimonialReport(coachId)
+            .then((report) => {
+              if (!cancelled) {
+                setTeamPerformanceByUserId(report.teamPerformanceByUserId ?? {});
+              }
+            })
+            .catch(() => { });
         }
       } catch {
         // keep existing card data if soft refresh fails
       }
     })();
-    return () => {cancelled = true; };
+    return () => { cancelled = true; };
   }, [reloadSignal, buildMineRow, hasDownline, coachId]);
 
   const resetTeamSearch = useCallback(() => {
-        setSearchQuery('');
-      setIsSearchOpen(false);
-      setHighlightedSuggestion(-1);
-      setUploadFilter(UPLOAD_FILTERS.ALL);
+    setSearchQuery('');
+    setIsSearchOpen(false);
+    setHighlightedSuggestion(-1);
+    setUploadFilter(UPLOAD_FILTERS.ALL);
   }, []);
 
-      // ── Derived state ──────────────────────────────────────────────────────────
+  // ── Derived state ──────────────────────────────────────────────────────────
 
-      const uploadCounts = teamUploadCounts;
-      const filteredRows = teamRows;
+  const uploadCounts = teamUploadCounts;
+  const filteredRows = teamRows;
 
-      const nameSuggestions = useMemo(
+  const nameSuggestions = useMemo(
     () => buildSearchSuggestions(teamRows, searchQuery),
-      [teamRows, searchQuery],
-      );
+    [teamRows, searchQuery],
+  );
 
-      const activePagination = teamPagination;
+  const activePagination = teamPagination;
 
   const loadMoreTeam = useCallback(async () => {
     if (!hasDownline || loadingMore || loading || teamLoading) return;
-      if (!activePagination.hasMore) return;
-      scrollArmedRef.current = false;
-      const nextPage = (activePagination.page || 1) + 1;
-      const cacheKey = `team|${normalizeSearchQuery(searchQuery)}|${uploadFilter}|${nextPage}`;
-      if (pageCacheRef.current.has(cacheKey)) {
+    if (!activePagination.hasMore) return;
+    scrollArmedRef.current = false;
+    const nextPage = (activePagination.page || 1) + 1;
+    const cacheKey = `priority|${normalizeSearchQuery(searchQuery)}|${uploadFilter}|${nextPage}`;
+    if (pageCacheRef.current.has(cacheKey)) {
       const cached = pageCacheRef.current.get(cacheKey);
       setTeamRows((prev) => mergeUniqueMemberRows(prev, cached.data));
       setTeamPagination(cached.pagination);
       batchSettledAtRef.current = Date.now();
       return;
     }
-      if (inFlightRef.current.has(cacheKey)) return;
+    if (inFlightRef.current.has(cacheKey)) return;
 
-      setLoadingMore(true);
-      const promise = listForCoach(coachId, {
-        scope: 'team',
+    setLoadingMore(true);
+    const promise = listForCoach(coachId, {
+      scope: 'team',
       page: nextPage,
       limit: TEAM_PAGE_SIZE,
       search: normalizeSearchQuery(searchQuery),
       uploadFilter,
+      order: 'upload-priority',
     });
-      inFlightRef.current.set(cacheKey, promise);
-      try {
+    inFlightRef.current.set(cacheKey, promise);
+    try {
       const result = await promise;
       pageCacheRef.current.set(cacheKey, result);
       const pageData = Array.isArray(result?.data) ? result.data : [];
       setTeamRows((prev) => mergeUniqueMemberRows(prev, pageData));
-      setTeamPagination(result.pagination || {page: nextPage, totalPages: nextPage, hasMore: false, hasPrevious: nextPage > 1 });
+      setTeamPagination(result.pagination || { page: nextPage, totalPages: nextPage, hasMore: false, hasPrevious: nextPage > 1 });
       if (result.uploadCounts) setTeamUploadCounts(result.uploadCounts);
     } catch (err) {
-        setError(err.message || 'Failed to load more');
+      setError(err.message || 'Failed to load more');
     } finally {
-        inFlightRef.current.delete(cacheKey);
+      inFlightRef.current.delete(cacheKey);
       batchSettledAtRef.current = Date.now();
       scrollArmedRef.current = false;
       setLoadingMore(false);
     }
   }, [
-      hasDownline, loadingMore, loading, teamLoading, activePagination,
-      searchQuery, uploadFilter, coachId,
-      ]);
+    hasDownline, loadingMore, loading, teamLoading, activePagination,
+    searchQuery, uploadFilter, coachId,
+  ]);
 
-      // Refetch page 1 when search or upload filter changes.
-      const prevTeamFetchRef = useRef({listReloadKey, searchQuery, uploadFilter});
-      const teamRowsCountRef = useRef(0);
-      teamRowsCountRef.current = teamRows.length;
+  // Refetch page 1 when search or upload filter changes.
+  const prevTeamFetchRef = useRef({ listReloadKey, searchQuery, uploadFilter });
+  const teamRowsCountRef = useRef(0);
+  teamRowsCountRef.current = teamRows.length;
   useEffect(() => {
     if (!coachId || !hasDownline) {
-        prevTeamFetchRef.current = { listReloadKey, searchQuery, uploadFilter };
+      prevTeamFetchRef.current = { listReloadKey, searchQuery, uploadFilter };
       return undefined;
     }
-      const prev = prevTeamFetchRef.current;
-      const reloadChanged = prev.listReloadKey !== listReloadKey;
-      const queryUnchanged = prev.searchQuery === searchQuery && prev.uploadFilter === uploadFilter;
-      prevTeamFetchRef.current = {listReloadKey, searchQuery, uploadFilter};
+    const prev = prevTeamFetchRef.current;
+    const reloadChanged = prev.listReloadKey !== listReloadKey;
+    const queryUnchanged = prev.searchQuery === searchQuery && prev.uploadFilter === uploadFilter;
+    prevTeamFetchRef.current = { listReloadKey, searchQuery, uploadFilter };
 
     if (!reloadChanged && queryUnchanged && teamRowsCountRef.current > 0) {
       return undefined;
     }
 
-      const normalizedSearch = normalizeSearchQuery(searchQuery);
-      const cacheKey = `team|${normalizedSearch}|${uploadFilter}|1`;
-      if (pageCacheRef.current.has(cacheKey) && !reloadChanged) {
+    const normalizedSearch = normalizeSearchQuery(searchQuery);
+    const cacheKey = `priority|${normalizedSearch}|${uploadFilter}|1`;
+    if (pageCacheRef.current.has(cacheKey) && !reloadChanged) {
       const cached = pageCacheRef.current.get(cacheKey);
       setTeamRows(Array.isArray(cached?.data) ? cached.data : []);
-      setTeamPagination(cached.pagination || {page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
+      setCoCoachRow(cached?.coCoach || null);
+      setTeamPagination(cached.pagination || { page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
       if (cached.uploadCounts) setTeamUploadCounts(cached.uploadCounts);
       return undefined;
     }
 
-      let cancelled = false;
-      const delay = reloadChanged ? 0 : 300;
-      if (teamRowsCountRef.current === 0 || !queryUnchanged) {
-        setTeamLoading(true);
+    let cancelled = false;
+    const delay = reloadChanged ? 0 : 300;
+    if (teamRowsCountRef.current === 0 || !queryUnchanged) {
+      setTeamLoading(true);
     }
 
     const timer = setTimeout(async () => {
       try {
         const result = await listForCoach(coachId, {
-        scope: 'team',
-      page: 1,
-      limit: TEAM_PAGE_SIZE,
-      search: normalizedSearch,
-      uploadFilter,
+          scope: 'team',
+          page: 1,
+          limit: TEAM_PAGE_SIZE,
+          search: normalizedSearch,
+          uploadFilter,
+          order: 'upload-priority',
         });
-      if (cancelled) return;
-      pageCacheRef.current.set(cacheKey, result);
-      const pageData = Array.isArray(result?.data) ? result.data : [];
-      const pagination = result.pagination || {page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 };
-      const isUnfilteredList = (!uploadFilter || uploadFilter === UPLOAD_FILTERS.ALL)
-      && !normalizedSearch;
-      setTeamRows(pageData);
-      setTeamPagination(pagination);
-      if (result.uploadCounts) setTeamUploadCounts(result.uploadCounts);
-      if (isUnfilteredList && Number.isFinite(pagination.total)) {
-        setTeamMemberCount(pagination.total);
+        if (cancelled) return;
+        pageCacheRef.current.set(cacheKey, result);
+        const pageData = Array.isArray(result?.data) ? result.data : [];
+        const pagination = result.pagination || { page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 };
+        const isUnfilteredList = (!uploadFilter || uploadFilter === UPLOAD_FILTERS.ALL)
+          && !normalizedSearch;
+        setTeamRows(pageData);
+        setCoCoachRow(result?.coCoach || null);
+        setTeamPagination(pagination);
+        if (result.uploadCounts) setTeamUploadCounts(result.uploadCounts);
+        if (isUnfilteredList && Number.isFinite(pagination.total)) {
+          setTeamMemberCount(pagination.total);
         }
       } catch (err) {
         if (!cancelled) setError(err?.message || 'Failed to load team');
@@ -2931,40 +2930,40 @@ function MemberCard({
       }
     }, delay);
     return () => {
-        cancelled = true;
+      cancelled = true;
       clearTimeout(timer);
     };
   }, [
-      searchQuery, uploadFilter, coachId,
-      hasDownline, listReloadKey,
-      ]);
+    searchQuery, uploadFilter, coachId,
+    hasDownline, listReloadKey,
+  ]);
 
   // Strict 5-member batch scroll pagination:
   // Stops at every 5 members and waits for a real scroll past the 450ms settle window
   // before loading the next batch of 5 (never cascades on momentum or tall screens).
   useEffect(() => {
     if (!hasDownline || loading) {
-        scrollArmedRef.current = false;
+      scrollArmedRef.current = false;
       sentinelVisibleRef.current = false;
       return undefined;
     }
-      scrollArmedRef.current = false;
-      batchSettledAtRef.current = Date.now();
+    scrollArmedRef.current = false;
+    batchSettledAtRef.current = Date.now();
 
     const onUserScroll = () => {
       if (Date.now() - batchSettledAtRef.current < 450) return;
       scrollArmedRef.current = true;
       if (sentinelVisibleRef.current && activePagination.hasMore && !loadingMore && !teamLoading) {
         scrollArmedRef.current = false;
-      void loadMoreTeam();
+        void loadMoreTeam();
       }
     };
 
-      window.addEventListener('scroll', onUserScroll, {passive: true, capture: true });
-      window.addEventListener('touchmove', onUserScroll, {passive: true });
-      window.addEventListener('wheel', onUserScroll, {passive: true });
+    window.addEventListener('scroll', onUserScroll, { passive: true, capture: true });
+    window.addEventListener('touchmove', onUserScroll, { passive: true });
+    window.addEventListener('wheel', onUserScroll, { passive: true });
     return () => {
-        window.removeEventListener('scroll', onUserScroll, { capture: true });
+      window.removeEventListener('scroll', onUserScroll, { capture: true });
       window.removeEventListener('touchmove', onUserScroll);
       window.removeEventListener('wheel', onUserScroll);
     };
@@ -2972,11 +2971,11 @@ function MemberCard({
 
   useEffect(() => {
     if (!hasDownline || loading || !activePagination.hasMore) {
-        sentinelVisibleRef.current = false;
+      sentinelVisibleRef.current = false;
       return undefined;
     }
-      const node = loadMoreSentinelRef.current;
-      if (!node) return undefined;
+    const node = loadMoreSentinelRef.current;
+    if (!node) return undefined;
     const observer = new IntersectionObserver((entries) => {
       const visible = Boolean(entries[0]?.isIntersecting);
       sentinelVisibleRef.current = visible;
@@ -2985,233 +2984,252 @@ function MemberCard({
       if (Date.now() - batchSettledAtRef.current < 450) return;
       scrollArmedRef.current = false;
       void loadMoreTeam();
-    }, {rootMargin: '0px', threshold: 0.25 });
-      observer.observe(node);
+    }, { rootMargin: '0px', threshold: 0.25 });
+    observer.observe(node);
     return () => observer.disconnect();
   }, [hasDownline, loading, activePagination.hasMore, loadMoreTeam, filteredRows.length]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
   const handleUploadToggle = useCallback((next) => {
-        setUploadFilter((current) => toggleStatusFilter(current, next));
+    setUploadFilter((current) => toggleStatusFilter(current, next));
   }, []);
 
   const handleSearchChange = useCallback((value) => {
-        setSearchQuery(value);
-      setIsSearchOpen(true);
-      setHighlightedSuggestion(-1);
+    setSearchQuery(value);
+    setIsSearchOpen(true);
+    setHighlightedSuggestion(-1);
   }, []);
 
   const handleSelectNameSuggestion = useCallback((row) => {
     const name = row?.user?.userName || '';
-      setSearchQuery(name);
-      setIsSearchOpen(false);
-      setHighlightedSuggestion(-1);
+    setSearchQuery(name);
+    setIsSearchOpen(false);
+    setHighlightedSuggestion(-1);
   }, []);
 
   const handleSearchKeyDown = useCallback((event) => {
     const hasQuery = normalizeSearchQuery(searchQuery).length > 0;
-      if (!hasQuery) return;
+    if (!hasQuery) return;
 
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
       if (!nameSuggestions.length) return;
       setIsSearchOpen(true);
       setHighlightedSuggestion((prev) => (prev < nameSuggestions.length - 1 ? prev + 1 : 0));
       return;
     }
-      if (event.key === 'ArrowUp') {
-        event.preventDefault();
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
       if (!nameSuggestions.length) return;
       setIsSearchOpen(true);
       setHighlightedSuggestion((prev) => (prev > 0 ? prev - 1 : nameSuggestions.length - 1));
       return;
     }
-      if (event.key === 'Enter') {
-        event.preventDefault();
+    if (event.key === 'Enter') {
+      event.preventDefault();
       if (highlightedSuggestion >= 0 && nameSuggestions[highlightedSuggestion]) {
         handleSelectNameSuggestion(nameSuggestions[highlightedSuggestion]);
       } else {
         setIsSearchOpen(false);
-      setHighlightedSuggestion(-1);
+        setHighlightedSuggestion(-1);
       }
       return;
     }
-      if (event.key === 'Escape') {
-        setIsSearchOpen(false);
+    if (event.key === 'Escape') {
+      setIsSearchOpen(false);
       setHighlightedSuggestion(-1);
     }
   }, [searchQuery, nameSuggestions, highlightedSuggestion, handleSelectNameSuggestion]);
 
   const hasActiveSearch = normalizeSearchQuery(searchQuery).length > 0;
-      const hasActiveUploadFilter = uploadFilter && uploadFilter !== UPLOAD_FILTERS.ALL;
-      const showTeamChrome = hasDownline;
-      const showPageSkeleton = shouldShowTestimonialsPageSkeleton(loading, mineRow);
-      const showSearchLoading = teamLoading;
-      const totalMembers = activePagination.total ?? filteredRows.length;
+  const hasActiveUploadFilter = uploadFilter && uploadFilter !== UPLOAD_FILTERS.ALL;
+  const showTeamChrome = hasDownline;
+  const showPageSkeleton = shouldShowTestimonialsPageSkeleton(loading, mineRow);
+  const showSearchLoading = teamLoading;
+  const totalMembers = activePagination.total ?? filteredRows.length;
 
-      return (
-      <div className="max-w-lg mx-auto px-4 pt-4 pb-24 space-y-4">
+  return (
+    <div className="max-w-lg mx-auto px-4 pt-4 pb-24 space-y-4">
 
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-green-700" />
-            <h1 className="text-lg font-bold text-gray-900">Transformation</h1>
-          </div>
-          <TouchFeedbackButton
-            onClick={() => { loadDirectAndMine(); }}
-            disabled={loading || teamLoading}
-            className="p-2 rounded-full text-gray-500 hover:text-green-700 hover:bg-green-50 transition-colors"
-            ariaLabel="Refresh"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading || teamLoading ? 'animate-spin' : ''}`} />
-          </TouchFeedbackButton>
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Users className="h-5 w-5 text-green-700" />
+          <h1 className="text-lg font-bold text-gray-900">Transformation</h1>
         </div>
+        <TouchFeedbackButton
+          onClick={() => { loadDirectAndMine(); }}
+          disabled={loading || teamLoading}
+          className="p-2 rounded-full text-gray-500 hover:text-green-700 hover:bg-green-50 transition-colors"
+          ariaLabel="Refresh"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading || teamLoading ? 'animate-spin' : ''}`} />
+        </TouchFeedbackButton>
+      </div>
 
-        {/* States */}
-        {showPageSkeleton && (
-          <div className="space-y-3 animate-pulse">
-            <div className="h-32 bg-gray-100 rounded-2xl" />
-            <div className="h-6 bg-gray-100 rounded-xl w-3/4" />
-            <div className="h-6 bg-gray-100 rounded-xl w-1/2" />
-          </div>
-        )}
+      {/* States */}
+      {showPageSkeleton && (
+        <div className="space-y-3 animate-pulse">
+          <div className="h-32 bg-gray-100 rounded-2xl" />
+          <div className="h-6 bg-gray-100 rounded-xl w-3/4" />
+          <div className="h-6 bg-gray-100 rounded-xl w-1/2" />
+        </div>
+      )}
 
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-700">{error}</div>
-        )}
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-700">{error}</div>
+      )}
 
-        {/* Mine card (editable) */}
-        {!showPageSkeleton && mineRow && (
-          <MemberCard
-            key={mineRow.user.userId}
-            row={mineRow}
-            teamStats={resolveRowTeamUploadPerformance({
-              row: mineRow,
-              teamScope: TEAM_SCOPES.MINE,
-              loggedInCoachId: coachId,
-              teamPerformanceByUserId,
-              reportType: 'photo',
-            })}
-            editable
-            userId={mineRow.user.userId}
-            coachId={coachId}
-            onMineRefresh={refreshMineRow}
-            onOtpVerified={() => loadDirectAndMine()}
-          />
-        )}
+      {/* Mine card (editable) */}
+      {!showPageSkeleton && mineRow && (
+        <MemberCard
+          key={mineRow.user.userId}
+          row={mineRow}
+          teamStats={resolveRowTeamUploadPerformance({
+            row: mineRow,
+            teamScope: TEAM_SCOPES.MINE,
+            loggedInCoachId: coachId,
+            teamPerformanceByUserId,
+            reportType: 'photo',
+          })}
+          editable
+          userId={mineRow.user.userId}
+          coachId={coachId}
+          onMineRefresh={refreshMineRow}
+          onOtpVerified={() => loadDirectAndMine()}
+        />
+      )}
 
-        {!showPageSkeleton && !error && !mineRow && !showTeamChrome && (
-          <div className="text-center py-12 text-gray-400">
-            <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
-            <p className="font-medium">Unable to load your transformation</p>
-          </div>
-        )}
+      {!showPageSkeleton && !error && !mineRow && !showTeamChrome && (
+        <div className="text-center py-12 text-gray-400">
+          <Users className="h-12 w-12 mx-auto mb-3 opacity-30" />
+          <p className="font-medium">Unable to load your transformation</p>
+        </div>
+      )}
 
-        {/* Team Members right after Mine (only when downline members exist) */}
-        {!showPageSkeleton && showTeamChrome && (
-          <div className="pt-2 space-y-3">
-            <div className="flex items-center justify-between border-t border-gray-200 pt-4">
-              <div>
-                <h2 className="text-base font-bold text-gray-900">
-                  Team Members{teamMemberCount != null ? ` (${teamMemberCount})` : ''}
-                </h2>
-                <p className="text-[11px] text-gray-400 leading-snug">
-                  Direct team members first, followed by full team members.
-                </p>
-              </div>
+      {!showPageSkeleton && coCoachRow && (
+        <MemberCard
+          key={`co-coach-${coCoachRow.user.userId}`}
+          row={coCoachRow}
+          teamStats={resolveRowTeamUploadPerformance({
+            row: coCoachRow,
+            teamScope: TEAM_SCOPES.DIRECT,
+            loggedInCoachId: coachId,
+            teamPerformanceByUserId,
+            reportType: 'photo',
+          })}
+          editable={false}
+          userId={coCoachRow.user.userId}
+          coachId={coachId}
+        />
+      )}
+
+      {/* Team Members right after Mine and co-coach (only when downline members exist) */}
+      {!showPageSkeleton && showTeamChrome && (
+        <div className="pt-2 space-y-3">
+          <div className="flex items-center justify-between border-t border-gray-200 pt-4">
+            <div>
+              <h2 className="text-base font-bold text-gray-900">
+                Team Members{teamMemberCount != null ? ` (${teamMemberCount})` : ''}
+              </h2>
+              <p className="text-[11px] text-gray-400 leading-snug">
+                Direct team is shown first. Scroll to load the full team.
+              </p>
             </div>
+          </div>
 
-            <div className="space-y-2">
-              <div className="relative">
-                <p className="text-xs font-semibold text-gray-600 mb-1.5">Search user name</p>
-                <TestimonialSearchBar
-                  variant="name"
-                  value={searchQuery}
-                  onChange={handleSearchChange}
-                  suggestions={nameSuggestions}
-                  isOpen={isSearchOpen}
-                  onOpenChange={setIsSearchOpen}
-                  highlightedIndex={highlightedSuggestion}
-                  onHighlightChange={setHighlightedSuggestion}
-                  onSelectSuggestion={handleSelectNameSuggestion}
-                  onKeyDown={handleSearchKeyDown}
-                />
-              </div>
-              {hasActiveSearch && (
+          <div className="space-y-2">
+            <div className="relative">
+              <p className="text-xs font-semibold text-gray-600 mb-1.5">Search user name</p>
+              <TestimonialSearchBar
+                variant="name"
+                value={searchQuery}
+                onChange={handleSearchChange}
+                suggestions={nameSuggestions}
+                isOpen={isSearchOpen}
+                onOpenChange={setIsSearchOpen}
+                highlightedIndex={highlightedSuggestion}
+                onHighlightChange={setHighlightedSuggestion}
+                onSelectSuggestion={handleSelectNameSuggestion}
+                onKeyDown={handleSearchKeyDown}
+              />
+            </div>
+            {hasActiveSearch && (
+              <button
+                type="button"
+                onClick={resetTeamSearch}
+                className="text-xs font-semibold text-green-700 hover:text-green-800"
+              >
+                Clear search
+              </button>
+            )}
+          </div>
+
+          {showSearchLoading && (
+            <div className="py-6">
+              <LoadingSpinner context="normal" />
+              <p className="text-center text-sm text-gray-500 mt-2">Searching team…</p>
+            </div>
+          )}
+
+          {!showSearchLoading && !error && filteredRows.length === 0 && !activePagination.hasMore && (
+            <div className="text-center py-10 text-gray-400">
+              <Users className="h-10 w-10 mx-auto mb-2 opacity-30" />
+              <p className="font-medium text-sm">
+                {hasActiveSearch
+                  ? 'No matching members found.'
+                  : hasActiveUploadFilter
+                    ? 'No records match the selected filter.'
+                    : 'No team members found.'}
+              </p>
+              {hasActiveSearch ? (
                 <button
                   type="button"
                   onClick={resetTeamSearch}
-                  className="text-xs font-semibold text-green-700 hover:text-green-800"
+                  className="mt-3 text-sm font-semibold text-green-700 hover:text-green-800"
                 >
                   Clear search
                 </button>
+              ) : null}
+            </div>
+          )}
+
+          {!showSearchLoading && filteredRows.map((row) => (
+            <MemberCard
+              key={row.user.userId}
+              row={row}
+              teamStats={resolveRowTeamUploadPerformance({
+                row,
+                teamScope: TEAM_SCOPES.TEAM,
+                loggedInCoachId: coachId,
+                teamPerformanceByUserId,
+                reportType: 'photo',
+              })}
+              editable={false}
+              userId={row.user.userId}
+              coachId={coachId}
+            />
+          ))}
+
+          {!showSearchLoading && activePagination.hasMore && (
+            <div ref={loadMoreSentinelRef} className="py-4 flex flex-col items-center gap-1 text-center">
+              {loadingMore ? (
+                <>
+                  <LoadingSpinner context="normal" />
+                  <p className="text-xs text-gray-500">Loading next 5 members…</p>
+                </>
+              ) : (
+                <p className="text-xs font-medium text-gray-400">
+                  {activePagination.section === 'direct'
+                    ? 'Direct team shown. Scroll to load the full team.'
+                    : `Showing ${filteredRows.length} of ${totalMembers} · scroll down for next ${Math.min(TEAM_PAGE_SIZE, Math.max(1, totalMembers - filteredRows.length))}`}
+                </p>
               )}
             </div>
-
-            {showSearchLoading && (
-              <div className="py-6">
-                <LoadingSpinner context="normal" />
-                <p className="text-center text-sm text-gray-500 mt-2">Searching team…</p>
-              </div>
-            )}
-
-            {!showSearchLoading && !error && filteredRows.length === 0 && (
-              <div className="text-center py-10 text-gray-400">
-                <Users className="h-10 w-10 mx-auto mb-2 opacity-30" />
-                <p className="font-medium text-sm">
-                  {hasActiveSearch
-                    ? 'No matching members found.'
-                    : hasActiveUploadFilter
-                      ? 'No records match the selected filter.'
-                      : 'No team members found.'}
-                </p>
-                {hasActiveSearch ? (
-                  <button
-                    type="button"
-                    onClick={resetTeamSearch}
-                    className="mt-3 text-sm font-semibold text-green-700 hover:text-green-800"
-                  >
-                    Clear search
-                  </button>
-                ) : null}
-              </div>
-            )}
-
-            {!showSearchLoading && filteredRows.map((row) => (
-              <MemberCard
-                key={row.user.userId}
-                row={row}
-                teamStats={resolveRowTeamUploadPerformance({
-                  row,
-                  teamScope: TEAM_SCOPES.TEAM,
-                  loggedInCoachId: coachId,
-                  teamPerformanceByUserId,
-                  reportType: 'photo',
-                })}
-                editable={false}
-                userId={row.user.userId}
-                coachId={coachId}
-              />
-            ))}
-
-            {!showSearchLoading && activePagination.hasMore && (
-              <div ref={loadMoreSentinelRef} className="py-4 flex flex-col items-center gap-1 text-center">
-                {loadingMore ? (
-                  <>
-                    <LoadingSpinner context="normal" />
-                    <p className="text-xs text-gray-500">Loading next 5 members…</p>
-                  </>
-                ) : (
-                  <p className="text-xs font-medium text-gray-400">
-                    Showing {filteredRows.length} of {totalMembers} · scroll down for next {Math.min(TEAM_PAGE_SIZE, Math.max(1, totalMembers - filteredRows.length))}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      );
+          )}
+        </div>
+      )}
+    </div>
+  );
 }

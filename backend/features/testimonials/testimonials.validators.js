@@ -231,6 +231,7 @@ export function validateListForCoach(query) {
     search: normalized.search,
     healthIssue: normalized.healthIssue,
     uploadFilter: normalized.uploadFilter,
+    order: normalized.order,
   };
 }
 

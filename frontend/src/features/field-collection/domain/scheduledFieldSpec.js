@@ -150,3 +150,20 @@ export function buildScheduledFieldUpdate(fieldKey, rawValue) {
 
   return { ok: false, error: 'This field cannot be saved here.' };
 }
+
+/**
+ * Simple, clear notice explaining why locked fields must be filled today.
+ */
+export function blockingPromptBanner(prompts = []) {
+  const list = Array.isArray(prompts) ? prompts : [];
+  const isMulti = list.length > 1;
+  const hasScheduledOverdue = list.some((item) => item?.phase === 'scheduled');
+  if (hasScheduledOverdue) {
+    return isMulti
+      ? 'You have used all your allowed skips or time for these fields. They are mandatory today — please fill them in to continue.'
+      : 'You have used all your allowed skips or time for this field. It is mandatory today — please fill it in to continue.';
+  }
+  return isMulti
+    ? 'These details are mandatory now. Please fill them in to continue.'
+    : 'This detail is mandatory now. Please fill it in to continue.';
+}

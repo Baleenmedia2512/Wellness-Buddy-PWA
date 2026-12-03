@@ -69,10 +69,16 @@ export default function AppNavTabs({
 
     const activeEl = root.querySelector('[aria-current="page"]');
     if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-      // Keep Reports / late tabs visible after page remount.
+      // Only scroll into view if the active tab is actually clipped outside the strip.
       requestAnimationFrame(() => {
-        activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
-        savedNavScrollLeft = root.scrollLeft;
+        const left = activeEl.offsetLeft;
+        const right = left + activeEl.offsetWidth;
+        const viewLeft = root.scrollLeft;
+        const viewRight = viewLeft + root.clientWidth;
+        if (left < viewLeft || right > viewRight) {
+          activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+          savedNavScrollLeft = root.scrollLeft;
+        }
       });
     }
     return undefined;
@@ -82,7 +88,7 @@ export default function AppNavTabs({
     <div
       ref={scrollerRef}
       className="max-w-lg mx-auto px-0.5 xxs:px-1 xs:px-2 flex items-center justify-around overflow-x-auto scrollbar-hide w-full"
-      style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
+      style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
     >
       {allow('home') && (
         <NavTabButton
