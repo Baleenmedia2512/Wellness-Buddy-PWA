@@ -110,7 +110,7 @@ const WorkingPhysicalCentreField = ({ userId, value, onChange }) => {
         htmlFor="working-physical-centre-trigger"
         className="block text-sm font-medium text-gray-700 mb-1"
       >
-        Working Club
+        Club Code
       </label>
       {loading ? (
         <p className="text-xs text-gray-500 mt-1">Loading clubs...</p>
