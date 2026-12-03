@@ -2274,9 +2274,15 @@ async function readBeforePhotoBytes(beforeRef) {
   }
 }
 
-async function copyBeforePhotoToAfter(existing, userId) {
+/**
+ * @param {object} existing
+ * @param {number} userId
+ * @param {string|null} [beforePathOverride] - Before file uploaded in this same request.
+ *   Must be used in preference to the stored DB path, which may be stale or missing.
+ */
+async function copyBeforePhotoToAfter(existing, userId, beforePathOverride = null) {
   if (!displayedPairNeedsAfterCopy(existing)) return existing;
-  const beforeRef = existing.before_image_path ?? existing.beforeImagePath;
+  const beforeRef = beforePathOverride || existing.before_image_path || existing.beforeImagePath;
   const bytes = await readBeforePhotoBytes(beforeRef);
   if (!bytes || bytes.length < 32) {
     throw new Error('Could not read Before photo to create After for coach approval.');
@@ -2350,8 +2356,33 @@ export async function submitAllEdits(rawBody) {
     if (stored) existing = stored;
   }
 
+  // Upload the Before the member just sent BEFORE any Before→After copy. Otherwise the copy
+  // reads the old stored path (possibly missing from storage) and ignores the new photo.
+  const ts = Date.now();
+  const isCollageUpload = Boolean(
+    slots.has('before')
+    && slots.has('after')
+    && payload.beforeImageBase64
+    && payload.afterImageBase64
+    && payload.beforeImageBase64 === payload.afterImageBase64,
+  );
+  const isManualUpload = payload.uploadSource === 'manual';
+  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
+  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
+  const photoUpdates = {};
+
+  if (slots.has('before') && payload.beforeImageBase64) {
+    const beforePath = storagePath(payload.userId, beforePrefix, ts);
+    await repo.uploadImage(payload.beforeImageBase64, beforePath);
+    photoUpdates.beforeImagePath = beforePath;
+  }
+
   if (payload.submitForApproval && existing && displayedPairNeedsAfterCopy(existing)) {
-    const copied = await copyBeforePhotoToAfter(existing, payload.userId);
+    const copied = await copyBeforePhotoToAfter(
+      existing,
+      payload.userId,
+      photoUpdates.beforeImagePath ?? null,
+    );
     if (copied) existing = copied;
   }
 
@@ -2408,25 +2439,7 @@ export async function submitAllEdits(rawBody) {
     };
   }
 
-  // Upload new photos
-  const ts = Date.now();
-  const isCollageUpload = Boolean(
-    slots.has('before')
-    && slots.has('after')
-    && payload.beforeImageBase64
-    && payload.afterImageBase64
-    && payload.beforeImageBase64 === payload.afterImageBase64,
-  );
-  const isManualUpload = payload.uploadSource === 'manual';
-  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
-  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
-  const photoUpdates = {};
-
-  if (slots.has('before') && payload.beforeImageBase64) {
-    const beforePath = storagePath(payload.userId, beforePrefix, ts);
-    await repo.uploadImage(payload.beforeImageBase64, beforePath);
-    photoUpdates.beforeImagePath = beforePath;
-  }
+  // Upload new After photo (Before was uploaded above, before the copy step).
   if (slots.has('after') && payload.afterImageBase64) {
     const afterPath = storagePath(payload.userId, afterPrefix, ts);
     await repo.uploadImage(payload.afterImageBase64, afterPath);
@@ -2481,7 +2494,11 @@ export async function submitAllEdits(rawBody) {
   // so coach OTP can start (weight/duration-only edits used to save with otpSent:false).
   if (payload.submitForApproval && !photoNeedsOtp && hasRealBeforePhoto(existing)) {
     if (displayedPairNeedsAfterCopy(existing)) {
-      const copied = await copyBeforePhotoToAfter(existing, payload.userId);
+      const copied = await copyBeforePhotoToAfter(
+        existing,
+        payload.userId,
+        photoUpdates.beforeImagePath ?? null,
+      );
       if (copied) existing = copied;
     }
     const retryBefore = photoUpdates.beforeImagePath ?? existing.before_image_path;
