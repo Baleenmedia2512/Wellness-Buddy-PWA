@@ -1670,6 +1670,8 @@ function MemberCard({
         return;
       }
       clearDrafts();
+      // A real submit supersedes any earlier cancel, so the pending photo must not be hidden on reload.
+      clearCancelledPhotoHidden(userId);
       // Show OTP immediately from submit response; refresh media/profile in background.
       if (otpSent || patched?.hasPendingOtp) {
         setUnifiedOtpDismissed(false);
@@ -1733,15 +1735,21 @@ function MemberCard({
     )
   );
 
+  // The waiting panel closes only when the server reports the photo as verified.
+  // Refresh / tab-focus reloads data but must not hide a pending approval.
+  useEffect(() => {
+    if (testimonialStatus === 'verified') {
+      setSubmitDone(false);
+      setUnifiedOtpVerified(true);
+    }
+  }, [testimonialStatus]);
+
   const handleRefreshApprovalStatus = useCallback(async () => {
-    setSubmitDone(false);
-    setUnifiedOtpVerified(true);
     clearCancelledPhotoHidden(userId);
     if (typeof onMineRefresh === 'function') {
       await onMineRefresh();
     }
-    onOtpVerified?.();
-  }, [onOtpVerified, onMineRefresh, testimonial, userId]);
+  }, [onMineRefresh, userId]);
 
   const handleUnifiedOtpClose = useCallback(async () => {
     setUnifiedOtpDismissed(true);
@@ -2664,7 +2672,8 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         videoStatus: video?.videoStatus ?? seeded?.videoStatus ?? testimonial?.videoStatus ?? 'none',
         videoVerifiedAt: video?.videoVerifiedAt ?? seeded?.videoVerifiedAt ?? testimonial?.videoVerifiedAt ?? null,
       };
-      if (hideCancelledPhoto && merged.status !== 'verified') {
+      // Only hide profile-seeded / reverted photos. A pending upload the server already stored stays visible until approved.
+      if (hideCancelledPhoto && merged.status !== 'verified' && !hasStoredTransformationBefore(merged)) {
         merged.beforeImageUrl = null;
         merged.afterImageUrl = null;
         merged.beforeImagePath = null;

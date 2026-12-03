@@ -21,6 +21,8 @@ import {
   shouldShowPreviousNewEmailCards,
 } from './domain/emailPreviousCard.rules.js';
 import {
+  isSelfApprovalAllowed,
+  isSelfCoachLink,
   resolveOtpRecipientIds,
   toPositiveUserId,
 } from './domain/otpRecipient.rules.js';
@@ -126,17 +128,24 @@ function issueCoachDecision(hoursFromNow = TESTIMONIAL_OTP_VALIDITY_HOURS) {
  *   source: 'coach'|'co-coach'|null,
  * }|null>}
  */
+const SELF_COACH_LINK_MESSAGE =
+  'Your coach link points to your own account, so approval cannot be sent. Please ask admin to assign a different coach.';
+
 async function resolveVerificationRecipient(userId) {
   const userInfo = await repo.findCoachIdForUser(userId);
   if (!userInfo) return null;
 
+  // A self-linked CoachId is not a real sponsor: ignore it and look for a co-coach instead.
+  const selfLinked = !isSelfApprovalAllowed() && isSelfCoachLink(userId, userInfo.coachId);
+  const memberCoachId = selfLinked ? null : userInfo.coachId;
+
   let coCoachPartnerId = null;
-  if (!toPositiveUserId(userInfo.coachId)) {
+  if (!toPositiveUserId(memberCoachId)) {
     coCoachPartnerId = await repo.findCoCoachPartnerId(userId);
   }
 
   const { recipientId, source } = resolveOtpRecipientIds({
-    memberCoachId: userInfo.coachId,
+    memberCoachId,
     coCoachPartnerId,
   });
 
@@ -146,6 +155,7 @@ async function resolveVerificationRecipient(userId) {
       coachId: null,
       coachInfo: null,
       source: null,
+      selfLinked,
     };
   }
 
@@ -167,6 +177,7 @@ async function resolveVerificationRecipient(userId) {
 
 function requireVerificationRecipient(recipient, message) {
   if (!recipient?.coachId) {
+    if (recipient?.selfLinked) throw new ValidationError(422, SELF_COACH_LINK_MESSAGE);
     throw new ValidationError(400, message);
   }
   return recipient;
@@ -2837,6 +2848,9 @@ export async function resendUnifiedOtp(rawBody) {
   }
 
   const recipient = await resolveVerificationRecipient(userId);
+  if (recipient?.selfLinked) {
+    throw new ValidationError(422, SELF_COACH_LINK_MESSAGE);
+  }
   if (!recipient?.coachId) {
     throw new ValidationError(422, 'You do not have a sponsor or co-coach assigned yet.');
   }

@@ -2,6 +2,7 @@
  * Centralized approval workflow: transformation testimonial photo/video approval.
  */
 import { registerApprovalWorkflow } from '../domain/workflowRegistry.js';
+import { isSelfApprovalAllowed } from '../../testimonials/domain/otpRecipient.rules.js';
 
 export const APPROVAL_TYPE_TESTIMONIAL = 'testimonial';
 
@@ -10,6 +11,8 @@ export function registerTestimonialWorkflow() {
     label: 'Transformation Story',
     defaultExpiresInMs: 24 * 60 * 60 * 1000,
     allowMultiplePending: true,
+    // Dev/test only: production never allows a member to approve their own transformation.
+    allowSelfApproval: isSelfApprovalAllowed(),
     async authorizeApprover({ request, actor }) {
       const { findCoachIdForUser, findById, findByUserId } = await import(
         '../../testimonials/testimonials.repository.js'
