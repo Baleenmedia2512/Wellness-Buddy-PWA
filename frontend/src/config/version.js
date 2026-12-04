@@ -86,7 +86,7 @@ export const APP_VERSION = {
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
   // App Store Transporter target: 3.5.6 (90).
   IOS_BUILD_NUMBER: 90,
-  
+
   // Release name (for Play Store / App Store)
   RELEASE_NAME: 'Version 3.5.9',
   
