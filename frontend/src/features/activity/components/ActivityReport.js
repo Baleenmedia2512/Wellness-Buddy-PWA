@@ -16,7 +16,10 @@ import {
   formatActivityReportMemberType,
   formatActivityReportTime,
 } from '../utils/activityReportShareText';
-import { enrichActivityReportWeightDeltas } from '../utils/activityReportWeightDelta';
+import {
+  enrichActivityReportWeightDeltas,
+  formatActivityReportWeightDelta,
+} from '../utils/activityReportWeightDelta';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
   activeActivityReportTableFilters,
@@ -40,7 +43,6 @@ import ActivityReportHiddenUsersModal from './ActivityReportHiddenUsersModal';
 import ActivityReportHideUserMenu from './ActivityReportHideUserMenu';
 import ActivityReportMemberNameCell from './ActivityReportMemberNameCell';
 import TeamMemberProfileModal from '../../../shared/components/TeamMemberProfileModal';
-import { computeWeightDiff } from '../../weight/services/weightFormService';
 
 const DEFAULT_PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -82,20 +84,21 @@ const ACTIVITY_TYPES = [
 /** Returns '—' for null, undefined, empty string, or the literal string "N/A" */
 const display = (val) => (!val || val === 'N/A') ? '—' : val;
 
-/** Green ↓ when weight dropped vs prior log; red ↑ when it rose. */
+/** Green ↓ when weight dropped vs prior log; red ↑ when it rose, with delta in kg/g. */
 function ActivityReportWeightCell({ weight, previousWeight }) {
-  const diff = computeWeightDiff(weight, previousWeight);
+  const diff = formatActivityReportWeightDelta(weight, previousWeight);
   return (
     <td className="px-4 py-3 text-sm font-semibold text-blue-600 whitespace-nowrap">
       <span className="inline-flex items-center gap-1">
         <span>{weight}</span>
         {diff ? (
           <span
-            className={diff.gained ? 'text-red-500' : 'text-green-500'}
-            title={`${diff.gained ? '+' : '−'}${diff.abs.toFixed(2)} kg`}
-            aria-label={diff.gained ? 'Weight increased' : 'Weight reduced'}
+            className={`inline-flex items-center gap-0.5 text-xs font-medium ${diff.gained ? 'text-red-500' : 'text-green-500'}`}
+            title={`${diff.gained ? '+' : '−'}${diff.amountLabel}`}
+            aria-label={`${diff.gained ? 'Weight increased' : 'Weight reduced'} by ${diff.amountLabel}`}
           >
-            {diff.arrow}
+            <span>{diff.arrow}</span>
+            <span>{diff.amountLabel}</span>
           </span>
         ) : null}
       </span>
