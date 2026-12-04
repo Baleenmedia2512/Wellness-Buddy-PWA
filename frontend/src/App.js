@@ -8579,7 +8579,6 @@ function WellnessValleyApp() {
     exclusiveOverlay = (
       <div className="ios-full-page bg-gray-50">
         <Header
-          navOnly
           {...sharedHeaderNavProps}
           activePage={null}
         />
