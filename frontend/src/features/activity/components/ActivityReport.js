@@ -43,8 +43,14 @@ import ActivityReportHiddenUsersModal from './ActivityReportHiddenUsersModal';
 import ActivityReportHideUserMenu from './ActivityReportHideUserMenu';
 import ActivityReportMemberNameCell from './ActivityReportMemberNameCell';
 import TeamMemberProfileModal from '../../../shared/components/TeamMemberProfileModal';
+import {
+  ACTIVITY_REPORT_PAGE_SIZE,
+  buildActivityReportPageNumbers,
+  emptyActivityReportPagination,
+  resolveActivityReportPageState,
+} from '../utils/activityReportPagination';
 
-const DEFAULT_PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = ACTIVITY_REPORT_PAGE_SIZE;
 const SEARCH_DEBOUNCE_MS = 300;
 
 function mapRoleForApi(userRole) {
@@ -60,14 +66,7 @@ function isBootstrapUnsupportedResponse(data) {
 }
 
 function emptyPagination(page = 1, pageSize = DEFAULT_PAGE_SIZE) {
-  return {
-    totalRecords: 0,
-    totalPages: 0,
-    currentPage: page,
-    pageSize,
-    hasNextPage: false,
-    hasPreviousPage: false,
-  };
+  return emptyActivityReportPagination(page, pageSize);
 }
 
 // Activity type metadata
@@ -249,25 +248,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     }
   }, []);
 
-  const applyPaginationMeta = useCallback((data, fallbackPage = 1) => {
-    if (data?.pagination) {
-      setPagination(data.pagination);
-      if (data.pagination.currentPage) {
-        setCurrentPage(data.pagination.currentPage);
-      }
-      return;
-    }
-    const records = Array.isArray(data?.records) ? data.records : [];
-    setPagination({
-      totalRecords: records.length,
-      totalPages: records.length > 0 ? 1 : 0,
-      currentPage: fallbackPage,
-      pageSize: itemsPerPage,
-      hasNextPage: false,
-      hasPreviousPage: false,
-    });
-  }, [itemsPerPage]);
-
   const activeScopeLabel = useMemo(() => {
     const option = TEAM_SCOPE_OPTIONS.find((o) => o.value === teamScope);
     if (!option) return '';
@@ -334,16 +314,23 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     applyReportMeta(summaryData);
     setMemberSummaries(memberData.members || []);
     setMemberStats(memberData.stats || null);
-    const records = enrichActivityReportWeightDeltas(detailData.records || []);
-    setDetailRecords(records);
-    applyPaginationMeta(detailData, 1);
+    const enrichedRecords = enrichActivityReportWeightDeltas(detailData.records || []);
+    const resolved = resolveActivityReportPageState(
+      enrichedRecords,
+      detailData.pagination,
+      1,
+      itemsPerPage,
+    );
+    setDetailRecords(resolved.records);
+    setPagination(resolved.pagination);
+    setCurrentPage(resolved.pagination.currentPage);
     detailCacheRef.current.set(
       detailCacheKey(
         detailActivity, 1, pageParams.search, pageParams.sort, pageParams.sortDir, tableFilters, attendanceStatus,
       ),
-      { records, pagination: detailData.pagination || emptyPagination(1) },
+      { records: resolved.records, pagination: resolved.pagination },
     );
-  }, [apiBaseUrl, buildReportParams, applyReportMeta, applyPaginationMeta, paginationQuery, detailCacheKey, tableFilters, attendanceStatus]);
+  }, [apiBaseUrl, buildReportParams, applyReportMeta, itemsPerPage, paginationQuery, detailCacheKey, tableFilters, attendanceStatus]);
 
   const fetchDetails = useCallback(async (activityType, {
     signal,
@@ -395,8 +382,13 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         throw new Error(data.message || 'Failed to fetch activity details');
       }
 
-      const records = enrichActivityReportWeightDeltas(data.records || []);
-      const pageMeta = data.pagination || emptyPagination(page);
+      const enrichedRecords = enrichActivityReportWeightDeltas(data.records || []);
+      const resolved = resolveActivityReportPageState(
+        enrichedRecords,
+        data.pagination,
+        page,
+        itemsPerPage,
+      );
       if (data.availableFilters && typeof data.availableFilters === 'object') {
         setAvailableFilters({
           ...emptyActivityReportFilterOptions(),
@@ -409,10 +401,10 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           clubName: data.availableClubs,
         }));
       }
-      detailCacheRef.current.set(cacheKey, { records, pagination: pageMeta });
-      setDetailRecords(records);
-      setPagination(pageMeta);
-      setCurrentPage(pageMeta.currentPage || page);
+      detailCacheRef.current.set(cacheKey, { records: resolved.records, pagination: resolved.pagination });
+      setDetailRecords(resolved.records);
+      setPagination(resolved.pagination);
+      setCurrentPage(resolved.pagination.currentPage);
     } catch (err) {
       if (err.name === 'AbortError') return;
       setError(err.message || 'Failed to load activity details');
@@ -1070,8 +1062,10 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const totalPages = pagination.totalPages || 0;
   const totalRecords = pagination.totalRecords || 0;
   const pageSize = pagination.pageSize || itemsPerPage;
-  const showingFrom = totalRecords === 0 ? 0 : ((pagination.currentPage || currentPage) - 1) * pageSize + 1;
-  const showingTo = Math.min((pagination.currentPage || currentPage) * pageSize, totalRecords);
+  const activePage = pagination.currentPage || currentPage;
+  const showingFrom = totalRecords === 0 ? 0 : (activePage - 1) * pageSize + 1;
+  const showingTo = Math.min(activePage * pageSize, totalRecords);
+  const pageNumbers = buildActivityReportPageNumbers(activePage, totalPages);
   const categorySummary = activityReportCategoryCounts(
     attendanceStatus,
     summary,
@@ -1328,27 +1322,45 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
               </table>
             </div>
 
-            {/* Pagination */}
+            {/* Pagination (10 records per page when > 10 records) */}
             {totalPages > 1 && (
-              <div className="p-4 border-t border-gray-200 flex items-center justify-between">
-                <p className="text-sm text-gray-600">
+              <div className="px-3 py-3 sm:px-4 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <p className="text-sm text-gray-600 tabular-nums">
                   Showing {showingFrom} to {showingTo} of {totalRecords} records
                 </p>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1 flex-wrap justify-end">
                   <TouchFeedbackButton
-                    onClick={() => handlePageChange(currentPage - 1)}
-                    disabled={!pagination.hasPreviousPage || detailLoading || currentPage <= 1}
-                    className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={() => handlePageChange(activePage - 1)}
+                    disabled={!pagination.hasPreviousPage || detailLoading || activePage <= 1}
+                    className="px-2.5 py-1.5 text-xs sm:text-sm font-medium border border-gray-200 rounded-lg bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Previous
                   </TouchFeedbackButton>
-                  <span className="text-sm text-gray-600">
-                    Page {pagination.currentPage || currentPage} of {totalPages}
-                  </span>
+                  {pageNumbers.map((item, idx) => (
+                    item === '…' ? (
+                      <span key={`gap-${idx}`} className="px-1 text-xs text-gray-400">
+                        …
+                      </span>
+                    ) : (
+                      <TouchFeedbackButton
+                        key={item}
+                        onClick={() => handlePageChange(item)}
+                        disabled={detailLoading}
+                        aria-current={item === activePage ? 'page' : undefined}
+                        className={`min-w-[2rem] px-2 py-1.5 text-xs sm:text-sm font-semibold border rounded-lg disabled:opacity-50 ${
+                          item === activePage
+                            ? 'bg-green-600 text-white border-green-600'
+                            : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                        }`}
+                      >
+                        {item}
+                      </TouchFeedbackButton>
+                    )
+                  ))}
                   <TouchFeedbackButton
-                    onClick={() => handlePageChange(currentPage + 1)}
-                    disabled={!pagination.hasNextPage || detailLoading || currentPage >= totalPages}
-                    className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={() => handlePageChange(activePage + 1)}
+                    disabled={!pagination.hasNextPage || detailLoading || activePage >= totalPages}
+                    className="px-2.5 py-1.5 text-xs sm:text-sm font-medium border border-gray-200 rounded-lg bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Next
                   </TouchFeedbackButton>
