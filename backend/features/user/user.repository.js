@@ -667,6 +667,46 @@ export async function updateUserByEmail(email, updateData) {
   return data || [];
 }
 
+function isMissingCoachSelfieColumn(error) {
+  return /CoachSelfieVideoPath/i.test(String(error?.message || error || ''));
+}
+
+/**
+ * Storage path for the 30s selfie-with-coach clip. Null when unset or the
+ * column has not been migrated yet.
+ * @param {string|number} userId
+ * @returns {Promise<string|null>}
+ */
+export async function getCoachSelfieVideoPath(userId) {
+  try {
+    const row = await findByUserId(userId, '"CoachSelfieVideoPath"');
+    const path = row?.CoachSelfieVideoPath;
+    return typeof path === 'string' && path.trim() ? path.trim() : null;
+  } catch (err) {
+    if (isMissingCoachSelfieColumn(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * @param {string|number} userId
+ * @param {string|null} path
+ */
+export async function setCoachSelfieVideoPath(userId, path) {
+  try {
+    await updateUserById(userId, { CoachSelfieVideoPath: path });
+  } catch (err) {
+    if (isMissingCoachSelfieColumn(err)) {
+      const missing = new Error(
+        'Profile video storage is not ready. Run backend/migrations/add_coach_selfie_video_path.sql',
+      );
+      missing.status = 503;
+      throw missing;
+    }
+    throw err;
+  }
+}
+
 export async function updateUserById(userId, updateData) {
   const db = getMysqlClient();
   const { error } = await db
