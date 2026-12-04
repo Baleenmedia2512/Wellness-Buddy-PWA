@@ -3,7 +3,10 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { enrichActivityReportWeightDeltas } from '../activityReportWeightDelta.js';
+import {
+  enrichActivityReportWeightDeltas,
+  formatActivityReportWeightDelta,
+} from '../activityReportWeightDelta.js';
 
 describe('enrichActivityReportWeightDeltas', () => {
   it('infers previousWeight from earlier same-user rows when API omits it', () => {
@@ -28,5 +31,40 @@ describe('enrichActivityReportWeightDeltas', () => {
     ]);
     assert.equal(rows[0].previousWeight, 72);
     assert.equal(rows[1].previousWeight, 71);
+  });
+});
+
+describe('formatActivityReportWeightDelta', () => {
+  it('shows grams when change is less than 1 kg', () => {
+    assert.deepEqual(formatActivityReportWeightDelta(56.05, 56.3), {
+      gained: false,
+      abs: 56.3 - 56.05,
+      arrow: '↓',
+      amountLabel: '250 g',
+    });
+    assert.deepEqual(formatActivityReportWeightDelta(67.7, 67.55), {
+      gained: true,
+      abs: 67.7 - 67.55,
+      arrow: '↑',
+      amountLabel: '150 g',
+    });
+  });
+
+  it('shows kg when change is 1 kg or more (including float edge cases)', () => {
+    const exact1Kg = formatActivityReportWeightDelta(67.7, 68.7);
+    assert.equal(exact1Kg.gained, false);
+    assert.equal(exact1Kg.arrow, '↓');
+    assert.equal(exact1Kg.amountLabel, '1 kg');
+
+    const gainedKg = formatActivityReportWeightDelta(137.5, 136);
+    assert.equal(gainedKg.gained, true);
+    assert.equal(gainedKg.arrow, '↑');
+    assert.equal(gainedKg.amountLabel, '1.5 kg');
+  });
+
+  it('returns null when previousWeight is missing or diff is negligible', () => {
+    assert.equal(formatActivityReportWeightDelta(53.2, null), null);
+    assert.equal(formatActivityReportWeightDelta(53.2, 53.2), null);
+    assert.equal(formatActivityReportWeightDelta(53.204, 53.2), null);
   });
 });
