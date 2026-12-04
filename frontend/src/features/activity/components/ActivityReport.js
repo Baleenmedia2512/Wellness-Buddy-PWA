@@ -590,8 +590,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       clearTimeout(timer);
       controller.abort();
     };
-  // intentionally omit selectedActivity — tab switches use handleActivityClick
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // intentionally omit selectedActivity — tab switches use handleActivityClick
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, sortColumn, sortDirection, tableFiltersKey, roleReady, user?.id, apiBaseUrl, summary]);
 
   const handleRefresh = () => {
@@ -761,9 +761,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     activityAvailable: true,
   });
 
-  /** Long-press Hide User works for any member (Posted or Not Posted) in Direct or Full team. */
-  const canHideTeamMembers = canManageHidden
-    && (teamScope === TEAM_SCOPES.DIRECT || teamScope === TEAM_SCOPES.FULL);
+  /** Hide User works on both Posted and Not Posted tables. */
+  const canHideInactiveUsers = canManageHidden;
 
   const showUnhideButton = canManageHidden && hiddenCount > 0;
 
@@ -1276,7 +1275,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     <tr key={`${record.userId}-${record.date}-${record.time}-${index}`} className="hover:bg-gray-50">
                       <ActivityReportMemberNameCell
                         record={record}
-                        canHide={canHideTeamMembers && Number(record.userId) !== Number(user?.id)}
+                        canHide={canManageHidden && Number(record.userId) !== Number(user?.id)}
                         onOpenHideMenu={setHideMenu}
                         onOpenProfile={setProfileUserId}
                       />

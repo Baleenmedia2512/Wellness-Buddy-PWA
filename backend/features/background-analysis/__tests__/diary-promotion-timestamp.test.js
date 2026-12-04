@@ -175,6 +175,30 @@ describe('toDiaryEntry spurious driver Z stays on the IST calendar day', () => {
     assert.match(weightTime, /5:00\s*AM/i);
   });
 
+  it('early-morning food after 2026-10-30 keeps IST wall clock (05:16 AM, not 10:46 AM)', () => {
+    const food = toDiaryEntry('food', {
+      ID: 26575,
+      CreatedAt: '2026-12-03T05:16:07.156Z',
+      AnalysisData: '{"foods":[{"name":"Vritilife Triphala (Digestive Health)"}]}',
+      TotalCalories: 0,
+      TotalProtein: 0,
+      TotalCarbs: 0,
+      TotalFat: 0,
+      TotalFiber: 0,
+      CaptureID: '27127',
+    }, { timezoneIana: IANA_IST });
+
+    assert.equal(food.capturedAt, '2026-12-02T23:46:07.156Z');
+    assert.equal(timestampToCalendarYmd(food.capturedAt, IANA_IST), '2026-12-03');
+    const foodTime = new Date(food.capturedAt).toLocaleString('en-US', {
+      timeZone: IANA_IST,
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+    assert.match(foodTime, /5:16\s*AM/i);
+  });
+
   it('morning driver Z stays 10:46 AM IST on the same day', () => {
     const entry = toDiaryEntry('education', {
       Id: 9,

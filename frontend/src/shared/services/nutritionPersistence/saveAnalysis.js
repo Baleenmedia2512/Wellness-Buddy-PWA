@@ -5,7 +5,7 @@ import { transformToBackgroundServiceFormat } from './transformAnalysisFormat';
 import { resolveTeamUserId } from './userIdLookup';
 import { isDemoUser, saveDemoMeal } from './demoMealStore';
 import { debugLog } from '../../utils/logger.js';
-import { toStorageThumbnail } from '../../utils/storageThumbnail.js';
+import { toStorageThumbnail, DIARY_STORAGE_THUMB_OPTIONS } from '../../utils/storageThumbnail.js';
 
 const parseSaveResponse = async (res) => {
   const ct = res.headers.get('content-type');
@@ -27,9 +27,9 @@ export async function saveNutritionAnalysis({
 }) {
   const apiBaseUrl = process.env.REACT_APP_API_BASE_URL;
   try {
-    // Persist a tiny thumb in DB; callers keep the analysis-size image in memory for AI/share.
+    // Persist a clear diary copy (~800 px) in DB; callers keep the analysis-size image in memory for AI/share.
     const storageImage = imageBase64
-      ? await toStorageThumbnail(imageBase64)
+      ? await toStorageThumbnail(imageBase64, DIARY_STORAGE_THUMB_OPTIONS)
       : null;
 
     if (isDemoUser(userId, userEmail)) {

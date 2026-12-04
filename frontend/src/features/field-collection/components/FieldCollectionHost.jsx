@@ -24,6 +24,8 @@ import OnboardingEntryFieldsPage from './OnboardingEntryFieldsPage';
 import OnboardingProfileIntroPage from './OnboardingProfileIntroPage';
 import FieldCollectionPrompt from './FieldCollectionPrompt';
 
+const ENABLE_TRANSFORMATION_PHOTOS_STEP = false;
+
 export default function FieldCollectionHost({
   user,
   apiBaseUrl,
@@ -81,19 +83,24 @@ export default function FieldCollectionHost({
         confirmedMissingPosition.current = false;
       }
       if (data?.step === 'photos') {
-        let photosComplete = readTransformationPhotosComplete(userId);
-        if (!photosComplete) {
-          try {
-            const profile = await fetchProfile({ userId });
-            if (gen !== generation.current) return data;
-            photosComplete = hasCompleteTransformationPhotos(profile?.data?.transformationPhotos);
-            if (photosComplete) rememberTransformationPhotosComplete(userId);
-          } catch {
-            photosComplete = false;
-          }
-        }
-        if (shouldSuppressPhotosStep(data?.step, photosComplete)) {
+        if (!ENABLE_TRANSFORMATION_PHOTOS_STEP) {
+          // Transformation photos onboarding prompt is hidden — do not ask new users.
           data = { ...data, step: 'done' };
+        } else {
+          let photosComplete = readTransformationPhotosComplete(userId);
+          if (!photosComplete) {
+            try {
+              const profile = await fetchProfile({ userId });
+              if (gen !== generation.current) return data;
+              photosComplete = hasCompleteTransformationPhotos(profile?.data?.transformationPhotos);
+              if (photosComplete) rememberTransformationPhotosComplete(userId);
+            } catch {
+              photosComplete = false;
+            }
+          }
+          if (shouldSuppressPhotosStep(data?.step, photosComplete)) {
+            data = { ...data, step: 'done' };
+          }
         }
       }
       planRef.current = data;
@@ -199,12 +206,16 @@ export default function FieldCollectionHost({
       />
     );
   }
-  if (plan.step === 'scheduled' && plan.scheduled) {
+  if (plan.step === 'scheduled' && (plan.scheduledFields?.length || plan.scheduled)) {
+    const prompts = plan.scheduledFields?.length ? plan.scheduledFields : [plan.scheduled];
+    const promptKey = prompts.map((item) => `${item.key}:${item.mode}`).join(',');
     return (
       <FieldCollectionPrompt
-        key={plan.scheduled.key}
+        key={promptKey}
         user={user}
-        prompt={plan.scheduled}
+        prompt={prompts[0]}
+        prompts={prompts}
+        skippableFields={plan.skippableFields || []}
         apiBaseUrl={apiBaseUrl}
         onDone={load}
       />

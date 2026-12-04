@@ -4,7 +4,7 @@ import { Images, X } from 'lucide-react';
 
 const STEPS = [
   'Tap "Create transformation image through ChatGPT".',
-  'Enter Before weight, After weight, and time, then tap "Create ChatGPT image".',
+  'Enter Before weight, After weight, and Duration, then tap "Create ChatGPT Image Button".',
   'ChatGPT opens with your prompt ready.',
   'Upload 2 photos (Before & After) and send.',
   'Download the result image and upload it here.',
@@ -38,12 +38,12 @@ export default function HowToCreateCollageModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-5 space-y-4 text-left"
+        className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-4 space-y-3 text-left"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
-          <h3 id="how-to-create-collage-title" className="text-base font-bold text-gray-900">
-            To create image like this
+          <h3 id="how-to-create-collage-title" className="text-sm font-bold text-gray-900 leading-snug">
+            To Create Image Like this, Follow the Instructions Given Below
           </h3>
           <button
             type="button"
@@ -55,18 +55,20 @@ export default function HowToCreateCollageModal({
           </button>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-gray-50 p-2.5 flex flex-col items-center">
+        <div className="rounded-2xl bg-white p-2.5 flex flex-col items-center">
           <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400 mb-1.5">
             Sample image
           </span>
           <img
             src="/transformation-collage-sample.jpg"
             alt="Sample transformation collage"
-            className="max-h-64 w-auto rounded-xl object-contain shadow-sm"
+            className="max-h-[24vh] w-auto rounded-xl object-contain shadow-sm"
           />
         </div>
 
-        <ol className="space-y-2">
+        <p className="text-sm font-bold text-gray-900">Instructions</p>
+
+        <ol className="space-y-1.5">
           {STEPS.map((step, idx) => (
             <li key={idx} className="flex items-start gap-2.5 text-xs text-gray-700 leading-snug">
               <span className="h-5 w-5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold flex items-center justify-center shrink-0">
@@ -77,7 +79,7 @@ export default function HowToCreateCollageModal({
           ))}
         </ol>
 
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           <button
             type="button"
             onClick={handlePrimary}

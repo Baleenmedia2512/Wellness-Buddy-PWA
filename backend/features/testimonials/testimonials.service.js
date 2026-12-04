@@ -15,11 +15,14 @@ import {
   displayedPairNeedsAfterCopy,
   hasRealBeforePhoto,
 } from './domain/photoCompleteness.rules.js';
+import { shouldClearUnapprovedPhotosOnCancel } from './domain/cancelApprovalPhotos.rules.js';
 import {
   previousEmailCardPaths,
   shouldShowPreviousNewEmailCards,
 } from './domain/emailPreviousCard.rules.js';
 import {
+  isSelfApprovalAllowed,
+  isSelfCoachLink,
   resolveOtpRecipientIds,
   toPositiveUserId,
 } from './domain/otpRecipient.rules.js';
@@ -58,6 +61,8 @@ import {
   filterTestimonialsListByHealthIssue,
   filterTestimonialsListByUpload,
   paginateTestimonialsList,
+  paginateUploadPriorityTeam,
+  orderRowsByTransformationPriority,
   countTestimonialsUploadLevels,
 } from './domain/testimonials-list.pagination.js';
 import { isInlineImageReference } from './domain/profileTransformationPhotos.seed.js';
@@ -123,17 +128,24 @@ function issueCoachDecision(hoursFromNow = TESTIMONIAL_OTP_VALIDITY_HOURS) {
  *   source: 'coach'|'co-coach'|null,
  * }|null>}
  */
+const SELF_COACH_LINK_MESSAGE =
+  'Your coach link points to your own account, so approval cannot be sent. Please ask admin to assign a different coach.';
+
 async function resolveVerificationRecipient(userId) {
   const userInfo = await repo.findCoachIdForUser(userId);
   if (!userInfo) return null;
 
+  // A self-linked CoachId is not a real sponsor: ignore it and look for a co-coach instead.
+  const selfLinked = !isSelfApprovalAllowed() && isSelfCoachLink(userId, userInfo.coachId);
+  const memberCoachId = selfLinked ? null : userInfo.coachId;
+
   let coCoachPartnerId = null;
-  if (!toPositiveUserId(userInfo.coachId)) {
+  if (!toPositiveUserId(memberCoachId)) {
     coCoachPartnerId = await repo.findCoCoachPartnerId(userId);
   }
 
   const { recipientId, source } = resolveOtpRecipientIds({
-    memberCoachId: userInfo.coachId,
+    memberCoachId,
     coCoachPartnerId,
   });
 
@@ -143,6 +155,7 @@ async function resolveVerificationRecipient(userId) {
       coachId: null,
       coachInfo: null,
       source: null,
+      selfLinked,
     };
   }
 
@@ -164,6 +177,7 @@ async function resolveVerificationRecipient(userId) {
 
 function requireVerificationRecipient(recipient, message) {
   if (!recipient?.coachId) {
+    if (recipient?.selfLinked) throw new ValidationError(422, SELF_COACH_LINK_MESSAGE);
     throw new ValidationError(400, message);
   }
   return recipient;
@@ -1214,7 +1228,7 @@ export async function getMyVideoTestimonial(rawQuery) {
  */
 export async function listForCoach(rawQuery) {
   const apiStarted = Date.now();
-  const { coachId, scope, page, limit, search, healthIssue, uploadFilter } = validateListForCoach(rawQuery);
+  const { coachId, scope, page, limit, search, healthIssue, uploadFilter, order } = validateListForCoach(rawQuery);
 
   const sqlStarted = Date.now();
   const rows = await repo.listForCoach(coachId, scope);
@@ -1229,21 +1243,70 @@ export async function listForCoach(rawQuery) {
       user: { UserId: lean.userId, UserName: lean.userName, userName: lean.userName },
       testimonialRaw: row.testimonial,
       uploadLevel: lean.uploadLevel,
+      teamBand: row.teamBand || null,
     };
   });
 
+  const useUploadPriority = order === 'upload-priority' && scope === 'team';
+  let coCoachSource = null;
+  let listSource = leanJoined;
+  if (useUploadPriority) {
+    const coCoachId = await repo.findCoCoachPartnerId(coachId);
+    queryCount += 1;
+    if (coCoachId && Number(coCoachId) !== Number(coachId)) {
+      listSource = leanJoined.filter((row) => Number(row.userId) !== Number(coCoachId));
+      if (page <= 1) {
+        const partnerRow = await repo.loadCoCoachTestimonialRow(coCoachId);
+        queryCount += 1;
+        if (partnerRow) {
+          const lean = mapTestimonialsListLeanFields(partnerRow);
+          coCoachSource = {
+            ...lean,
+            user: { UserId: lean.userId, UserName: lean.userName, userName: lean.userName },
+            testimonialRaw: partnerRow.testimonial,
+            uploadLevel: lean.uploadLevel,
+          };
+        }
+      }
+    }
+  }
+
   const searched = filterTestimonialsListByHealthIssue(
-    filterTestimonialsListBySearch(leanJoined, search),
+    filterTestimonialsListBySearch(listSource, search),
     healthIssue,
   );
   const filtered = filterTestimonialsListByUpload(searched, uploadFilter);
   const uploadCounts = countTestimonialsUploadLevels(searched);
-  const { pageRows, pagination } = paginateTestimonialsList(filtered, { page, limit });
+
+  let pageRows;
+  let pagination;
+  if (useUploadPriority) {
+    const directRows = orderRowsByTransformationPriority(
+      filtered.filter((row) => row.teamBand !== 'full'),
+    );
+    const fullRows = orderRowsByTransformationPriority(
+      filtered.filter((row) => row.teamBand === 'full'),
+    );
+    ({ pageRows, pagination } = paginateUploadPriorityTeam(directRows, fullRows, { page, limit }));
+    if (coCoachSource) {
+      const coCoachMatches = filterTestimonialsListByUpload(
+        filterTestimonialsListByHealthIssue(
+          filterTestimonialsListBySearch([coCoachSource], search),
+          healthIssue,
+        ),
+        uploadFilter,
+      );
+      if (!coCoachMatches.length) coCoachSource = null;
+    }
+  } else {
+    ({ pageRows, pagination } = paginateTestimonialsList(filtered, { page, limit }));
+  }
 
   // Sign photo thumbs only for this page (≤ 2 × limit storage calls).
   const signStarted = Date.now();
-  const data = await Promise.all(
-    pageRows.map(async (lean) => {
+  const rowsToSign = coCoachSource ? [...pageRows, coCoachSource] : pageRows;
+  const signedRows = await Promise.all(
+    rowsToSign.map(async (lean) => {
       const [beforeThumb, afterThumb, shareAsCollage] = await Promise.all([
         lean.beforeImagePath ? resolveDisplayImageUrl(lean.beforeImagePath) : null,
         lean.afterImagePath ? resolveDisplayImageUrl(lean.afterImagePath) : null,
@@ -1312,11 +1375,15 @@ export async function listForCoach(rawQuery) {
   );
   const signMs = Date.now() - signStarted;
 
+  const data = coCoachSource ? signedRows.slice(0, -1) : signedRows;
+  const signedCoCoach = coCoachSource ? signedRows[signedRows.length - 1] : null;
+
   const body = {
     success: true,
     data,
     pagination,
     uploadCounts,
+    ...(useUploadPriority ? { coCoach: signedCoCoach } : {}),
   };
   const payloadBytes = Buffer.byteLength(JSON.stringify(body), 'utf8');
   const apiMs = Date.now() - apiStarted;
@@ -1330,6 +1397,8 @@ export async function listForCoach(rawQuery) {
     search: search || null,
     healthIssue: healthIssue || null,
     uploadFilter,
+    order,
+    section: pagination.section || null,
     sqlMs,
     signMs,
     apiMs,
@@ -1359,7 +1428,8 @@ export async function getTestimonialDetail(rawQuery) {
   // Optional coach-tree gate when coachId provided (hierarchy only — no SELECT *)
   if (coachId != null && coachId !== userId) {
     const allowed = await repo.isReportingMember(coachId, userId, 'full');
-    if (!allowed) {
+    const coCoachPartnerId = allowed ? null : await repo.findCoCoachPartnerId(coachId);
+    if (!allowed && Number(coCoachPartnerId) !== Number(userId)) {
       throw new ValidationError(403, 'Member is not in your team hierarchy');
     }
   }
@@ -2204,9 +2274,15 @@ async function readBeforePhotoBytes(beforeRef) {
   }
 }
 
-async function copyBeforePhotoToAfter(existing, userId) {
+/**
+ * @param {object} existing
+ * @param {number} userId
+ * @param {string|null} [beforePathOverride] - Before file uploaded in this same request.
+ *   Must be used in preference to the stored DB path, which may be stale or missing.
+ */
+async function copyBeforePhotoToAfter(existing, userId, beforePathOverride = null) {
   if (!displayedPairNeedsAfterCopy(existing)) return existing;
-  const beforeRef = existing.before_image_path ?? existing.beforeImagePath;
+  const beforeRef = beforePathOverride || existing.before_image_path || existing.beforeImagePath;
   const bytes = await readBeforePhotoBytes(beforeRef);
   if (!bytes || bytes.length < 32) {
     throw new Error('Could not read Before photo to create After for coach approval.');
@@ -2280,8 +2356,33 @@ export async function submitAllEdits(rawBody) {
     if (stored) existing = stored;
   }
 
+  // Upload the Before the member just sent BEFORE any Before→After copy. Otherwise the copy
+  // reads the old stored path (possibly missing from storage) and ignores the new photo.
+  const ts = Date.now();
+  const isCollageUpload = Boolean(
+    slots.has('before')
+    && slots.has('after')
+    && payload.beforeImageBase64
+    && payload.afterImageBase64
+    && payload.beforeImageBase64 === payload.afterImageBase64,
+  );
+  const isManualUpload = payload.uploadSource === 'manual';
+  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
+  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
+  const photoUpdates = {};
+
+  if (slots.has('before') && payload.beforeImageBase64) {
+    const beforePath = storagePath(payload.userId, beforePrefix, ts);
+    await repo.uploadImage(payload.beforeImageBase64, beforePath);
+    photoUpdates.beforeImagePath = beforePath;
+  }
+
   if (payload.submitForApproval && existing && displayedPairNeedsAfterCopy(existing)) {
-    const copied = await copyBeforePhotoToAfter(existing, payload.userId);
+    const copied = await copyBeforePhotoToAfter(
+      existing,
+      payload.userId,
+      photoUpdates.beforeImagePath ?? null,
+    );
     if (copied) existing = copied;
   }
 
@@ -2338,25 +2439,7 @@ export async function submitAllEdits(rawBody) {
     };
   }
 
-  // Upload new photos
-  const ts = Date.now();
-  const isCollageUpload = Boolean(
-    slots.has('before')
-    && slots.has('after')
-    && payload.beforeImageBase64
-    && payload.afterImageBase64
-    && payload.beforeImageBase64 === payload.afterImageBase64,
-  );
-  const isManualUpload = payload.uploadSource === 'manual';
-  const beforePrefix = isCollageUpload ? (isManualUpload ? 'manual_before' : 'collage_before') : 'before';
-  const afterPrefix = isCollageUpload ? (isManualUpload ? 'manual_after' : 'collage_after') : 'after';
-  const photoUpdates = {};
-
-  if (slots.has('before') && payload.beforeImageBase64) {
-    const beforePath = storagePath(payload.userId, beforePrefix, ts);
-    await repo.uploadImage(payload.beforeImageBase64, beforePath);
-    photoUpdates.beforeImagePath = beforePath;
-  }
+  // Upload new After photo (Before was uploaded above, before the copy step).
   if (slots.has('after') && payload.afterImageBase64) {
     const afterPath = storagePath(payload.userId, afterPrefix, ts);
     await repo.uploadImage(payload.afterImageBase64, afterPath);
@@ -2411,7 +2494,11 @@ export async function submitAllEdits(rawBody) {
   // so coach OTP can start (weight/duration-only edits used to save with otpSent:false).
   if (payload.submitForApproval && !photoNeedsOtp && hasRealBeforePhoto(existing)) {
     if (displayedPairNeedsAfterCopy(existing)) {
-      const copied = await copyBeforePhotoToAfter(existing, payload.userId);
+      const copied = await copyBeforePhotoToAfter(
+        existing,
+        payload.userId,
+        photoUpdates.beforeImagePath ?? null,
+      );
       if (copied) existing = copied;
     }
     const retryBefore = photoUpdates.beforeImagePath ?? existing.before_image_path;
@@ -2778,6 +2865,9 @@ export async function resendUnifiedOtp(rawBody) {
   }
 
   const recipient = await resolveVerificationRecipient(userId);
+  if (recipient?.selfLinked) {
+    throw new ValidationError(422, SELF_COACH_LINK_MESSAGE);
+  }
   if (!recipient?.coachId) {
     throw new ValidationError(422, 'You do not have a sponsor or co-coach assigned yet.');
   }
@@ -2789,7 +2879,9 @@ export async function resendUnifiedOtp(rawBody) {
 
   const decision = issueCoachDecision(TESTIMONIAL_OTP_VALIDITY_HOURS);
 
+  // Keep testimonials_table.coach_id in sync with team_table so the approval authorizes the real coach.
   await repo.updateTestimonial(row.id, {
+    coachId: recipient.coachId,
     otpHash: decision.tokenHash,
     otpExpiresAt: decision.expiresAtIst,
   });
@@ -2981,10 +3073,12 @@ export async function cancelUnifiedOtp(rawBody) {
     }
   } else {
     // If no snapshot exists (e.g. legacy pending submission),
-    // and the row has complete photos or was previously verified, ensure it reverts to 'verified'
-    // so that the member can still share their transformation image!
-    const isComplete = hasCompletePhotoTestimonial(row);
-    if (row.verified_at || isComplete) {
+    // and the row was previously verified, keep that approved photo.
+    // A pending upload that was never approved is cleared below.
+    if (row.verified_at) {
+      updates.status = 'verified';
+      updates.verifiedAt = row.verified_at;
+    } else if (hasCompletePhotoTestimonial(row) && row.status === 'verified') {
       updates.status = 'verified';
       updates.verifiedAt = row.verified_at || nowUtc();
     } else {
@@ -2997,14 +3091,27 @@ export async function cancelUnifiedOtp(rawBody) {
     }
   }
 
+  if (shouldClearUnapprovedPhotosOnCancel({ snapshot, row })) {
+    // Column is NOT NULL. Placeholder is the existing "no photo" path.
+    const placeholder = repo.videoOnlyPlaceholderPath(userId);
+    updates.beforeImagePath = placeholder;
+    updates.afterImagePath = placeholder;
+    updates.status = 'incomplete';
+    updates.verifiedAt = null;
+  }
+
   await repo.updateTestimonial(row.id, updates);
   await repo.updateTestimonialVideos(row.id, videoUpdates);
   await repo.clearBaselineSnapshot(userId);
 
   // DB paths revert, but share_card.jpg was already overwritten on submit —
   // restore the archived card (or recompose) so tap-preview matches Before/After.
-  const restoredBefore = updates.beforeImagePath ?? row.before_image_path;
-  const restoredAfter = updates.afterImagePath ?? row.after_image_path;
+  const restoredBefore = Object.prototype.hasOwnProperty.call(updates, 'beforeImagePath')
+    ? updates.beforeImagePath
+    : row.before_image_path;
+  const restoredAfter = Object.prototype.hasOwnProperty.call(updates, 'afterImagePath')
+    ? updates.afterImagePath
+    : row.after_image_path;
   if (restoredBefore && restoredAfter && !repo.isVideoOnlyPlaceholder(restoredBefore)) {
     await restoreShareCardAfterCancel(userId, {
       beforeImagePath: restoredBefore,

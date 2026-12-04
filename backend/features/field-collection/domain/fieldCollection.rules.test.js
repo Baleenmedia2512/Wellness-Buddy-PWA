@@ -213,7 +213,7 @@ describe('normalizeFieldPolicy', () => {
     assert.equal(nextDay.scheduled.mode, 'ask_blocking');
   });
 
-  it('keeps later-field schedule numbers inside bounds', () => {
+  it('keeps later-field schedule numbers inside bounds and enforces the golden rule', () => {
     const fields = normalizeFieldPolicy([{
       key: 'fatPercent',
       phase: 'scheduled',
@@ -222,6 +222,12 @@ describe('normalizeFieldPolicy', () => {
       askEveryDays: 3,
       maxSkips: 1,
       mustFillWithinDays: 9,
+    }, {
+      key: 'currentWeight',
+      phase: 'scheduled',
+      askEveryDays: 1,
+      maxSkips: 4,
+      mustFillWithinDays: 2,
     }]);
     const fat = fields.find((field) => field.key === 'fatPercent');
     assert.equal(fat.audience, 'member');
@@ -229,6 +235,11 @@ describe('normalizeFieldPolicy', () => {
     assert.equal(fat.askEveryDays, 3);
     assert.equal(fat.maxSkips, 1);
     assert.equal(fat.mustFillWithinDays, 9);
+
+    const weight = fields.find((field) => field.key === 'currentWeight');
+    assert.equal(weight.askEveryDays, 1);
+    assert.equal(weight.maxSkips, 4);
+    assert.equal(weight.mustFillWithinDays, 5);
   });
 });
 
@@ -420,15 +431,20 @@ describe('planCollectionStep', () => {
     assert.equal(mode, 'hidden');
   });
 
-  it('asks left, centre, and right before lifestyle when those photos are missing', () => {
+  it('hides left, centre, and right photo prompts even when photos are missing or mandated in policy', () => {
+    const policyWithMandatedPhotos = defaultFieldPolicy().map((field) => (
+      ['photoLeft', 'photoCentre', 'photoRight'].includes(field.key)
+        ? { ...field, phase: 'entry' }
+        : field
+    ));
     const plan = planCollectionStep({
-      fields: defaultFieldPolicy(),
+      fields: policyWithMandatedPhotos,
       values: { ...filledEntry, photoLeft: '', photoCentre: '', photoRight: '', lifestyle: '' },
       role: 'coach',
       now: NOW,
     });
-    assert.equal(plan.step, 'photos');
-    assert.deepEqual(plan.photoSlots, ['left', 'front', 'right']);
+    assert.equal(plan.step, 'lifestyle');
+    assert.deepEqual(plan.photoSlots, []);
   });
 
   it('does not stop admin or developer', () => {
@@ -691,5 +707,90 @@ describe('planCollectionStep', () => {
       now: NOW,
     });
     assert.equal(filledPlan.step, 'done');
+  });
+
+  it('groups all overdue or skip-exhausted scheduled fields onto one single blocking page', () => {
+    const fields = defaultFieldPolicy();
+    const FOUR_DAYS_AGO = '2026-11-08T04:30:00.000Z';
+    const plan = planCollectionStep({
+      fields,
+      values: {
+        ...filledEntry,
+        currentWeight: '',
+        weightRecordedAt: null,
+        fatPercent: '',
+        bodyAge: '',
+        chest: '',
+      },
+      states: settledStates({
+        currentWeight: { skipCount: 0, cycleStartedAt: TODAY, lastFilledAt: null, lastSkippedAt: null },
+        fatPercent: { skipCount: 2, cycleStartedAt: FOUR_DAYS_AGO, lastFilledAt: null, lastSkippedAt: FOUR_DAYS_AGO },
+        bodyAge: { skipCount: 0, cycleStartedAt: '2026-11-01T04:30:00.000Z', lastFilledAt: null, lastSkippedAt: TODAY },
+        chest: { skipCount: 0, cycleStartedAt: TODAY, lastFilledAt: null, lastSkippedAt: null },
+      }),
+      role: 'member',
+      now: NOW,
+      onboardedAt: '2026-11-01T04:30:00.000Z',
+    });
+    assert.equal(plan.step, 'scheduled');
+    assert.deepEqual(
+      plan.scheduledFields.map((item) => item.key),
+      ['fatPercent', 'bodyAge'],
+    );
+    assert.ok(plan.scheduledFields.every((item) => item.mode === 'ask_blocking'));
+    assert.equal(plan.scheduled.key, 'fatPercent');
+    assert.deepEqual(
+      plan.skippableFields.map((item) => item.key),
+      ['currentWeight', 'chest'],
+    );
+  });
+
+  it('does not let stale session deferKeys bypass overdue ask_blocking fields', () => {
+    const fields = defaultFieldPolicy();
+    const FOUR_DAYS_AGO = '2026-11-08T04:30:00.000Z';
+    const plan = planCollectionStep({
+      fields,
+      values: { ...filledEntry, fatPercent: '' },
+      states: settledStates({
+        fatPercent: { skipCount: 2, cycleStartedAt: FOUR_DAYS_AGO, lastFilledAt: null, lastSkippedAt: FOUR_DAYS_AGO },
+      }),
+      deferKeys: ['fatPercent'],
+      role: 'member',
+      now: NOW,
+      onboardedAt: FOUR_DAYS_AGO,
+    });
+    assert.equal(plan.step, 'scheduled');
+    assert.deepEqual(plan.scheduledFields.map((item) => item.key), ['fatPercent']);
+    assert.equal(plan.scheduledFields[0].mode, 'ask_blocking');
+  });
+
+  it('lists all due skippable fields so the UI can offer Skip all', () => {
+    const fields = defaultFieldPolicy();
+    const plan = planCollectionStep({
+      fields,
+      values: {
+        ...filledEntry,
+        currentWeight: '',
+        weightRecordedAt: null,
+        fatPercent: '',
+        bodyAge: '',
+      },
+      states: settledStates({
+        currentWeight: { skipCount: 0, cycleStartedAt: TODAY, lastFilledAt: null, lastSkippedAt: null },
+        fatPercent: { skipCount: 0, cycleStartedAt: TODAY, lastFilledAt: null, lastSkippedAt: null },
+        bodyAge: { skipCount: 0, cycleStartedAt: TODAY, lastFilledAt: null, lastSkippedAt: null },
+      }),
+      role: 'member',
+      now: NOW,
+      onboardedAt: '2026-11-01T04:30:00.000Z',
+    });
+    assert.equal(plan.step, 'scheduled');
+    assert.equal(plan.scheduled.key, 'currentWeight');
+    assert.equal(plan.scheduled.mode, 'ask_skippable');
+    assert.deepEqual(plan.scheduledFields.map((item) => item.key), ['currentWeight']);
+    assert.deepEqual(
+      plan.skippableFields.map((item) => item.key),
+      ['currentWeight', 'fatPercent', 'bodyAge'],
+    );
   });
 });

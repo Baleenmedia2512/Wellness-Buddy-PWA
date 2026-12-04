@@ -31,6 +31,30 @@ export function resolveCoCoachPartnerId({ userId, coachId, coCoachId }) {
 }
 
 /**
+ * Self-approval (member approving their own transformation) is allowed only outside
+ * production, for local/dev testing. Production always blocks it.
+ * @param {{ NODE_ENV?: string }} [env]
+ * @returns {boolean}
+ */
+export function isSelfApprovalAllowed(env = process.env) {
+  return env.NODE_ENV !== 'production';
+}
+
+/**
+ * True when a member's CoachId points back at the member's own account.
+ * Such a link can never receive an approval (self-approval is blocked), so it
+ * must be treated as "no coach" instead of failing later with a 500.
+ * @param {unknown} userId
+ * @param {unknown} coachId
+ * @returns {boolean}
+ */
+export function isSelfCoachLink(userId, coachId) {
+  const uid = toPositiveUserId(userId);
+  const cid = toPositiveUserId(coachId);
+  return uid != null && cid != null && uid === cid;
+}
+
+/**
  * Pick OTP email recipient: coach first, else co-coach partner.
  * @param {{ memberCoachId?: unknown, coCoachPartnerId?: unknown }} input
  * @returns {{ recipientId: number|null, source: 'coach'|'co-coach'|null }}

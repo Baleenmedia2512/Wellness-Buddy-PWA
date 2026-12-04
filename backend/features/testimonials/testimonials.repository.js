@@ -398,6 +398,7 @@ export async function updateTestimonial(id, payload) {
   if (payload.status                 !== undefined) updates.status                   = payload.status;
   if (payload.otpHash                !== undefined) updates.otp_hash                 = payload.otpHash;
   if (payload.otpExpiresAt           !== undefined) updates.otp_expires_at           = payload.otpExpiresAt;
+  if (payload.coachId                !== undefined) updates.coach_id                 = payload.coachId;
   if (payload.verifiedAt             !== undefined) updates.verified_at              = payload.verifiedAt;
   if (payload.recoveredHealthIssues  !== undefined) updates.recovered_health_issues  = payload.recoveredHealthIssues;
   if (payload.websiteDisplayAgreed !== undefined) {
@@ -528,10 +529,39 @@ export async function clearTransformationPhotoFields(id, userId) {
  * @param {'direct'|'full'} [scope='direct']
  * @returns {Promise<Array<{ user: object, testimonial: object|null }>>}
  */
-export async function listForCoach(coachId, scope = 'direct') {
-  const resolvedContext = await loadTeamReportingContext(coachId);
-  const members = await fetchReportingTeamMembers(coachId, scope, resolvedContext);
+const LIST_COLUMNS_BASE = [
+  'id',
+  'user_id',
+  'before_image_path',
+  'after_image_path',
+  'before_weight_kg',
+  'after_weight_kg',
+  'goal_type',
+  'duration_text',
+  'status',
+  'otp_hash',
+  'verified_at',
+  'created_at',
+  'updated_at',
+  'health_video_path',
+  'business_video_path',
+  'video_status',
+  'video_otp_hash',
+  'video_verified_at',
+  'recovered_health_issues',
+];
+const LIST_COLUMNS_CONSENT = [
+  'website_display_agreed',
+  'website_display_consent_at',
+  'website_display_consent_revoked_at',
+];
 
+/**
+ * Latest testimonial row per member. Does not sign URLs.
+ * @param {Array<{ UserId: number }>} members
+ * @returns {Promise<Array<{ user: object, testimonial: object|null, canEditHealthIssues: boolean }>>}
+ */
+async function attachLatestTestimonialRows(members) {
   if (!members || members.length === 0) return [];
 
   const memberIds = members.map((m) => m.UserId);
@@ -539,33 +569,6 @@ export async function listForCoach(coachId, scope = 'direct') {
 
   // Narrow select — otp_hash / video_otp_hash are stripped immediately after computing rejection flags.
   // Consent columns are optional until migration add_website_display_consent_to_testimonials runs.
-  const LIST_COLUMNS_BASE = [
-    'id',
-    'user_id',
-    'before_image_path',
-    'after_image_path',
-    'before_weight_kg',
-    'after_weight_kg',
-    'goal_type',
-    'duration_text',
-    'status',
-    'otp_hash',
-    'verified_at',
-    'created_at',
-    'updated_at',
-    'health_video_path',
-    'business_video_path',
-    'video_status',
-    'video_otp_hash',
-    'video_verified_at',
-    'recovered_health_issues',
-  ];
-  const LIST_COLUMNS_CONSENT = [
-    'website_display_agreed',
-    'website_display_consent_at',
-    'website_display_consent_revoked_at',
-  ];
-
   let testimonials = null;
   let testErr = null;
   ({ data: testimonials, error: testErr } = await db
@@ -602,17 +605,56 @@ export async function listForCoach(coachId, scope = 'direct') {
   }
 
   // Coaches may view downline health issues but never edit them on Transformation.
-  const rows = members.map((m) => ({
-    user:        m,
+  return members.map((m) => ({
+    user: m,
     testimonial: testimonialMap[m.UserId] ?? null,
     canEditHealthIssues: false,
   }));
+}
+
+export async function listForCoach(coachId, scope = 'direct') {
+  const resolvedContext = await loadTeamReportingContext(coachId);
+  const members = await fetchReportingTeamMembers(coachId, scope, resolvedContext);
+  const rows = await attachLatestTestimonialRows(members);
 
   if (scope === 'full' || scope === 'team') {
     await mergeProfileTransformationPhotosIntoRows(rows);
   }
 
+  if (scope === 'team') {
+    const directMembers = await fetchReportingTeamMembers(coachId, 'direct', resolvedContext);
+    const directIds = new Set(directMembers.map((member) => Number(member.UserId)));
+    for (const row of rows) {
+      row.teamBand = directIds.has(Number(row.user.UserId)) ? 'direct' : 'full';
+    }
+  }
+
   return rows;
+}
+
+/**
+ * Active co-coach partner as a list row. Not part of the downline query.
+ * @param {number} userId
+ * @returns {Promise<{ user: object, testimonial: object|null, canEditHealthIssues: boolean }|null>}
+ */
+export async function loadCoCoachTestimonialRow(userId) {
+  const id = Number(userId);
+  if (!Number.isFinite(id) || id <= 0) return null;
+
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from('team_table')
+    .select('"UserId", "UserName", "PhoneNumber", "Status"')
+    .eq('"UserId"', id)
+    .limit(1);
+  if (error) throw error;
+  const user = Array.isArray(data) ? data[0] : null;
+  if (!user || !isActiveTeamStatus(user.Status)) return null;
+
+  const [row] = await attachLatestTestimonialRows([user]);
+  if (!row) return null;
+  await mergeProfileTransformationPhotosIntoRows([row]);
+  return row;
 }
 
 /**

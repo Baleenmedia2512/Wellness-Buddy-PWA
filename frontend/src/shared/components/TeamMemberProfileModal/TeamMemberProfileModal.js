@@ -212,7 +212,7 @@ const TeamMemberProfileModal = ({
               />
               <ProfileRow
                 icon={<Building2 className="h-4 w-4 text-green-600" />}
-                label="Working Club"
+                label="Club Code"
                 value={displayText(centre)}
               />
               <ProfileRow

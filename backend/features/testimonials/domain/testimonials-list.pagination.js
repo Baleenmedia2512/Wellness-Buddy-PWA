@@ -109,7 +109,96 @@ export function normalizeTestimonialsListPagination(raw = {}) {
   const filterRaw = String(raw.uploadFilter || raw.uploadStatus || 'all').toLowerCase();
   const uploadFilter = TESTIMONIALS_UPLOAD_FILTERS.has(filterRaw) ? filterRaw : 'all';
 
-  return { page, limit, search, healthIssue, coachId, scope, uploadFilter };
+  // Omitted order keeps the released-app list: direct A-Z, then full team A-Z, fixed page size.
+  const order = String(raw.order || '').toLowerCase() === 'upload-priority'
+    ? 'upload-priority'
+    : 'legacy';
+
+  return { page, limit, search, healthIssue, coachId, scope, uploadFilter, order };
+}
+
+/**
+ * Photo + health video + business video. Health issues are not a slot.
+ * 3 = all three, 2 = any two, 1 = one, 0 = not submitted.
+ * @param {object|null|undefined} t
+ * @returns {0|1|2|3}
+ */
+export function transformationMediaScore(t) {
+  if (!t) return 0;
+  const before = t.before_image_path ?? t.beforeImagePath;
+  const after = t.after_image_path ?? t.afterImagePath;
+  const health = t.health_video_path ?? t.healthVideoPath;
+  const business = t.business_video_path ?? t.businessVideoPath;
+  const hasPhoto = isRealImagePath(before) || isRealImagePath(after);
+  return [hasPhoto, !!health, !!business].filter(Boolean).length;
+}
+
+/**
+ * Higher media score first. Same score sorts by name A-Z.
+ * @param {{ user?: { UserName?: string, userName?: string }, testimonial?: object|null, testimonialRaw?: object|null }} a
+ * @param {{ user?: { UserName?: string, userName?: string }, testimonial?: object|null, testimonialRaw?: object|null }} b
+ */
+export function compareTransformationMediaPriority(a, b) {
+  const scoreA = transformationMediaScore(a?.testimonialRaw ?? a?.testimonial);
+  const scoreB = transformationMediaScore(b?.testimonialRaw ?? b?.testimonial);
+  if (scoreA !== scoreB) return scoreB - scoreA;
+  const nameA = String(a?.user?.UserName ?? a?.user?.userName ?? '');
+  const nameB = String(b?.user?.UserName ?? b?.user?.userName ?? '');
+  return nameA.localeCompare(nameB);
+}
+
+/**
+ * @template T
+ * @param {T[]} rows
+ * @returns {T[]}
+ */
+export function orderRowsByTransformationPriority(rows) {
+  return [...(Array.isArray(rows) ? rows : [])].sort(compareTransformationMediaPriority);
+}
+
+/**
+ * Page 1 is the whole direct team. Later pages are the full team, `limit` at a time.
+ * @template T
+ * @param {T[]} directRows
+ * @param {T[]} fullRows
+ * @param {{ page: number, limit: number }} opts
+ */
+export function paginateUploadPriorityTeam(directRows, fullRows, { page, limit }) {
+  const direct = Array.isArray(directRows) ? directRows : [];
+  const full = Array.isArray(fullRows) ? fullRows : [];
+  const total = direct.length + full.length;
+  const fullPages = full.length === 0 ? 0 : Math.ceil(full.length / limit);
+  const totalPages = 1 + fullPages;
+  const safePage = Math.min(Math.max(1, page), totalPages);
+
+  if (safePage === 1) {
+    return {
+      pageRows: direct,
+      pagination: {
+        page: 1,
+        limit,
+        total,
+        totalPages,
+        hasMore: full.length > 0,
+        hasPrevious: false,
+        section: 'direct',
+      },
+    };
+  }
+
+  const start = (safePage - 2) * limit;
+  return {
+    pageRows: full.slice(start, start + limit),
+    pagination: {
+      page: safePage,
+      limit,
+      total,
+      totalPages,
+      hasMore: start + limit < full.length,
+      hasPrevious: true,
+      section: 'full',
+    },
+  };
 }
 
 /**
