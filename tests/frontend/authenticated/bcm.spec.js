@@ -1138,8 +1138,16 @@ test.describe('BCM Module (Body Composition Metrics)', () => {
 
       const latestCall = await page.evaluate(() => window.__whatsappCalls[window.__whatsappCalls.length - 1]);
       
-      // Assert that WhatsApp wa.me URL is opened with target _blank
-      expect(latestCall.url).toMatch(/^https:\/\/wa\.me\/\?text=/);
+      // Assert WhatsApp wa.me opens with target _blank.
+      // When the card has a phone, open that chat directly (no contact picker).
+      // Without a phone, keep the legacy wa.me/?text= picker URL.
+      const phoneDigits = String(card.phoneNumber || '').replace(/\D/g, '');
+      const waPhone = phoneDigits.length === 10 ? `91${phoneDigits}` : phoneDigits;
+      if (waPhone) {
+        expect(latestCall.url).toMatch(new RegExp(`^https://wa\\.me/${waPhone}\\?text=`));
+      } else {
+        expect(latestCall.url).toMatch(/^https:\/\/wa\.me\/\?text=/);
+      }
       expect(latestCall.target).toBe('_blank');
 
       // Decode WhatsApp URL and verify personalized caption details

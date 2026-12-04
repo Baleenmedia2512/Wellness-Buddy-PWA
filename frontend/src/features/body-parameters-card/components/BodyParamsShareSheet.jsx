@@ -11,6 +11,7 @@ import {
   shareViaCapacitorAPI,
   shareTextViaWhatsApp,
 } from '../../../shared/utils/shareUtils.js';
+import { whatsAppSharePhoneDigits } from '../../../shared/domain/phoneContact.js';
 import { buildShareCaptionForImage } from '../domain/platform-store.rules.js';
 import { getShareCardCaptureKey } from '../domain/shareCardCaptureKey.js';
 import { mergeDisplayCard } from '../domain/mergeDisplayCard.js';
@@ -48,18 +49,44 @@ const BodyParamsShareSheet = ({
     const coachName = card?.creatorName || card?.coachName || preCapCard?.creatorName || '';
     const venue = String(card?.locationName || preCapCard?.locationName || '').trim();
     const caption = buildShareCaptionForImage(userName, venue, coachName);
+    // Form phone → Android jid on the IMAGE intent. Missing → contact picker.
+    const phoneNumber = whatsAppSharePhoneDigits(
+      card?.phoneNumber || preCapCard?.phoneNumber || '',
+    );
+    const shareBase = {
+      title: `${card?.name || preCapCard?.name || 'Body'} Parameters`,
+      text: caption,
+      fileName: `wellness-body-params-${Date.now()}.jpg`,
+    };
+    const phoneOpts = phoneNumber ? { phoneNumber } : {};
     try {
       if (dataUrl) {
-        const result = await shareViaCapacitorAPI(dataUrl, {
-          title: `${card?.name || preCapCard?.name || 'Body'} Parameters`,
-          text: caption,
-          fileName: `wellness-body-params-${Date.now()}.jpg`,
+        // 1) Image + optional Android phone target (jid)
+        let result = await shareViaCapacitorAPI(dataUrl, {
+          ...shareBase,
+          ...phoneOpts,
         });
-        if (!result?.ok && !result?.dismissed) await shareTextViaWhatsApp(caption);
+        // 2) Phone-targeted image failed → image without phone (picker; photo kept)
+        if (!result?.ok && !result?.dismissed && phoneNumber) {
+          debugLog('⚠️ [BodyParamsShare] phone-targeted image failed; retry image only');
+          result = await shareViaCapacitorAPI(dataUrl, shareBase);
+        }
+        // 3) Web / no Web Share (e.g. desktop Chrome localhost): image APIs
+        //    cannot launch → open WhatsApp with caption so share still works.
+        //    wa.me cannot attach the BMI card image; native APK can.
+        if (!result?.ok && !result?.dismissed) {
+          debugLog('⚠️ [BodyParamsShare] image share unavailable; WhatsApp text fallback', {
+            hadPhone: Boolean(phoneNumber),
+          });
+          await shareTextViaWhatsApp(caption, phoneOpts);
+        }
       } else {
-        await shareTextViaWhatsApp(caption);
+        await shareTextViaWhatsApp(caption, phoneOpts);
       }
-      debugLog('✅ [BodyParamsShare] share completed', { hadImage: Boolean(dataUrl) });
+      debugLog('✅ [BodyParamsShare] share completed', {
+        hadImage: Boolean(dataUrl),
+        targetedPhone: Boolean(phoneNumber),
+      });
     } catch {
       /* user cancelled */
     } finally {

@@ -7,8 +7,11 @@ import {
   digitsOnlyPhone,
   isCallablePhone,
   whatsAppPhoneDigits,
+  whatsAppSharePhoneDigits,
   telHref,
   whatsAppHref,
+  buildWhatsAppSendHref,
+  buildWhatsAppNativeSendUrl,
 } from '../phoneContact.js';
 
 describe('digitsOnlyPhone', () => {
@@ -47,5 +50,44 @@ describe('telHref / whatsAppHref', () => {
     assert.equal(whatsAppHref('9876543210'), 'https://wa.me/919876543210');
     assert.equal(telHref('+971501234567'), 'tel:+971501234567');
     assert.equal(whatsAppHref('N/A'), '');
+  });
+});
+
+describe('whatsAppSharePhoneDigits', () => {
+  it('returns country-code digits for callable phones and empty otherwise', () => {
+    assert.equal(whatsAppSharePhoneDigits('9876543210'), '919876543210');
+    assert.equal(whatsAppSharePhoneDigits('N/A'), '');
+    assert.equal(whatsAppSharePhoneDigits(''), '');
+  });
+});
+
+describe('buildWhatsAppSendHref / buildWhatsAppNativeSendUrl', () => {
+  it('keeps legacy picker URLs when phone is omitted', () => {
+    assert.equal(
+      buildWhatsAppSendHref({ text: 'hi' }),
+      `https://wa.me/?text=${encodeURIComponent('hi')}`,
+    );
+    assert.equal(
+      buildWhatsAppNativeSendUrl({ text: 'hi' }),
+      `whatsapp://send?text=${encodeURIComponent('hi')}`,
+    );
+  });
+
+  it('targets the member chat when phone is present', () => {
+    assert.equal(
+      buildWhatsAppSendHref({ text: 'hi', phone: '9876543210' }),
+      `https://wa.me/919876543210?text=${encodeURIComponent('hi')}`,
+    );
+    assert.equal(
+      buildWhatsAppNativeSendUrl({ text: 'hi', phone: '9876543210' }),
+      `whatsapp://send?phone=919876543210&text=${encodeURIComponent('hi')}`,
+    );
+  });
+
+  it('falls back to legacy URLs for invalid phone', () => {
+    assert.equal(
+      buildWhatsAppSendHref({ text: 'hi', phone: 'N/A' }),
+      `https://wa.me/?text=${encodeURIComponent('hi')}`,
+    );
   });
 });

@@ -15,6 +15,11 @@ import {
   composeQuickShareCaption,
   formatTransformationCaption,
 } from './shareCaption.js';
+import {
+  buildWhatsAppNativeSendUrl,
+  buildWhatsAppSendHref,
+  whatsAppSharePhoneDigits,
+} from '../domain/phoneContact.js';
 
 // Export local bindings (not `export { … } from`) so CRA/webpack harmony
 // export analysis always lists these names on this module.
@@ -376,20 +381,26 @@ export const precaptureShareImage = (element, options = {}) => {
  * which triggers WhatsApp's OG crawler — the recipient sees a branded card
  * with title, description, and thumbnail instead of a raw URL.
  *
+ * Optional `options.phoneNumber` opens that chat (BCM). When omitted/invalid,
+ * behaviour is unchanged (contact picker via `whatsapp://send?text=` / `wa.me/?text=`).
+ *
  * Falls back to the system share sheet if WhatsApp is not installed.
- * On web: opens https://wa.me/?text=<encoded> in a new tab.
+ * On web: opens https://wa.me/?text=<encoded> (or wa.me/<phone>?text=) in a new tab.
  *
  * Returns true when the intent was dispatched (including user-cancel which
  * WhatsApp surfaces as a normal close).
  *
  * @param {string} text  - The message to pre-fill in WhatsApp (typically just the share URL).
+ * @param {{ phoneNumber?: string }} [options]
  */
-export const shareTextViaWhatsApp = async (text) => {
-  const encoded = encodeURIComponent(text);
+export const shareTextViaWhatsApp = async (text, options = {}) => {
+  const phone = whatsAppSharePhoneDigits(options?.phoneNumber);
+  const nativeUrl = buildWhatsAppNativeSendUrl({ text, phone: phone || undefined });
+  const webUrl = buildWhatsAppSendHref({ text, phone: phone || undefined });
 
   if (Capacitor.isNativePlatform()) {
     try {
-      const { completed } = await App.openUrl({ url: `whatsapp://send?text=${encoded}` });
+      const { completed } = await App.openUrl({ url: nativeUrl });
       if (completed) return true;
       // WhatsApp not installed — fall back to system share sheet.
     } catch {
@@ -406,7 +417,7 @@ export const shareTextViaWhatsApp = async (text) => {
   }
 
   // Web fallback
-  window.open(`https://wa.me/?text=${encoded}`, '_blank');
+  window.open(webUrl, '_blank');
   return true;
 };
 
@@ -415,7 +426,10 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
     title = "Wellness Valley",
     text = "",
     fileName = `wellness-valley-${Date.now()}.jpg`,
+    phoneNumber = "",
   } = options;
+  // Optional: only BCM (and similar) pass this. Empty → legacy contact picker.
+  const sharePhone = whatsAppSharePhoneDigits(phoneNumber);
 
   if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
     return { ok: false, error: new Error("invalid dataUrl") };
@@ -435,21 +449,55 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
       const caption = String(text || "").trim();
       const { WhatsAppShare } = Capacitor.Plugins || {};
       if (WhatsAppShare) {
+        // Caption always on clipboard. When phone-targeting, plugin omits
+        // EXTRA_TEXT so WhatsApp keeps EXTRA_STREAM (image) with jid.
         await copyAndroidShareCaptionBackup(caption);
         if (typeof WhatsAppShare.shareToWhatsApp === "function") {
           try {
-            await WhatsAppShare.shareToWhatsApp({
+            const waPayload = {
               base64Data: dataUrl,
               fileName,
-              text: caption,
+              // No phone → caption on image (Manual Log / food). Phone → "" so
+              // jid + STREAM is not demoted to text-only by EXTRA_TEXT.
+              text: sharePhone ? "" : caption,
               mimeType,
+            };
+            // Only attach when present — keeps Manual Log / food share identical.
+            if (sharePhone) waPayload.phoneNumber = sharePhone;
+            await WhatsAppShare.shareToWhatsApp(waPayload);
+            debugLog("✅ [CapacitorShare] WhatsApp direct share with caption", {
+              targetedPhone: Boolean(sharePhone),
             });
-            debugLog("✅ [CapacitorShare] WhatsApp direct share with caption");
             return { ok: true, dismissed: false };
           } catch (waErr) {
             if (isCanceled(waErr)) {
               debugLog("ℹ️ [CapacitorShare] WhatsApp share cancelled");
               return { ok: true, dismissed: true };
+            }
+            // Phone-targeted launch failed → retry WITHOUT phone so image still
+            // opens (legacy picker). Does not affect callers that omit phone.
+            if (sharePhone) {
+              try {
+                await WhatsAppShare.shareToWhatsApp({
+                  base64Data: dataUrl,
+                  fileName,
+                  text: caption,
+                  mimeType,
+                });
+                debugLog(
+                  "✅ [CapacitorShare] WhatsApp image share retry without phone target",
+                );
+                return { ok: true, dismissed: false };
+              } catch (retryErr) {
+                if (isCanceled(retryErr)) {
+                  debugLog("ℹ️ [CapacitorShare] WhatsApp share cancelled (retry)");
+                  return { ok: true, dismissed: true };
+                }
+                console.warn(
+                  "⚠️ [CapacitorShare] WhatsApp retry without phone failed:",
+                  retryErr?.message || retryErr,
+                );
+              }
             }
             console.warn(
               "⚠️ [CapacitorShare] WhatsApp direct share failed, trying chooser:",

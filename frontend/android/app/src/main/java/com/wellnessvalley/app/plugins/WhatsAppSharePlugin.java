@@ -1,6 +1,7 @@
 package com.wellnessvalley.app.plugins;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -208,6 +209,16 @@ public class WhatsAppSharePlugin extends Plugin {
      * Unlike {@link #shareImage} (system chooser), package-targeted ACTION_SEND
      * can include EXTRA_TEXT as the image caption without the duplicate-photo
      * bug that appears when the generic chooser mixes STREAM + TEXT.
+     *
+     * Optional {@code phoneNumber} (digits, with country code) sets WhatsApp's
+     * unofficial {@code jid} extra so the share opens that chat when the
+     * installed WhatsApp build honors it. Omitted/blank phone keeps the legacy
+     * contact-picker behaviour used by Manual Log and other shares.
+     *
+     * Hybrid (BCM): when {@code phoneNumber} is set we attach {@code EXTRA_STREAM}
+     * + {@code jid} and intentionally omit {@code EXTRA_TEXT}. Some WhatsApp
+     * builds drop the image when TEXT + jid are combined; JS copies the caption
+     * to the clipboard instead. No phone → STREAM + TEXT as before.
      */
     @PluginMethod
     public void shareToWhatsApp(PluginCall call) {
@@ -217,6 +228,7 @@ public class WhatsAppSharePlugin extends Plugin {
             String defaultExt = "image/png".equals(mimeType) ? ".png" : ".jpg";
             String fileName = call.getString("fileName", "wellness-valley-" + System.currentTimeMillis() + defaultExt);
             String text = call.getString("text", "");
+            String phoneNumber = call.getString("phoneNumber", "");
             
             if (base64Data == null || base64Data.isEmpty()) {
                 call.reject("base64Data is required");
@@ -229,12 +241,32 @@ public class WhatsAppSharePlugin extends Plugin {
 
             // Create WhatsApp specific intent
             Intent whatsappIntent = new Intent(Intent.ACTION_SEND);
-            whatsappIntent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg");
+            String resolvedMime = mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg";
+            whatsappIntent.setType(resolvedMime);
 
             whatsappIntent.putExtra(Intent.EXTRA_STREAM, imageUri);
-            // Caption on the photo — safe for package-targeted single-image send.
-            if (text != null && !text.isEmpty()) {
+
+            // Optional: open the member chat instead of the contact picker.
+            // Only when callers pass a number (BCM). Other shares omit this.
+            boolean targetedPhone = false;
+            if (phoneNumber != null && !phoneNumber.isEmpty()) {
+                String cleanPhone = phoneNumber.replaceAll("[^0-9]", "");
+                if (!cleanPhone.isEmpty()) {
+                    whatsappIntent.putExtra("jid", cleanPhone + "@s.whatsapp.net");
+                    // Stronger URI grant when opening a specific chat with media.
+                    whatsappIntent.setClipData(ClipData.newUri(
+                        getContext().getContentResolver(), "image", imageUri));
+                    targetedPhone = true;
+                    Log.d(TAG, "WhatsApp share targeting jid for phone: " + cleanPhone);
+                }
+            }
+
+            // Caption on the photo — safe for package-targeted single-image send
+            // WITHOUT jid. With jid, EXTRA_TEXT can make some WA builds drop STREAM.
+            if (!targetedPhone && text != null && !text.isEmpty()) {
                 whatsappIntent.putExtra(Intent.EXTRA_TEXT, text);
+            } else if (targetedPhone) {
+                Log.d(TAG, "Omitting EXTRA_TEXT for jid-targeted image share (clipboard caption)");
             }
 
             whatsappIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -250,6 +282,7 @@ public class WhatsAppSharePlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("success", true);
                 result.put("packageName", targetPackage);
+                result.put("targetedPhone", targetedPhone);
                 call.resolve(result);
             } else {
                 call.reject("WhatsApp is not installed");
