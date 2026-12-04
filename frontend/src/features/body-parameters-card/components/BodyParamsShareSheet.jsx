@@ -5,6 +5,7 @@
  * Pre-captures while API saves; reuses image when capture key matches.
  */
 import React, { useRef, useEffect, useCallback } from 'react';
+import { Capacitor } from '@capacitor/core';
 import BodyParamsCardPreview from './BodyParamsCardPreview.jsx';
 import {
   precaptureShareImage,
@@ -60,20 +61,20 @@ const BodyParamsShareSheet = ({
     };
     const phoneOpts = phoneNumber ? { phoneNumber } : {};
     try {
-      if (dataUrl) {
-        // 1) Image + optional Android phone target (jid)
+      // Web (localhost / desktop Chrome): Save finishes after await, so Web Share
+      // usually cannot open. Go straight to wa.me or WhatsApp crashes redirect.
+      // BMI card image attach still needs the Android APK image intent.
+      if (!Capacitor.isNativePlatform()) {
+        await shareTextViaWhatsApp(caption, phoneOpts);
+      } else if (dataUrl) {
         let result = await shareViaCapacitorAPI(dataUrl, {
           ...shareBase,
           ...phoneOpts,
         });
-        // 2) Phone-targeted image failed → image without phone (picker; photo kept)
         if (!result?.ok && !result?.dismissed && phoneNumber) {
           debugLog('⚠️ [BodyParamsShare] phone-targeted image failed; retry image only');
           result = await shareViaCapacitorAPI(dataUrl, shareBase);
         }
-        // 3) Web / no Web Share (e.g. desktop Chrome localhost): image APIs
-        //    cannot launch → open WhatsApp with caption so share still works.
-        //    wa.me cannot attach the BMI card image; native APK can.
         if (!result?.ok && !result?.dismissed) {
           debugLog('⚠️ [BodyParamsShare] image share unavailable; WhatsApp text fallback', {
             hadPhone: Boolean(phoneNumber),

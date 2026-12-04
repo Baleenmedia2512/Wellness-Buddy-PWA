@@ -416,8 +416,14 @@ export const shareTextViaWhatsApp = async (text, options = {}) => {
     }
   }
 
-  // Web fallback
-  window.open(webUrl, '_blank');
+  // Web fallback. Save & Share runs after await (API / capture), so the click
+  // gesture is often gone — window.open is then blocked and WhatsApp never
+  // opens. Fall back to same-tab navigation when the popup is blocked.
+  const popup = window.open(webUrl, '_blank', 'noopener,noreferrer');
+  if (!popup) {
+    debugLog('⚠️ [shareTextViaWhatsApp] popup blocked; same-tab wa.me redirect');
+    window.location.assign(webUrl);
+  }
   return true;
 };
 
