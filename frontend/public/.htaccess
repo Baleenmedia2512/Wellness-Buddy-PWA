@@ -14,7 +14,7 @@
   RewriteRule ^wellness-valley-(logo|icon)\.png$ http://127.0.0.1:3000/wellness-valley-$1.png [P,L]
 
   # Node paths: proxy to wellness-api (no SPA fallback)
-  RewriteRule ^(api|coach|_next|share)(/.*)?$ http://127.0.0.1:3000/$1$2 [P,L]
+  RewriteRule ^(api|coach|share)(/.*)?$ http://127.0.0.1:3000/$1$2 [P,L]
 
   # Do not SPA-fallback Google Search Console verification files.
   RewriteRule ^google[0-9a-f]+\.html$ - [L]
