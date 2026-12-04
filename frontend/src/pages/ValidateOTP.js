@@ -22,7 +22,7 @@ const ValidateOTP = ({
   isReactivationFlow = false,
   userEmail: userEmailProp = '',
   userId: userIdProp = null,
-  coachName: _coachNameProp = '',
+  coachName: coachNameProp = '',
 }) => {
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState('');
@@ -255,12 +255,15 @@ const ValidateOTP = ({
         ? 'Request Expired'
         : 'Verify Request';
 
+  const sponsorName = String(requestInfo?.coachName || coachNameProp || '').trim();
   const showInfoBanner = approvalState !== APPROVAL_REJECTED;
   const infoCopy = approvalState === APPROVAL_APPROVED
     ? 'Your sponsor approved the request. Continuing…'
     : approvalState === APPROVAL_EXPIRED
       ? 'The previous approval request has expired. Send a fresh approval email to your sponsor.'
-      : "We've emailed an approval request with Approve & Reject buttons to your sponsor. Once they tap Approve, this page will continue automatically.";
+      : sponsorName
+        ? `We've emailed an approval request with Approve & Reject buttons to your sponsor: ${sponsorName}. Once they tap Approve, this page will continue automatically.`
+        : "We've emailed an approval request with Approve & Reject buttons to your sponsor. Once they tap Approve, this page will continue automatically.";
 
   const isDemo = (userEmailProp || storage.get('userEmail') || '').toLowerCase().trim() === DEMO_EMAIL;
 

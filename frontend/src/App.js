@@ -1178,6 +1178,7 @@ function WellnessValleyApp() {
     return () => window.removeEventListener(NO_COACH_EVENT, onNoCoach);
   }, []);
   const [showValidateOTP, setShowValidateOTP] = useState(false);
+  const [pendingSponsorName, setPendingSponsorName] = useState("");
   const coachSetupEpochRef = useRef(0);
 
   // Hard = a full-screen onboarding UI is up (must block tabs).
@@ -8279,7 +8280,7 @@ function WellnessValleyApp() {
             userEmail={
               user?.email || user?.Email || Session.getUserEmail() || ""
             }
-            coachName={inactiveCoachName || undefined}
+            coachName={inactiveCoachName || pendingSponsorName || undefined}
             onClose={() => {
               isInactiveReactivationFlowRef.current = false;
               setShowValidateOTP(false);
@@ -10802,7 +10803,9 @@ function WellnessValleyApp() {
                       Session.getDbUserId()
                     }
                     onClose={() => setShowSetupWizard(false)}
-                    onNavigateToOTP={() => {
+                    onNavigateToOTP={(sponsorName) => {
+                      const name = String(sponsorName || "").trim();
+                      if (name) setPendingSponsorName(name);
                       setShowSetupWizard(false);
                       setShowValidateOTP(true);
                     }}
@@ -10828,8 +10831,8 @@ function WellnessValleyApp() {
                   }
                   coachName={
                     isInactiveReactivationFlow
-                      ? inactiveCoachName || undefined
-                      : undefined
+                      ? inactiveCoachName || pendingSponsorName || undefined
+                      : pendingSponsorName || undefined
                   }
                   onClose={() => {
                     console.log("?? [ValidateOTP onClose] User closed modal", {
