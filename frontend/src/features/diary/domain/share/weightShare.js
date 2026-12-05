@@ -105,10 +105,8 @@ function formatKg(value) {
 export function formatWeightDeltaAmount(absKg) {
   const n = Number(absKg);
   if (!Number.isFinite(n) || n <= 0) return '';
-  const grams = Math.round(n * 1000);
-  if (grams <= 0) return '';
-  if (grams < 1000) return `${grams} g`;
-  return `${Math.round((grams / 1000) * 100) / 100} kg`;
+  if (n < 1) return `${Math.round(n * 1000)} g`;
+  return `${Math.round(n * 100) / 100} kg`;
 }
 
 /**
