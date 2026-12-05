@@ -183,7 +183,10 @@ import {
   getCachedLocationFields,
 } from "./shared/services/userLocationCache";
 import { validateImageFreshness } from "./shared/utils/imageValidator";
-import { toStorageThumbnail } from "./shared/utils/storageThumbnail";
+import {
+  toStorageThumbnail,
+  DIARY_STORAGE_THUMB_OPTIONS,
+} from "./shared/utils/storageThumbnail";
 import { ManualWeightEntryModal, saveWeight } from "./features/weight";
 import {
   SmartFoodSearchModal,
@@ -1175,6 +1178,7 @@ function WellnessValleyApp() {
     return () => window.removeEventListener(NO_COACH_EVENT, onNoCoach);
   }, []);
   const [showValidateOTP, setShowValidateOTP] = useState(false);
+  const [pendingSponsorName, setPendingSponsorName] = useState("");
   const coachSetupEpochRef = useRef(0);
 
   // Hard = a full-screen onboarding UI is up (must block tabs).
@@ -7219,8 +7223,11 @@ function WellnessValleyApp() {
           if (!capUserId) {
             throw new Error("Unable to resolve user account");
           }
-          // DB stores a ~22 KB thumb; in-memory `processedImage` stays at AI size.
-          const storageImage = await toStorageThumbnail(processedImage);
+          // DB stores a clear ~800 px diary copy; in-memory `processedImage` stays at AI size.
+          const storageImage = await toStorageThumbnail(
+            processedImage,
+            DIARY_STORAGE_THUMB_OPTIONS,
+          );
           const capRes = await fetch(
             `${apiBaseUrl}/api/background-analysis/captures`,
             {
@@ -8273,7 +8280,7 @@ function WellnessValleyApp() {
             userEmail={
               user?.email || user?.Email || Session.getUserEmail() || ""
             }
-            coachName={inactiveCoachName || undefined}
+            coachName={inactiveCoachName || pendingSponsorName || undefined}
             onClose={() => {
               isInactiveReactivationFlowRef.current = false;
               setShowValidateOTP(false);
@@ -8573,7 +8580,6 @@ function WellnessValleyApp() {
     exclusiveOverlay = (
       <div className="ios-full-page bg-gray-50">
         <Header
-          navOnly
           {...sharedHeaderNavProps}
           activePage={null}
         />
@@ -10797,7 +10803,9 @@ function WellnessValleyApp() {
                       Session.getDbUserId()
                     }
                     onClose={() => setShowSetupWizard(false)}
-                    onNavigateToOTP={() => {
+                    onNavigateToOTP={(sponsorName) => {
+                      const name = String(sponsorName || "").trim();
+                      if (name) setPendingSponsorName(name);
                       setShowSetupWizard(false);
                       setShowValidateOTP(true);
                     }}
@@ -10823,8 +10831,8 @@ function WellnessValleyApp() {
                   }
                   coachName={
                     isInactiveReactivationFlow
-                      ? inactiveCoachName || undefined
-                      : undefined
+                      ? inactiveCoachName || pendingSponsorName || undefined
+                      : pendingSponsorName || undefined
                   }
                   onClose={() => {
                     console.log("?? [ValidateOTP onClose] User closed modal", {

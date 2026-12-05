@@ -1,13 +1,24 @@
 /**
- * Shrink a data-URL / raw base64 image for DB persistence (~22 KB target).
+ * Diary photos use DIARY_STORAGE_* options (≈800 px, ≈180 KB) — see limits.js.
+ * Shrink a data-URL / raw base64 image for DB persistence (~22 KB target by default).
  * AI analysis should keep the larger in-memory image; only call this when
  * writing ImageBase64 / WeightImageBase64 to the API.
  */
 import {
+  DIARY_STORAGE_IMAGE_JPEG_QUALITY,
+  DIARY_STORAGE_IMAGE_MAX_DIMENSION_PX,
+  DIARY_STORAGE_IMAGE_TARGET_BYTES,
   STORAGE_IMAGE_JPEG_QUALITY,
   STORAGE_IMAGE_MAX_DIMENSION_PX,
   STORAGE_IMAGE_TARGET_BYTES,
 } from '../constants/limits.js';
+
+/** Clear diary photo save (food + capture). Pass as toStorageThumbnail(image, DIARY_STORAGE_THUMB_OPTIONS). */
+export const DIARY_STORAGE_THUMB_OPTIONS = Object.freeze({
+  maxDim: DIARY_STORAGE_IMAGE_MAX_DIMENSION_PX,
+  startQuality: DIARY_STORAGE_IMAGE_JPEG_QUALITY,
+  targetBytes: DIARY_STORAGE_IMAGE_TARGET_BYTES,
+});
 
 function toDataUrl(imageBase64) {
   if (!imageBase64 || typeof imageBase64 !== 'string') return null;
@@ -26,9 +37,9 @@ function loadImage(src) {
   });
 }
 
-function encodeWithinBudget(canvas, targetBytesOverride) {
+function encodeWithinBudget(canvas, targetBytesOverride, startQualityOverride) {
   const targetBytes = targetBytesOverride || STORAGE_IMAGE_TARGET_BYTES || 22 * 1024;
-  const startQuality = STORAGE_IMAGE_JPEG_QUALITY || 0.65;
+  const startQuality = startQualityOverride || STORAGE_IMAGE_JPEG_QUALITY || 0.65;
   const maxDataUrlLen = Math.ceil(targetBytes / 0.75) + 32;
 
   let quality = startQuality;
@@ -44,7 +55,7 @@ function encodeWithinBudget(canvas, targetBytesOverride) {
 
 /**
  * @param {string|null|undefined} imageBase64
- * @param {{ targetBytes?: number, maxDim?: number }} [options]
+ * @param {{ targetBytes?: number, maxDim?: number, startQuality?: number }} [options]
  * @returns {Promise<string|null>} JPEG data URL sized for DB storage, or null
  */
 export async function toStorageThumbnail(imageBase64, options = {}) {
@@ -72,7 +83,7 @@ export async function toStorageThumbnail(imageBase64, options = {}) {
     }
     ctx.drawImage(img, 0, 0, width, height);
 
-    const dataUrl = encodeWithinBudget(canvas, options.targetBytes);
+    const dataUrl = encodeWithinBudget(canvas, options.targetBytes, options.startQuality);
     canvas.width = 0;
     canvas.height = 0;
 

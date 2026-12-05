@@ -52,6 +52,7 @@ import { deriveWeightGoalMode } from '../../weight/services/weightFormService';
 import DeleteAccountModal from './DeleteAccountModal';
 import ChangeProfilePhotoModal from './ChangeProfilePhotoModal';
 import ProfilePhotoViewer from './picture/ProfilePhotoViewer';
+import CoachSelfieVideoSection from './profile/CoachSelfieVideoSection';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { invalidateHasTeamMembersCache } from '../../team/services/teamSearchService';
 import {
@@ -250,6 +251,8 @@ const UserProfilePage = ({
   const emailKycRef = useRef(null);
   const [showChangePhotoModal, setShowChangePhotoModal] = useState(false);
   const [showPhotoViewer, setShowPhotoViewer] = useState(false);
+  const [photoViewerPage, setPhotoViewerPage] = useState(0);
+  const [coachSelfieVideoUrl, setCoachSelfieVideoUrl] = useState(null);
   const [startPhotoRecrop, setStartPhotoRecrop] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [leadPreFilled, setLeadPreFilled] = useState(false); // true once we've pre-filled from lead
@@ -424,6 +427,11 @@ const UserProfilePage = ({
               : null;
 
       setProfileImagePreview(savedProfileImage);
+      setCoachSelfieVideoUrl(
+        typeof data?.coachSelfieVideoUrl === 'string' && data.coachSelfieVideoUrl.trim()
+          ? data.coachSelfieVideoUrl
+          : null,
+      );
       // Stop spinner as soon as core profile is ready — do not wait on counselling.
       setIsLoading(false);
       return profileData;
@@ -1088,8 +1096,10 @@ const UserProfilePage = ({
                 type="button"
                 onClick={() => {
                   if (isUploadingPhoto || isSaving) return;
-                  if (hasDisplayAvatar) setShowPhotoViewer(true);
-                  else setShowChangePhotoModal(true);
+                  if (hasDisplayAvatar || coachSelfieVideoUrl) {
+                    setPhotoViewerPage(0);
+                    setShowPhotoViewer(true);
+                  } else setShowChangePhotoModal(true);
                 }}
                 disabled={isUploadingPhoto || isSaving}
                 className="w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-70"
@@ -1182,6 +1192,17 @@ const UserProfilePage = ({
 
       {/* Page Content */}
       <div className="px-4 -mt-2 space-y-4">
+        <CoachSelfieVideoSection
+          userId={resolvedUserId}
+          email={accountEmail}
+          videoUrl={coachSelfieVideoUrl}
+          disabled={isSaving || isUploadingPhoto || isLoading}
+          onVideoUrlChange={setCoachSelfieVideoUrl}
+          onPlay={() => {
+            setPhotoViewerPage(1);
+            setShowPhotoViewer(true);
+          }}
+        />
         {/* Profile Form Card */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100">
@@ -1503,6 +1524,8 @@ const UserProfilePage = ({
       <ProfilePhotoViewer
         isOpen={showPhotoViewer}
         src={displayAvatarSrc}
+        videoUrl={coachSelfieVideoUrl}
+        initialPage={photoViewerPage}
         alt={displayName}
         onClose={() => setShowPhotoViewer(false)}
         onRecrop={() => {

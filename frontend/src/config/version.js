@@ -76,32 +76,41 @@ export const APP_VERSION = {
   // Current version number (displayed to users)
   // App semver (X-App-Version). iOS App Store marketing string may stay on
   // rejected 3.5.6 in Info.plist while this build number increments.
-  VERSION: '3.5.8',
+  VERSION: '3.5.9',
   
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 91,
+  VERSION_CODE: 92,
   
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
   // App Store Transporter target: 3.5.6 (90).
   IOS_BUILD_NUMBER: 90,
-  
+
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.8',
+  RELEASE_NAME: 'Version 3.5.9',
   
   // Build date
-  BUILD_DATE: '2026-12-01',
+  BUILD_DATE: '2026-12-03',
   
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 91, versionName: '3.5.8' },
+    ANDROID: { versionCode: 92, versionName: '3.5.9' },
     IOS: { buildNumber: 90, versionName: '3.5.6' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.5.9 (Code 92) - 2026-12-03 [ANDROID RELEASE]
+ *   ✨ Transformation: "Coach approved" green tick after coach approves (no Refresh needed)
+ *   ✨ Transformation: Delete picture removes it on the server (no return after tab switch)
+ *   🐛 Transformation: Rejected by coach closes the waiting panel and shows the rejected card
+ *   🐛 Transformation: Sample guide popup fits one screen (no scroll)
+ *   ✨ WhatsApp share: Wellness Score shows change vs previous post (▲/▼ points, same day)
+ *   🐛 Coach approval checks team table coach link (resend syncs coach)
+ *   🔒 Upline website consent checkbox removed from Transformation
  *
  * Version 3.5.8 (Code 91) - 2026-12-01 [Play Console]
  *   🤖 Android 15: do not start GalleryMonitorService from BOOT_COMPLETED (restricted FGS)

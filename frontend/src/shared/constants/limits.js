@@ -38,6 +38,14 @@ export const STORAGE_IMAGE_JPEG_QUALITY = 0.65;
 /** Storage thumb: max decoded JPEG size (~22 KB). */
 export const STORAGE_IMAGE_TARGET_BYTES = 22 * 1024;
 
+/**
+ * Diary meal / capture photos: saved clear enough to read the food (not the 22 KB thumb).
+ * Keep in sync with backend clarityJpeg.js (DIARY_CLARITY_*).
+ */
+export const DIARY_STORAGE_IMAGE_MAX_DIMENSION_PX = 800;
+export const DIARY_STORAGE_IMAGE_JPEG_QUALITY = 0.85;
+export const DIARY_STORAGE_IMAGE_TARGET_BYTES = 180 * 1024;
+
 /** Good Habit Manual Log images: ~30 KB after compression. */
 export const GOOD_HABIT_IMAGE_TARGET_BYTES = 30 * 1024;
 
