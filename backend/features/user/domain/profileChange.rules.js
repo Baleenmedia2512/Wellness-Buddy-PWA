@@ -393,6 +393,78 @@ export function formatProfileChangeFieldValue(key, value) {
   return normalizeText(value);
 }
 
+const PROFILE_CHANGE_PHOTO_CID = 'profile-change-photo';
+
+function escapeProfilePhotoHtml(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function profileChangePhotoHtml(src) {
+  const safeSrc = escapeProfilePhotoHtml(src);
+  return [
+    '<p style="margin:12px 0 6px;font-size:13px;font-weight:700;color:#475569">New profile photo</p>',
+    '<p style="margin:0 0 12px">',
+    `<img src="${safeSrc}" alt="New profile photo" width="160" height="160" style="display:block;width:160px;height:160px;border-radius:80px;border:1px solid #e2e8f0" />`,
+    '</p>',
+  ].join('');
+}
+
+/**
+ * Inline preview of the new profile photo for the coach approval email.
+ * Data URIs become a CID attachment (mail clients strip data: images).
+ * HTTPS URLs are used directly.
+ * @param {unknown} imageValue
+ * @returns {{ html: string, textLine: string, attachment: object|null }|null}
+ */
+export function buildProfileChangePhotoPreview(imageValue) {
+  const raw = typeof imageValue === 'string' ? imageValue.trim() : '';
+  if (!raw) return null;
+
+  const dataMatch = raw.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (dataMatch) {
+    let content;
+    try {
+      content = Buffer.from(dataMatch[2].replace(/\s/g, ''), 'base64');
+    } catch {
+      return null;
+    }
+    if (!content.length) return null;
+    const contentType = dataMatch[1].toLowerCase();
+    const ext = contentType.includes('png')
+      ? 'png'
+      : contentType.includes('webp')
+        ? 'webp'
+        : contentType.includes('gif')
+          ? 'gif'
+          : 'jpg';
+    return {
+      html: profileChangePhotoHtml(`cid:${PROFILE_CHANGE_PHOTO_CID}`),
+      textLine: 'The new profile photo is shown in this email.',
+      attachment: {
+        filename: `profile-photo.${ext}`,
+        content,
+        contentType,
+        cid: PROFILE_CHANGE_PHOTO_CID,
+        contentDisposition: 'inline',
+      },
+    };
+  }
+
+  if (/^https:\/\/[^\s"'<>]+$/i.test(raw)) {
+    return {
+      html: profileChangePhotoHtml(raw),
+      textLine: `New profile photo: ${raw}`,
+      attachment: null,
+    };
+  }
+
+  return null;
+}
+
 /**
  * Detail rows for coach email: each gated change shows the new value
  * (and current value when available).

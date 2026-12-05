@@ -345,14 +345,10 @@ const Header = ({
         {/* Actions: Ideal Weight badge, WhatsApp invite share & Profile avatar */}
         <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 flex-shrink-0">
           {showIdealWeightLogo && (
-            <TouchFeedbackButton
-              type="button"
-              onClick={() => {
-                if (typeof onOpenProfile === 'function') onOpenProfile();
-              }}
-              className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0 rounded-full transition-transform active:scale-95 focus:outline-none"
-              title="At Ideal Weight! Tap to view profile"
-              ariaLabel="At Ideal Weight"
+            <span
+              className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0 rounded-full select-none"
+              title="At Ideal Weight"
+              aria-label="At Ideal Weight"
               data-testid="header-ideal-weight-badge"
             >
               <img
@@ -361,14 +357,14 @@ const Header = ({
                 className="h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 object-contain mix-blend-multiply"
                 draggable="false"
               />
-            </TouchFeedbackButton>
+            </span>
           )}
 
           <TouchFeedbackButton
             type="button"
             onClick={handleShareInvite}
             disabled={isSharingInvite}
-            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full border transition-all active:scale-95 disabled:opacity-60 border-green-200 text-green-700 bg-green-50 hover:bg-green-100"
+            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full transition-all active:scale-95 disabled:opacity-60 text-green-700 bg-transparent"
             title="Share on WhatsApp"
             ariaLabel="Share on WhatsApp"
             data-testid="header-share-button"
@@ -376,7 +372,19 @@ const Header = ({
             <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </TouchFeedbackButton>
 
-          <div className="relative flex flex-col items-center">
+          <div className="relative flex flex-col items-center gap-0.5">
+            <span
+              className="text-[8.5px] xs:text-[9px] font-bold text-center whitespace-nowrap leading-none select-none tracking-tight max-w-[64px] truncate cursor-pointer text-green-700"
+              title={`Community Position: ${displayCommunityPosition}`}
+              aria-label={`Community Position: ${displayCommunityPosition}`}
+              data-testid="header-community-position"
+              onClick={(e) => {
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                if (typeof onOpenProfile === 'function') onOpenProfile();
+              }}
+            >
+              {displayCommunityPosition}
+            </span>
             <span className="relative inline-flex">
               <TouchFeedbackButton
                 type="button"
@@ -390,18 +398,6 @@ const Header = ({
               >
                 {avatarNode}
               </TouchFeedbackButton>
-            </span>
-            <span
-              className="absolute -bottom-3 text-[8.5px] xs:text-[9px] font-bold text-center whitespace-nowrap leading-none select-none tracking-tight max-w-[64px] truncate cursor-pointer text-green-700"
-              title={`Community Position: ${displayCommunityPosition}`}
-              aria-label={`Community Position: ${displayCommunityPosition}`}
-              data-testid="header-community-position"
-              onClick={(e) => {
-                if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                if (typeof onOpenProfile === 'function') onOpenProfile();
-              }}
-            >
-              {displayCommunityPosition}
             </span>
           </div>
         </div>

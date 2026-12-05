@@ -23,6 +23,7 @@ import {
   PROFILE_CHANGE_STATUS_EXPIRED,
   PROFILE_CHANGE_STATUS_PENDING,
   buildProfileChangeEmailDetailRows,
+  buildProfileChangePhotoPreview,
   classifyProfileGatedChanges,
   existingSnapshotFromUser,
   extractGatedIncoming,
@@ -243,6 +244,7 @@ export async function requestProfileChangeOtp(input = {}) {
   const memberName = String(user.UserName || 'A member').replace(/[\r\n]/g, ' ').trim() || 'A member';
   const changedFieldLabels = labelsForChangedKeys(classified.changedKeys);
   const fieldList = changedFieldLabels.length > 0 ? changedFieldLabels.join(', ') : 'profile details';
+  const photoPreview = buildProfileChangePhotoPreview(classified.changes?.profileImage);
 
   try {
     await requestApproval({
@@ -268,6 +270,7 @@ export async function requestProfileChangeOtp(input = {}) {
         pendingPayload: pendingPatch,
         changedKeys: classified.changedKeys,
       },
+      attachments: photoPreview?.attachment ? [photoPreview.attachment] : [],
       emailContent: {
         subject: `${memberName} - profile change approval`,
         title: 'Profile Change Approval',
@@ -285,6 +288,8 @@ export async function requestProfileChangeOtp(input = {}) {
             changedKeys: classified.changedKeys,
           }),
         ],
+        extraHtmlBeforeButtons: photoPreview?.html || '',
+        extraTextLines: photoPreview?.textLine ? [photoPreview.textLine] : [],
         expiresText: `Click Approve to apply these profile updates or Reject to decline. This request expires in ${PROFILE_CHANGE_OTP_HOURS} hours.`,
         referenceId: inserted?.Id ?? null,
       },

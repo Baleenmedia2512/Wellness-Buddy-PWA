@@ -50,6 +50,7 @@ import { resolveSponsorAndIdealCoach } from '../../utils/sponsorCoachResolution.
 import * as weightRepo from '../weight/weight.repository.js';
 import { resolveMarathonWeightComparison } from '../marathon/domain/marathonWeightComparison.service.js';
 import { persistAvatarKey, avatarUrlForKey, r2AvatarsEnabled } from './avatar-storage.service.js';
+import { playbackUrlForCoachSelfie } from './coach-selfie-video.service.js';
 import { isMileswebStorageEnabled } from '../../shared/lib/milesweb/config.js';
 import {
   resolveIncomingAvatarDataUri,
@@ -72,7 +73,7 @@ import {
 } from './domain/heightChange.rules.js';
 import { getWorkingPhysicalCentre } from '../nutrition-centers/workingPhysicalCentre.service.js';
 import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js';
-import { normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
+import { herbalifeDateToSql, normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
   DEFAULT_COMMUNITY_POSITION_CODE,
@@ -173,7 +174,8 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   const latestWeightKg = Number.isFinite(weightFromRecord) && weightFromRecord > 0
     ? weightFromRecord
     : (Number.isFinite(cardWeight) ? cardWeight : null);
-  const initialWeightKg = initialWeightRow?.Weight != null ? parseFloat(initialWeightRow.Weight) : null;
+  let initialWeightKg = initialWeightRow?.Weight != null ? parseFloat(initialWeightRow.Weight) : null;
+  let initialWeightDate = initialWeightRow?.CreatedAt || null;
   const latestWeightBodyFat = hasValidBodyFatPercent(latestWeightBodyFatResolved)
     ? latestWeightBodyFatResolved
     : (latestWeight?.BodyFat != null ? parseFloat(latestWeight.BodyFat) : null);
@@ -346,6 +348,22 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
     });
   }
 
+  const communityJoinDate = herbalifeDateToSql(profileIntro?.herbalifeJoinedOn);
+  if (communityJoinDate) {
+    try {
+      const joinedWeight = await repo.getWeightAtCommunityJoin(user.UserId, communityJoinDate);
+      if (joinedWeight?.weightKg != null) {
+        initialWeightKg = joinedWeight.weightKg;
+        initialWeightDate = joinedWeight.date;
+      }
+    } catch (err) {
+      logger.warn('[profile] community join weight lookup failed', {
+        userId: user.UserId,
+        message: err?.message,
+      });
+    }
+  }
+
   // Onboarding identity uses team_table.UserName only. A BCM card name must
   // not skip the name gate for users who still have a placeholder login name.
   const persistedUserName = user.UserName;
@@ -413,7 +431,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         profilePicSnooze: user.profile_pic_snooze || null,
         latestWeight: latestWeightKg,
         initialWeight: Number.isFinite(initialWeightKg) ? initialWeightKg : null,
-        initialWeightDate: initialWeightRow?.CreatedAt || null,
+        initialWeightDate,
         latestWeightBodyFat: resolvedWeightBodyFat,
         bodyFat: resolvedProfileBodyFat,
         latestBmr,
@@ -443,6 +461,8 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
           preferR2: preferTransformR2,
           resolveR2Url: resolveTransformUrl,
         }),
+        // Optional. Older apps ignore this field. Null until a 30s selfie is saved.
+        coachSelfieVideoUrl: await resolveCoachSelfiePlaybackUrl(user.UserId),
         // Phone lead created from coach BCM — Complete Profile should open once for review.
         isBcmLead: String(entryUser || '') === 'Body Parameters Card'
           || Boolean(latestBodyMetricsCard?.id),
@@ -455,6 +475,18 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   // Short TTL — profile is also cached client-side; update path already deletes this key
   try { cache.set(cacheKey, result, 60_000); } catch { /* non-fatal */ }
   return result;
+}
+
+async function resolveCoachSelfiePlaybackUrl(userId) {
+  try {
+    return await playbackUrlForCoachSelfie(userId);
+  } catch (err) {
+    logger.warn('[profile] coach selfie video lookup skipped', {
+      userId,
+      message: err?.message || String(err),
+    });
+    return null;
+  }
 }
 
 function buildProfileUpdate({

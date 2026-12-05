@@ -6,6 +6,7 @@ import { isEnabled } from '../../shared/lib/feature-flags.js';
 import { isR2Configured } from '../../shared/lib/r2/config.js';
 import { avatarRedirectUrl } from '../../shared/lib/r2/s3.js';
 import { uploadStoredImageToR2 } from '../../shared/lib/r2/putCompressedJpeg.js';
+import { compressDiaryJpeg } from '../../shared/lib/images/clarityJpeg.js';
 import { buildCaptureObjectKey, R2_FOLDERS } from '../../shared/lib/r2/objectKeys.js';
 import logger from '../../shared/lib/logger.js';
 import { isMileswebStorageEnabled } from '../../shared/lib/milesweb/config.js';
@@ -45,6 +46,7 @@ export async function persistCaptureImageKey(userId, captureId, imageBase64) {
       imageBase64,
       folder: R2_FOLDERS.captures,
       buildKey: (hash) => buildCaptureObjectKey(userId, captureId, hash, 'jpg'),
+      compress: compressDiaryJpeg,
     });
     if (!key) return null;
     await repo.updateCaptureImageKey(captureId, userId, key);

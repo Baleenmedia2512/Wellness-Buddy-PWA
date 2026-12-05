@@ -12,7 +12,7 @@ import { normalizeTestimonialsListPagination } from './domain/testimonials-list.
 
 const GOAL_TYPES = ['loss', 'gain'];
 const MAX_DURATION_LEN = 100;
-const MAX_BASE64_SIZE = 1.5 * 1024 * 1024; // 1.5 MB base64 â‰ˆ 1 MB binary
+const MAX_BASE64_SIZE = 3 * 1024 * 1024; // 3 MB base64 ≈ 2.25 MB binary (supports ≤ 2 MB safe limit)
 const DURATION_PATTERN = /^(\d+)\s+(days|months)$/i;
 const MAX_DURATION_AMOUNT = 9999;
 const MAX_HEALTH_ISSUES = 20;
@@ -88,13 +88,13 @@ function validateDurationText(value) {
 
 function validateBase64Image(value, fieldName) {
   if (!value || typeof value !== 'string') throw new ValidationError(400, `${fieldName} is required`);
-  if (value.length > MAX_BASE64_SIZE) throw new ValidationError(422, `${fieldName} exceeds 1 MB limit`);
+  if (value.length > MAX_BASE64_SIZE) throw new ValidationError(422, `${fieldName} exceeds 2 MB limit`);
 }
 
 function validateOptionalBase64Image(value, fieldName) {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value !== 'string') throw new ValidationError(422, `${fieldName} must be a string`);
-  if (value.length > MAX_BASE64_SIZE) throw new ValidationError(422, `${fieldName} exceeds 1 MB limit`);
+  if (value.length > MAX_BASE64_SIZE) throw new ValidationError(422, `${fieldName} exceeds 2 MB limit`);
   return value;
 }
 
@@ -231,6 +231,7 @@ export function validateListForCoach(query) {
     search: normalized.search,
     healthIssue: normalized.healthIssue,
     uploadFilter: normalized.uploadFilter,
+    order: normalized.order,
   };
 }
 
@@ -537,9 +538,13 @@ const result = {
   }
 
   if (slots.has('after')) {
-    const afterImg = validateOptionalBase64Image(afterImageBase64, 'afterImageBase64');
-    if (!afterImg) throw new ValidationError(400, 'afterImageBase64 is required when "after" is in dirtySlots');
-    result.afterImageBase64 = afterImg;
+    if (body.isCollage === true && !afterImageBase64 && result.beforeImageBase64) {
+      result.afterImageBase64 = result.beforeImageBase64;
+    } else {
+      const afterImg = validateOptionalBase64Image(afterImageBase64, 'afterImageBase64');
+      if (!afterImg) throw new ValidationError(400, 'afterImageBase64 is required when "after" is in dirtySlots');
+      result.afterImageBase64 = afterImg;
+    }
   }
 
   if (slots.has('health')) {

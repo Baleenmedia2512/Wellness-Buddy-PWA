@@ -7,6 +7,7 @@ import {
   PROFILE_CHANGE_FIRST_FILL_OTP_MIN_APP_VERSION,
   PROFILE_CHANGE_OTP_MIN_APP_VERSION,
   buildProfileChangeEmailDetailRows,
+  buildProfileChangePhotoPreview,
   classifyProfileGatedChanges,
   isFirstFillProfileOtpActive,
   isUnifiedProfileChangeOtpActive,
@@ -139,6 +140,25 @@ describe('profileChange.rules', () => {
       { label: 'Current Phone number', value: '8888888888' },
       { label: 'New Phone number', value: '9999999999' },
     ]);
+  });
+
+  it('embeds the new profile photo in the coach approval email', () => {
+    const jpeg = Buffer.from('profile-photo').toString('base64');
+    const preview = buildProfileChangePhotoPreview(`data:image/jpeg;base64,${jpeg}`);
+    assert.equal(preview.attachment.cid, 'profile-change-photo');
+    assert.equal(preview.attachment.contentType, 'image/jpeg');
+    assert.equal(preview.attachment.contentDisposition, 'inline');
+    assert.equal(preview.attachment.content.toString(), 'profile-photo');
+    assert.match(preview.html, /src="cid:profile-change-photo"/);
+    assert.match(preview.html, /New profile photo/);
+
+    const remote = buildProfileChangePhotoPreview('https://cdn.example.com/avatar.jpg');
+    assert.equal(remote.attachment, null);
+    assert.match(remote.html, /src="https:\/\/cdn\.example\.com\/avatar\.jpg"/);
+
+    assert.equal(buildProfileChangePhotoPreview(true), null);
+    assert.equal(buildProfileChangePhotoPreview('javascript:alert(1)'), null);
+    assert.equal(buildProfileChangePhotoPreview(''), null);
   });
 
   it('treats GUEST as unlocked default and first move to a real role as first_fill', () => {

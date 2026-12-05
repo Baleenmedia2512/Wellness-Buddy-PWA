@@ -14,6 +14,9 @@ import {
   countTestimonialsUploadLevels,
   mapTestimonialsListLeanFields,
   orderTeamMembersDirectFirst,
+  transformationMediaScore,
+  orderRowsByTransformationPriority,
+  paginateUploadPriorityTeam,
 } from '../domain/testimonials-list.pagination.js';
 
 describe('normalizeTestimonialsListPagination', () => {
@@ -25,6 +28,7 @@ describe('normalizeTestimonialsListPagination', () => {
     assert.equal(n.uploadFilter, 'all');
     assert.equal(n.search, '');
     assert.equal(n.healthIssue, '');
+    assert.equal(n.order, 'legacy');
   });
 
   it('caps limit at 50 and accepts search/healthIssue/scope/filter', () => {
@@ -183,5 +187,58 @@ describe('normalizeTestimonialsListPagination team scope & direct-first ordering
       ['Zack', 'Aaron Indirect', 'Priya Indirect'],
     );
     assert.equal(p2.pagination.hasMore, false);
+  });
+});
+
+describe('upload-priority team order', () => {
+  it('scores photo, health, and business only', () => {
+    assert.equal(transformationMediaScore(null), 0);
+    assert.equal(transformationMediaScore({
+      before_image_path: '1/1_video_only_placeholder.jpg',
+      health_video_path: '1/h.mp4',
+      recovered_health_issues: ['Diabetes'],
+    }), 1);
+    assert.equal(transformationMediaScore({
+      before_image_path: '1/before.jpg',
+      health_video_path: '1/h.mp4',
+      business_video_path: '1/b.mp4',
+    }), 3);
+    assert.equal(transformationMediaScore({
+      after_image_path: '1/after.jpg',
+      business_video_path: '1/b.mp4',
+    }), 2);
+  });
+
+  it('orders all three, then any two, then one, then not submitted, then by name', () => {
+    const rows = [
+      { user: { UserName: 'Zara' }, testimonialRaw: null },
+      { user: { UserName: 'Bala' }, testimonialRaw: { health_video_path: 'h.mp4' } },
+      { user: { UserName: 'Arun' }, testimonialRaw: { before_image_path: 'a.jpg', health_video_path: 'h.mp4' } },
+      { user: { UserName: 'Meena' }, testimonialRaw: { before_image_path: 'a.jpg', health_video_path: 'h.mp4', business_video_path: 'b.mp4' } },
+      { user: { UserName: 'Kavi' }, testimonialRaw: { before_image_path: 'a.jpg' } },
+    ];
+    assert.deepEqual(
+      orderRowsByTransformationPriority(rows).map((row) => row.user.UserName),
+      ['Meena', 'Arun', 'Bala', 'Kavi', 'Zara'],
+    );
+  });
+
+  it('returns the whole direct team on page 1 and full team only after that', () => {
+    const direct = [{ user: { UserName: 'A' } }, { user: { UserName: 'B' } }, { user: { UserName: 'C' } }];
+    const full = [{ user: { UserName: 'D' } }, { user: { UserName: 'E' } }, { user: { UserName: 'F' } }];
+    const first = paginateUploadPriorityTeam(direct, full, { page: 1, limit: 2 });
+    assert.deepEqual(first.pageRows.map((row) => row.user.UserName), ['A', 'B', 'C']);
+    assert.equal(first.pagination.section, 'direct');
+    assert.equal(first.pagination.hasMore, true);
+    assert.equal(first.pagination.total, 6);
+
+    const second = paginateUploadPriorityTeam(direct, full, { page: 2, limit: 2 });
+    assert.deepEqual(second.pageRows.map((row) => row.user.UserName), ['D', 'E']);
+    assert.equal(second.pagination.section, 'full');
+    assert.equal(second.pagination.hasMore, true);
+
+    const third = paginateUploadPriorityTeam(direct, full, { page: 3, limit: 2 });
+    assert.deepEqual(third.pageRows.map((row) => row.user.UserName), ['F']);
+    assert.equal(third.pagination.hasMore, false);
   });
 });
