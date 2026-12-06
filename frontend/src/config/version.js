@@ -74,9 +74,8 @@
 
 export const APP_VERSION = {
   // Current version number (displayed to users)
-  // App semver (X-App-Version). iOS App Store marketing string may stay on
-  // rejected 3.5.6 in Info.plist while this build number increments.
-  VERSION: '3.5.8',
+  // App Store marketing for this iOS release is 3.5.7; X-App-Version matches.
+  VERSION: '3.5.7',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
@@ -84,24 +83,27 @@ export const APP_VERSION = {
   VERSION_CODE: 91,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // App Store Transporter target: 3.5.6 (90).
-  IOS_BUILD_NUMBER: 90,
+  // Must be > last App Store upload (3.5.6 build 90). 91/92 were prior local builds.
+  IOS_BUILD_NUMBER: 93,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.8',
+  RELEASE_NAME: 'Version  3.5.7',
 
   // Build date
-  BUILD_DATE: '2026-12-01',
+  BUILD_DATE: '2026-12-05',
 
   // Platform release notes..
   PLATFORMS: {
     ANDROID: { versionCode: 91, versionName: '3.5.8' },
-    IOS: { buildNumber: 90, versionName: '3.5.6' },
+    IOS: { buildNumber: 93, versionName: '3.5.7' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.5.7 (iOS build 93) - 2026-12-05 [iOS App Store Transporter]
+ *   🍎 App Store release — version 3.5.7 build 93
  *
  * Version 3.5.8 (Code 91) - 2026-12-01 [Play Console]
  *   🤖 Android 15: do not start GalleryMonitorService from BOOT_COMPLETED (restricted FGS)
