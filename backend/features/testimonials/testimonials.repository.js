@@ -633,6 +633,54 @@ export async function listForCoach(coachId, scope = 'direct') {
 }
 
 /**
+ * Rows for the public coach website (What We Say / What We Do).
+ * Order: portfolio owner → uplines (nearest first) → downline (direct first).
+ * No display-consent gate — callers still filter on coach-verified content.
+ * Each row gets `publicBand`: 'owner' | 'upline' | 'downline'.
+ *
+ * @param {number} coachId portfolio owner
+ * @returns {Promise<Array<{ user: object, testimonial: object|null, publicBand: string }>>}
+ */
+export async function listForPublicPortfolio(coachId) {
+  const ownerId = Number(coachId);
+  if (!Number.isFinite(ownerId) || ownerId <= 0) return [];
+
+  const context = await loadTeamReportingContext(ownerId);
+  const { getUplineMembers } = await import('../../utils/reportingHierarchyService.js');
+
+  const fullRows = await listForCoach(ownerId, 'full');
+  const uplineOrder = new Map();
+  getUplineMembers(ownerId, context).forEach((upline, index) => {
+    uplineOrder.set(Number(upline.UserId), index);
+  });
+
+  const uplineRows = [];
+  const downlineRows = [];
+  for (const row of fullRows) {
+    const rank = uplineOrder.get(Number(row.user?.UserId));
+    if (rank !== undefined) uplineRows.push({ row: { ...row, publicBand: 'upline' }, rank });
+    else downlineRows.push({ ...row, publicBand: 'downline' });
+  }
+  uplineRows.sort((a, b) => a.rank - b.rank);
+
+  let ownerRow = null;
+  try {
+    ownerRow = await loadCoCoachTestimonialRow(ownerId);
+  } catch (err) {
+    logger.warn('[testimonials.listForPublicPortfolio] owner row failed', {
+      coachUserId: ownerId,
+      message: err?.message || String(err),
+    });
+  }
+
+  return [
+    ...(ownerRow ? [{ ...ownerRow, publicBand: 'owner' }] : []),
+    ...uplineRows.map((entry) => entry.row),
+    ...downlineRows,
+  ];
+}
+
+/**
  * Active co-coach partner as a list row. Not part of the downline query.
  * @param {number} userId
  * @returns {Promise<{ user: object, testimonial: object|null, canEditHealthIssues: boolean }|null>}

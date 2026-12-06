@@ -1,17 +1,13 @@
 /**
- * Public coach website media from Team Transformation (downline).
+ * Public coach website media from Team Transformation: the coach, their
+ * uplines, then the full downline (coach-verified content only, no consent gate).
  * Cached per coach so many visitors share one build.
  *
  * Image/video URLs are signed with TESTIMONIAL_FILE_BASE_URL (often the live
  * host) because JPEG/video bytes live on that server disk in local-dev setups.
  */
 import cache, { cacheKeys } from '../../../utils/cache.js';
-import { isEnabled } from '../../../shared/lib/feature-flags.js';
 import * as testimonialsRepo from '../../testimonials/testimonials.repository.js';
-import {
-  WEBSITE_DISPLAY_CONSENT_FLAG,
-  resolvePublicTeamMediaAccess,
-} from '../../testimonials/domain/websiteDisplayConsent.rules.js';
 import {
   emptyPublicTeamMedia,
   selectPublicTeamMediaCandidates,
@@ -100,34 +96,10 @@ export async function getPublicTeamMediaForCoach(coachUserId) {
   if (hit && typeof hit === 'object') return hit;
 
   try {
-    const consentOn = isEnabled(WEBSITE_DISPLAY_CONSENT_FLAG);
-    // Consent ON → owner must have verified display consent, then full hierarchy
-    // with per-member consent. Flag OFF → legacy direct + verified only.
-    let ownerRow = null;
-    if (consentOn) {
-      try {
-        ownerRow = await testimonialsRepo.findByUserId(id);
-      } catch {
-        ownerRow = null;
-      }
-    }
-    const access = resolvePublicTeamMediaAccess({
-      consentFlagEnabled: consentOn,
-      ownerTestimonial: ownerRow,
-    });
-    if (!access.allow) {
-      const empty = emptyPublicTeamMedia();
-      cache.set(key, empty, TEAM_MEDIA_CACHE_TTL_MS);
-      return empty;
-    }
-
-    const rows = await testimonialsRepo.listForCoach(
-      id,
-      access.requireDisplayConsent ? 'full' : 'direct',
-    );
-    const candidates = selectPublicTeamMediaCandidates(rows, {
-      requireDisplayConsent: access.requireDisplayConsent,
-    });
+    // Owner → uplines → full downline. No display-consent gate; only
+    // coach-verified photos/videos are eligible.
+    const rows = await testimonialsRepo.listForPublicPortfolio(id);
+    const candidates = selectPublicTeamMediaCandidates(rows);
     const signed = await signPublicTeamMedia(candidates, {
       // 7-day signed URLs for public site (same helper as coach email).
       // Uses TESTIMONIAL_FILE_BASE_URL so local SSR points at live file host.
@@ -135,6 +107,19 @@ export async function getPublicTeamMediaForCoach(coachUserId) {
       signImage: (path) => testimonialsRepo.getEmailSignedUrl(path),
     });
     const media = await filterReachableTeamMedia(signed);
+    // Counts only (no PII): shows where videos/photos drop out of the pipeline.
+    logger.info('[coach-portfolio.public-team-media] built', {
+      coachUserId: id,
+      rows: rows.length,
+      sayCandidates: candidates.sayCandidates.length,
+      saySigned: signed.whatWeSay.length,
+      sayReachable: media.whatWeSay.length,
+      sayDroppedUserIds: signed.whatWeSay
+        .filter((s) => !media.whatWeSay.some((m) => m.userId === s.userId))
+        .map((s) => s.userId),
+      doCandidates: candidates.doCandidates.length,
+      doReachable: media.whatWeDo.length,
+    });
     cache.set(key, media, TEAM_MEDIA_CACHE_TTL_MS);
     return media;
   } catch (err) {

@@ -252,11 +252,11 @@ export async function getServerSideProps({ params, req }) {
   let teamMedia = emptyPublicTeamMedia();
   try {
     teamMedia = await getPublicTeamMediaForCoach(row.userId);
-    // Random front order per request (SSR-stable for hydration).
+    // Coach + uplines stay in front; downline is shuffled per request (SSR-stable for hydration).
     teamMedia = {
       ...teamMedia,
-      whatWeSay: shuffleCopy(teamMedia.whatWeSay),
-      whatWeDo: shuffleCopy(teamMedia.whatWeDo),
+      whatWeSay: orderPublicMedia(teamMedia.whatWeSay),
+      whatWeDo: orderPublicMedia(teamMedia.whatWeDo),
     };
   } catch {
     teamMedia = emptyPublicTeamMedia();
@@ -445,6 +445,15 @@ function GalleryTile({ tile, shape, onOpenVideo, onOpenPhoto }) {
 }
 
 /** Fisher–Yates copy shuffle for public media front order. */
+/** Owner first, then uplines (as ordered by the service), then shuffled downline. */
+function orderPublicMedia(items) {
+  const list = Array.isArray(items) ? items : [];
+  const owner = list.filter((item) => item?.band === 'owner');
+  const uplines = list.filter((item) => item?.band === 'upline');
+  const downline = list.filter((item) => item?.band !== 'owner' && item?.band !== 'upline');
+  return [...owner, ...uplines, ...shuffleCopy(downline)];
+}
+
 function shuffleCopy(items) {
   const arr = Array.isArray(items) ? [...items] : [];
   for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -456,50 +465,55 @@ function shuffleCopy(items) {
   return arr;
 }
 
-/** Responsive page size for carousels (mobile vs desktop). */
-function useCarouselPageSize(mobileSize = 1, desktopSize = 2) {
-  const [pageSize, setPageSize] = useState(desktopSize);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia('(max-width: 719px)');
-    const apply = () => setPageSize(mq.matches ? mobileSize : desktopSize);
-    apply();
-    if (mq.addEventListener) mq.addEventListener('change', apply);
-    else mq.addListener(apply);
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', apply);
-      else mq.removeListener(apply);
-    };
-  }, [mobileSize, desktopSize]);
-  return pageSize;
-}
+/** Max tiles in the homepage gallery strip (full set opens in the lightbox). */
+const GALLERY_PREVIEW_MAX = 12;
 
 /**
- * Arrow carousel: show `pageSize` items; arrows only when there are more.
+ * Scrollable carousel: every item is rendered in a swipeable (scroll-snap) track.
+ * Items per view (`mobileSize` below 720px, `desktopSize` above) is pure CSS
+ * (`--pv-m` / `--pv-d`), so the layout is correct on first paint and still
+ * swipeable if client JS has not hydrated. Arrows (only when there is more to
+ * scroll at that breakpoint) move one page and wrap around at the ends.
  */
-function MediaCarousel({ items, pageSize, tone = 'light', label, renderItem }) {
-  const [start, setStart] = useState(0);
+function MediaCarousel({
+  items,
+  mobileSize = 1,
+  desktopSize = 2,
+  tone = 'light',
+  label,
+  renderItem,
+}) {
+  const trackRef = useRef(null);
   const total = Array.isArray(items) ? items.length : 0;
-  const size = Math.max(1, Number(pageSize) || 1);
-  const showArrows = total > size;
-  const visible = [];
-  for (let i = 0; i < Math.min(size, total); i += 1) {
-    visible.push(items[(start + i) % total]);
-  }
+  const perViewMobile = Math.max(1, Math.min(Number(mobileSize) || 1, total));
+  const perViewDesktop = Math.max(1, Math.min(Number(desktopSize) || 1, total));
+  const hideArrowsMobile = total <= (Number(mobileSize) || 1);
+  const hideArrowsDesktop = total <= (Number(desktopSize) || 1);
+  const showArrows = !(hideArrowsMobile && hideArrowsDesktop);
 
-  const stepPrev = () => {
-    if (!total) return;
-    setStart((s) => (s - size + total * 20) % total);
+  const scrollPage = (direction) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const maxLeft = el.scrollWidth - el.clientWidth;
+    const atEnd = el.scrollLeft >= maxLeft - 4;
+    const atStart = el.scrollLeft <= 4;
+    if (direction > 0 && atEnd) {
+      el.scrollTo({ left: 0, behavior: 'smooth' });
+    } else if (direction < 0 && atStart) {
+      el.scrollTo({ left: maxLeft, behavior: 'smooth' });
+    } else {
+      el.scrollBy({ left: direction * el.clientWidth, behavior: 'smooth' });
+    }
   };
-  const stepNext = () => {
-    if (!total) return;
-    setStart((s) => (s + size) % total);
-  };
+  const stepPrev = () => scrollPage(-1);
+  const stepNext = () => scrollPage(1);
 
   if (!total) return null;
 
   return (
-    <div className={`media-carousel media-carousel-${tone}${showArrows ? '' : ' no-arrows'}`}>
+    <div
+      className={`media-carousel media-carousel-${tone}${hideArrowsMobile ? ' no-arrows' : ''}${hideArrowsDesktop ? ' no-arrows-desktop' : ''}`}
+    >
       {showArrows ? (
         <button
           type="button"
@@ -510,8 +524,12 @@ function MediaCarousel({ items, pageSize, tone = 'light', label, renderItem }) {
           ‹
         </button>
       ) : null}
-      <div className="media-carousel-track" data-count={String(visible.length)}>
-        {visible.map((item, idx) => renderItem(item, idx))}
+      <div
+        className="media-carousel-track"
+        ref={trackRef}
+        style={{ '--pv-m': perViewMobile, '--pv-d': perViewDesktop }}
+      >
+        {items.map((item, idx) => renderItem(item, idx))}
       </div>
       {showArrows ? (
         <button
@@ -558,7 +576,6 @@ export default function CoachPortfolioPage({
   const [bookError, setBookError] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
   const [shareNote, setShareNote] = useState('');
-  const mediaPageSize = useCarouselPageSize(1, 2);
   const touchStartX = useRef(null);
   const photo = absoluteUrl(baseUrl, page.profilePhoto);
   const aboutPhoto = photo
@@ -1021,10 +1038,13 @@ export default function CoachPortfolioPage({
     gallery[1]?.src,
     gallery[2]?.src,
     transformPairs[0]?.afterSrc || transformPairs[0]?.beforeSrc,
+    // Rest of the gallery so the strip is scrollable beyond the first few tiles.
+    ...gallery.map((g) => g.src),
+    ...transformItems.map((t) => t.src),
   ].filter(Boolean);
   const photosPreview = [];
   for (const src of photosPreviewPool) {
-    if (photosPreview.length >= 3) break;
+    if (photosPreview.length >= GALLERY_PREVIEW_MAX) break;
     if (photosPreview.includes(src)) continue;
     photosPreview.push(src);
   }
@@ -1260,6 +1280,10 @@ export default function CoachPortfolioPage({
                     </svg>
                   </span>
                   <p className="biz-listing-name">{bizTitle}</p>
+                </div>
+              ) : null}
+              {(heroRating || heroPlace) ? (
+                <div className="biz-listing-meta-row">
                   {heroRating ? (
                     <p
                       className="biz-listing-review biz-listing-review-inline"
@@ -1274,16 +1298,10 @@ export default function CoachPortfolioPage({
                           />
                         </svg>
                       </span>
-                      <span className="biz-listing-count">
-                        {heroRating.count}
-                        {' '}
-                        {heroRating.count === 1 ? 'Rating' : 'Ratings'}
-                      </span>
+                      <span className="biz-listing-count">{`(${heroRating.count})`}</span>
                     </p>
                   ) : null}
-                </div>
-              ) : null}
-              {heroPlace ? (
+                  {heroPlace ? (
                 <p className="biz-listing-place" title={basedIn || heroPlace}>
                   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                     <path
@@ -1298,6 +1316,8 @@ export default function CoachPortfolioPage({
                   </svg>
                   <span className="biz-listing-place-text">{heroPlace}</span>
                 </p>
+                  ) : null}
+                </div>
               ) : null}
               <div className="hero-rate-wrap hero-rate-wrap-brand">
                 <RateCoachStars
@@ -1482,28 +1502,31 @@ export default function CoachPortfolioPage({
                       <h2>Our Wellness Centre</h2>
                       <p className="panel-sub">A calm and welcoming space for your wellness journey</p>
                     </div>
-                    <button
-                      type="button"
-                      className="photos-preview"
-                      onClick={() => openGallery('all')}
-                      aria-label={`Open photo gallery, ${photosPreviewCount} items`}
-                    >
-                      <span
-                        className="photos-preview-row"
-                        style={{ gridTemplateColumns: `repeat(${Math.min(3, photosPreview.length)}, minmax(0, 1fr))` }}
-                      >
-                        {photosPreview.map((src, idx) => (
-                          <span key={`${src}-${idx}`} className="photos-preview-tile">
+                    <div className="photos-preview">
+                      <MediaCarousel
+                        items={photosPreview}
+                        mobileSize={2}
+                        desktopSize={3}
+                        tone="light"
+                        label="photos"
+                        renderItem={(src, idx) => (
+                          <button
+                            key={`${src}-${idx}`}
+                            type="button"
+                            className="photos-preview-tile"
+                            onClick={() => openGallery('all')}
+                            aria-label={`Open photo gallery, ${photosPreviewCount} items`}
+                          >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={src}
                               alt={`${page.centerName || page.displayName || 'Wellness'} centre photo${placeAlt ? ` in ${placeAlt}` : ''}`}
                               loading="lazy"
                             />
-                          </span>
-                        ))}
-                      </span>
-                    </button>
+                          </button>
+                        )}
+                      />
+                    </div>
                     <div className="section-cta">
                       <button type="button" className="btn btn-primary" onClick={() => openGallery('all')}>
                         View Gallery <span aria-hidden="true">→</span>
@@ -1525,7 +1548,8 @@ export default function CoachPortfolioPage({
                 </div>
                 <MediaCarousel
                   items={whatWeSay}
-                  pageSize={mediaPageSize}
+                  mobileSize={1}
+                  desktopSize={2}
                   tone="dark"
                   label="videos"
                   renderItem={(item, idx) => (
@@ -1562,7 +1586,8 @@ export default function CoachPortfolioPage({
                 </div>
                 <MediaCarousel
                   items={whatWeDo}
-                  pageSize={mediaPageSize}
+                  mobileSize={1}
+                  desktopSize={2}
                   tone="light"
                   label="transformations"
                   renderItem={(item, idx) => (
@@ -2590,6 +2615,15 @@ img { max-width: 100%; }
   color: var(--forest-deep);
   text-wrap: balance;
 }
+.biz-listing-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 0;
+  max-width: 100%;
+}
 .biz-listing-review-inline {
   margin: 0;
   flex: 0 0 auto;
@@ -3175,17 +3209,12 @@ img { max-width: 100%; }
   text-align: center;
 }
 .photos-preview {
-  appearance: none; border: 0; background: transparent; padding: 0; margin: 0;
-  width: 100%; cursor: pointer; display: block; text-align: left;
+  padding: 0; margin: 0;
+  width: 100%; display: block; text-align: left;
   position: relative;
 }
-.photos-preview-row {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  align-items: stretch;
-}
 .photos-preview-tile {
+  appearance: none; border: 0; padding: 0; margin: 0; cursor: pointer; display: block;
   position: relative;
   width: 100%;
   aspect-ratio: 3 / 4;
@@ -3337,17 +3366,35 @@ img { max-width: 100%; }
 .media-carousel.no-arrows {
   grid-template-columns: minmax(0, 1fr);
 }
+.media-carousel.no-arrows .media-carousel-btn { display: none; }
 .media-carousel-track {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
+  --media-gap: 16px;
+  /* Items per view is CSS-only: --pv-m (mobile) / --pv-d (≥720px) set inline. */
+  --per-view: var(--pv-m, 1);
+  display: flex;
+  gap: var(--media-gap);
   min-width: 0;
+  /* Room so card shadows are not clipped by the scroll container. */
+  padding: 6px 4px 30px;
+  margin: -6px -4px -30px;
+  scroll-padding-inline: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
 }
-.media-carousel-track[data-count="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.media-carousel-track::-webkit-scrollbar { display: none; }
+.media-carousel-track > * {
+  flex: 0 0 calc((100% - (var(--per-view, 1) - 1) * var(--media-gap)) / var(--per-view, 1));
+  min-width: 0;
+  scroll-snap-align: start;
 }
-.media-carousel-track[data-count="3"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 720px) {
+  .media-carousel-track { --per-view: var(--pv-d, 2); }
+  .media-carousel.no-arrows-desktop { grid-template-columns: minmax(0, 1fr); }
+  .media-carousel.no-arrows-desktop .media-carousel-btn { display: none; }
 }
 .media-carousel-btn {
   appearance: none;
@@ -3473,6 +3520,7 @@ img { max-width: 100%; }
   width: 100%;
   aspect-ratio: 3 / 4;
   object-fit: cover;
+  object-position: center top;
   display: block;
 }
 .do-shot-badge {
@@ -4209,18 +4257,6 @@ img { max-width: 100%; }
     margin-left: auto;
     margin-right: auto;
   }
-  .photos-preview::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    background:
-      linear-gradient(90deg, var(--offwhite) 0%, rgba(250,250,248,0) 7%, rgba(250,250,248,0) 93%, var(--offwhite) 100%),
-      linear-gradient(0deg, var(--offwhite) 0%, rgba(250,250,248,0) 16%),
-      linear-gradient(180deg, var(--offwhite) 0%, rgba(250,250,248,0) 12%);
-  }
-  .photos-preview-row { gap: 8px; }
   .photos-preview-tile {
     max-height: none;
     aspect-ratio: auto;
@@ -4228,7 +4264,7 @@ img { max-width: 100%; }
     border-radius: 14px;
   }
   .review-track { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .media-carousel-track { gap: 18px; }
+  .media-carousel-track { --media-gap: 18px; }
   .review-card:nth-child(n + 2) { display: block; }
   .faq-contact-grid {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -4244,6 +4280,21 @@ img { max-width: 100%; }
     flex: 0 0 auto;
   }
   .footer-grid { grid-template-columns: 1.4fr 1fr; gap: 28px; align-items: start; }
+}
+
+/* Web (≥720px): cap What We Say / What We Do card size so a single item
+   doesn't stretch across the whole shell. Mobile sizes are unchanged. */
+@media (min-width: 720px) {
+  .media-carousel-track > .say-video-card,
+  .media-carousel-track > .do-transform-card {
+    max-width: 520px;
+    margin-inline: auto;
+  }
+  .say-video { max-height: 250px; object-fit: contain; }
+  .say-video-card { padding: 8px; }
+  .do-transform-card { padding: 10px 10px 12px; }
+  /* 4:5 (not square) so heads/feet are not chopped; top-anchored keeps faces. */
+  .do-shot img { aspect-ratio: 4 / 5; }
 }
 
 @media (min-width: 980px) {
@@ -4370,6 +4421,7 @@ img { max-width: 100%; }
     margin-left: auto;
     margin-right: auto;
   }
+  .biz-listing-meta-row { gap: 6px 8px; justify-content: center; }
   .biz-listing-review-inline {
     margin: 0;
   }
@@ -4572,8 +4624,7 @@ img { max-width: 100%; }
   .service-card h3 { font-size: 14px; }
 
   /* Gallery mobile: keep compact strip — do not inherit desktop fill/blend */
-  .photos-preview::after { content: none; }
-  .photos-preview-row { gap: 8px; }
+  .media-carousel-track { --media-gap: 10px; }
   .photos-preview-tile {
     max-height: 148px;
     aspect-ratio: 3 / 4;

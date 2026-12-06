@@ -1,12 +1,17 @@
 /**
- * Map coach downline testimonials → public website media sections.
- * What We Say  = verified health videos
- * What We Do   = verified before/after photos
+ * Map coach (owner + uplines + downline) testimonials → public website media sections.
+ * What We Say  = coach-verified health videos
+ * What We Do   = coach-verified before/after photos
  *
- * When requireDisplayConsent is true, rows also need website_display_consent_at.
+ * No member display-consent gate. Rows arrive ordered owner → uplines → downline,
+ * so the owner and uplines are never cut off by the per-section limits.
  */
 
-import { hasWebsiteDisplayConsent } from '../../testimonials/domain/websiteDisplayConsent.rules.js';
+export const PUBLIC_MEDIA_BANDS = Object.freeze({
+  owner: 'owner',
+  upline: 'upline',
+  downline: 'downline',
+});
 
 export const PUBLIC_TEAM_MEDIA_LIMITS = Object.freeze({
   whatWeSay: 8,
@@ -27,11 +32,10 @@ function isVideoOnlyPlaceholder(path) {
 }
 
 /**
- * @param {Array<{ user?: object, testimonial?: object|null }>} rows
- * @param {{ requireDisplayConsent?: boolean }} [opts]
+ * @param {Array<{ user?: object, testimonial?: object|null, publicBand?: string }>} rows
  * @returns {{ sayCandidates: object[], doCandidates: object[] }}
  */
-export function selectPublicTeamMediaCandidates(rows, { requireDisplayConsent = false } = {}) {
+export function selectPublicTeamMediaCandidates(rows) {
   const sayCandidates = [];
   const doCandidates = [];
 
@@ -39,7 +43,7 @@ export function selectPublicTeamMediaCandidates(rows, { requireDisplayConsent = 
     const user = row?.user || {};
     const t = row?.testimonial || row?.testimonialRaw || null;
     if (!t) continue;
-    if (requireDisplayConsent && !hasWebsiteDisplayConsent(t)) continue;
+    const band = PUBLIC_MEDIA_BANDS[row?.publicBand] || PUBLIC_MEDIA_BANDS.downline;
 
     const userId = Number(user.UserId || user.userId || t.user_id || t.userId) || null;
     const userName = String(user.UserName || user.userName || 'Member').trim() || 'Member';
@@ -50,6 +54,7 @@ export function selectPublicTeamMediaCandidates(rows, { requireDisplayConsent = 
     if (isVerifiedHealthVideo(t) && healthPath) {
       sayCandidates.push({
         userId,
+        band,
         memberName: userName,
         healthVideoPath: healthPath,
       });
@@ -62,6 +67,7 @@ export function selectPublicTeamMediaCandidates(rows, { requireDisplayConsent = 
     ) {
       doCandidates.push({
         userId,
+        band,
         memberName: userName,
         beforeImagePath: beforePath,
         afterImagePath: afterPath,
@@ -92,6 +98,7 @@ export async function signPublicTeamMedia(candidates, signers) {
     if (!url) continue;
     whatWeSay.push({
       userId: item.userId,
+      band: item.band || PUBLIC_MEDIA_BANDS.downline,
       memberName: item.memberName,
       healthVideoUrl: url,
     });
@@ -106,6 +113,7 @@ export async function signPublicTeamMedia(candidates, signers) {
     if (!beforeImageUrl && !afterImageUrl) continue;
     whatWeDo.push({
       userId: item.userId,
+      band: item.band || PUBLIC_MEDIA_BANDS.downline,
       memberName: item.memberName,
       beforeImageUrl,
       afterImageUrl,

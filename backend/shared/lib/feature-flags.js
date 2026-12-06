@@ -474,6 +474,6 @@ registerFlag({
   owner: '@testimonials-team',
   createdAt: '2026-11-09',
   removeBy: '2027-05-09',
-  description: 'Gate coach-website What We Say / What We Do on member checkbox + member email OTP after coach content verify. When OFF: legacy verified + direct downline only.',
+  description: 'Member website-display consent checkbox + OTP in the app. No longer gates the public coach website: What We Say / What We Do show coach-verified content for the coach, uplines and full downline regardless of this flag.',
   defaultEnabled: true,
 });
