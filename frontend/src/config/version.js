@@ -74,8 +74,8 @@
 
 export const APP_VERSION = {
   // Current version number (displayed to users)
-  // App Store marketing for this iOS release is 3.5.7; X-App-Version matches.
-  VERSION: '3.5.7',
+  // App Store marketing for this iOS release is 3.5.8; X-App-Version matches.
+  VERSION: '3.5.8',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
@@ -84,23 +84,26 @@ export const APP_VERSION = {
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
   // Must be > last App Store upload (3.5.6 build 90). 91/92 were prior local builds.
-  IOS_BUILD_NUMBER: 93,
+  IOS_BUILD_NUMBER: 94,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.7',
+  RELEASE_NAME: 'Version  3.5.8',
 
   // Build date
-  BUILD_DATE: '2026-12-05',
+  BUILD_DATE: '2026-12-06',
 
   // Platform release notes..
   PLATFORMS: {
     ANDROID: { versionCode: 91, versionName: '3.5.8' },
-    IOS: { buildNumber: 93, versionName: '3.5.7' },
+    IOS: { buildNumber: 94, versionName: '3.5.8' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.5.8 (iOS build 94) - 2026-12-06 [iOS App Store Transporter]
+ *   🍎 App Store release — version 3.5.8 build 94
  *
  * Version 3.5.7 (iOS build 93) - 2026-12-05 [iOS App Store Transporter]
  *   🍎 App Store release — version 3.5.7 build 93
