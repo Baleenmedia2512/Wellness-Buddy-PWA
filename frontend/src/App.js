@@ -10063,6 +10063,7 @@ function WellnessValleyApp() {
                         ""
                       }
                       viewerName={savedUserName}
+                      userRole={userRole}
                     />
                   )}
                   <WeightLossLeaderboard
@@ -10074,6 +10075,7 @@ function WellnessValleyApp() {
                     email={
                       user?.email || user?.Email || Session.getUserEmail() || ""
                     }
+                    userRole={userRole}
                   />
                 </div>
 

@@ -22,6 +22,11 @@ import {
 } from '../../../utils/wellnessScoreLeaderboard.js';
 import { computeDailyScoreForDate } from '../../../features/wellness-score/api/daily-score.handler.js';
 import { resolveLeaderboardViewerId } from '../../../utils/leaderboardViewer.js';
+import { ValidationError } from '../../../shared/lib/ValidationError.js';
+import {
+  filterLeaderboardAllowedIdsByLabel,
+  parseOptionalLeaderboardLabelId,
+} from '../../../features/leaderboard/domain/leaderboardLabelFilter.js';
 
 const LEADERBOARD_CACHE_TTL_MS = 15 * 1000;
 
@@ -74,6 +79,8 @@ export default async function handler(req, res) {
       userId: req.query.userId,
       email: req.query.email,
     });
+    // Optional: Activity Report label (coach). Missing → legacy full hierarchy Top N.
+    const labelId = parseOptionalLeaderboardLabelId(req.query.labelId);
     const scoreDate = req.query.date
       ? resolveRequestedDateYmd(req.query.date, IANA_IST)
       : todayInTimezone(IANA_IST);
@@ -94,7 +101,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const cacheKey = `lb:hierarchy:wellness:v5:${viewerUserId}:${topN}:${scoreDate}:d${windowDays}`;
+    const cacheKey = `lb:hierarchy:wellness:v5:${viewerUserId}:${topN}:${scoreDate}:d${windowDays}:l${labelId || 0}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       res.setHeader('X-Cache', 'HIT');
@@ -121,9 +128,32 @@ export default async function handler(req, res) {
       { viewerUserId, publicLeaderboard: true },
     );
 
-    const allowedIds = appUsers
+    const hierarchyIds = appUsers
       .map((u) => Number(u.UserId))
       .filter((id) => Number.isFinite(id) && id > 0);
+
+    let allowedIds;
+    try {
+      allowedIds = await filterLeaderboardAllowedIdsByLabel({
+        viewerUserId,
+        allowedIds: hierarchyIds,
+        labelId,
+      });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        return res.status(err.status || 400).json({
+          success: false,
+          message: err.message,
+          topN,
+          scoreDate,
+          scoreDateStart,
+          scoreDateEnd: scoreDate,
+          windowDays,
+          labelId,
+        });
+      }
+      throw err;
+    }
 
     if (allowedIds.length === 0) {
       return res.status(200).json({
@@ -134,9 +164,15 @@ export default async function handler(req, res) {
         scoreDateStart,
         scoreDateEnd: scoreDate,
         windowDays,
-        message: 'No allowed users in hierarchy',
+        labelId,
+        message: labelId
+          ? 'No allowed users in selected label'
+          : 'No allowed users in hierarchy',
       });
     }
+
+    const allowedSet = new Set(allowedIds);
+    const labelScopedUsers = appUsers.filter((u) => allowedSet.has(Number(u.UserId)));
 
     let scores = await fetchScoresForUsers(db, allowedIds, {
       scoreDate,
@@ -191,7 +227,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const activeMap = new Map(appUsers.map((u) => [Number(u.UserId), u]));
+    const activeMap = new Map(labelScopedUsers.map((u) => [Number(u.UserId), u]));
     const candidates = windowDays === 1
       ? candidatesFromSingleDay(activeMap, scores, windowDays)
       : candidatesFromWindow(activeMap, scores, windowDays);
@@ -225,6 +261,7 @@ export default async function handler(req, res) {
       success: true,
       data: withSponsors,
       topN,
+      labelId,
       scoreDate,
       scoreDateStart,
       scoreDateEnd: scoreDate,

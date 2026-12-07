@@ -302,6 +302,15 @@ const REGISTRY = Object.freeze({
     defaultEnabled: true,
     description: 'Legacy Digital Portfolio trial/Premium gate for older apps. Create Event and Check-in stay open.',
   },
+
+  // Activity Report Labels — named member groups for coaches/co-coaches.
+  // When ON: Label dropdown + CRUD; Mine/hide UI removed; report uses label ∩ Direct/Full.
+  'ff.activity-report-labels': {
+    envKey: 'REACT_APP_FF_ACTIVITY_REPORT_LABELS',
+    storageKey: 'ff.activity-report-labels',
+    defaultEnabled: true,
+    description: 'Activity Report Labels (coach/co-coach member groups) and Direct/Full-only team filter.',
+  },
 });
 
 function readStorage(key) {
