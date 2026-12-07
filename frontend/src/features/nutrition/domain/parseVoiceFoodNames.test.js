@@ -3,7 +3,11 @@
  *
  * Run: npx react-scripts test --watchAll=false --testPathPattern=parseVoiceFoodNames
  */
-import { parseVoiceFoodNames } from './parseVoiceFoodNames';
+import {
+  parseVoiceFoodNames,
+  parseVoiceFoodItems,
+  parseVoiceFoodChunk,
+} from './parseVoiceFoodNames';
 
 describe('parseVoiceFoodNames', () => {
   test('splits multi-name utterance on commas and and', () => {
@@ -38,5 +42,56 @@ describe('parseVoiceFoodNames', () => {
   test('returns empty for blank / noise-only', () => {
     expect(parseVoiceFoodNames('')).toEqual([]);
     expect(parseVoiceFoodNames('um uh please')).toEqual([]);
+  });
+
+  test('strips leading I ate / I had phrases', () => {
+    expect(parseVoiceFoodNames('I ate sambar and white rice')).toEqual([
+      'sambar',
+      'white rice',
+    ]);
+    expect(parseVoiceFoodNames('I had idli and coconut chutney')).toEqual([
+      'idli',
+      'coconut chutney',
+    ]);
+  });
+
+  test('keeps multi-word dish names intact', () => {
+    expect(parseVoiceFoodNames('Chicken 65 and white rice')).toEqual([
+      'Chicken 65',
+      'white rice',
+    ]);
+    expect(parseVoiceFoodNames('Chicken gravy and rice')).toEqual([
+      'Chicken gravy',
+      'rice',
+    ]);
+  });
+});
+
+describe('parseVoiceFoodItems', () => {
+  test('extracts quantities for piece foods', () => {
+    expect(parseVoiceFoodItems('Two idlis and one dosa')).toEqual([
+      { name: 'idli', quantity: 2, measureHint: null },
+      { name: 'dosa', quantity: 1, measureHint: null },
+    ]);
+  });
+
+  test('extracts plate / cup measures', () => {
+    expect(parseVoiceFoodChunk('One plate chicken biryani')).toEqual({
+      name: 'chicken biryani',
+      quantity: 1,
+      measureHint: 'plate',
+    });
+    expect(parseVoiceFoodChunk('Two cups of rice')).toEqual({
+      name: 'rice',
+      quantity: 2,
+      measureHint: 'cup',
+    });
+  });
+
+  test('leaves quantity null when not spoken', () => {
+    expect(parseVoiceFoodItems('Sambar and white rice')).toEqual([
+      { name: 'Sambar', quantity: null, measureHint: null },
+      { name: 'white rice', quantity: null, measureHint: null },
+    ]);
   });
 });

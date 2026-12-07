@@ -2,7 +2,7 @@
  * Web Speech API wrapper for multi-food voice insert.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { parseVoiceFoodNames } from '../domain/parseVoiceFoodNames';
+import { parseVoiceFoodItems } from '../domain/parseVoiceFoodNames';
 
 function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined') return null;
@@ -11,19 +11,29 @@ function getSpeechRecognitionCtor() {
 
 /**
  * @param {{
+ *   onResult?: (payload: {
+ *     items: Array<{ name: string, quantity: number|null, measureHint: string|null }>,
+ *     names: string[],
+ *     transcript: string,
+ *   }) => void | Promise<void>,
  *   onNames?: (names: string[], transcript: string) => void | Promise<void>,
  *   onUnsupported?: () => void,
  *   lang?: string,
  * }} [options]
  */
 export default function useFoodVoiceInput(options = {}) {
-  const { onNames, onUnsupported, lang = 'en-IN' } = options;
+  const { onResult, onNames, onUnsupported, lang = 'en-IN' } = options;
   const [listening, setListening] = useState(false);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState('');
   const recognitionRef = useRef(null);
+  const onResultRef = useRef(onResult);
   const onNamesRef = useRef(onNames);
   const onUnsupportedRef = useRef(onUnsupported);
+
+  useEffect(() => {
+    onResultRef.current = onResult;
+  }, [onResult]);
 
   useEffect(() => {
     onNamesRef.current = onNames;
@@ -51,7 +61,7 @@ export default function useFoodVoiceInput(options = {}) {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setError('voice_unsupported');
-      setStatus('Voice not available');
+      setStatus('Voice not available in this browser');
       onUnsupportedRef.current?.();
       return;
     }
@@ -77,8 +87,10 @@ export default function useFoodVoiceInput(options = {}) {
         setStatus('Microphone permission denied');
       } else if (code === 'no-speech') {
         setStatus('No speech detected');
+      } else if (code === 'network') {
+        setStatus('Voice recognition network error');
       } else {
-        setStatus('Voice not available');
+        setStatus('Voice recognition failed');
       }
     };
 
@@ -90,14 +102,21 @@ export default function useFoodVoiceInput(options = {}) {
     recognition.onresult = (event) => {
       const result = event?.results?.[0]?.[0];
       const transcript = String(result?.transcript || '').trim();
-      const names = parseVoiceFoodNames(transcript);
+      const items = parseVoiceFoodItems(transcript);
+      const names = items.map((item) => item.name);
       if (names.length === 0) {
         setStatus(transcript ? 'No food names found' : 'No speech detected');
+        Promise.resolve(
+          onResultRef.current?.({ items: [], names: [], transcript }),
+        ).catch(() => {});
         return;
       }
-      setStatus(`Adding ${names.join(', ')}…`);
-      Promise.resolve(onNamesRef.current?.(names, transcript)).catch(() => {
-        setStatus('Could not add foods');
+      setStatus(`Recognized ${names.join(', ')}`);
+      Promise.resolve(
+        onResultRef.current?.({ items, names, transcript })
+          ?? onNamesRef.current?.(names, transcript),
+      ).catch(() => {
+        setStatus('Could not match foods');
       });
     };
 
