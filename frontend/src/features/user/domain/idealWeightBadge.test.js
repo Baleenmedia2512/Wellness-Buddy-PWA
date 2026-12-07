@@ -10,7 +10,6 @@ import {
   formatDaysRemainingLabel,
   isIdealWeightProfile,
   parseBadgeStartDate,
-  FALLBACK_KG_PER_DAY,
 } from './idealWeightBadge.js';
 
 describe('computeIdealWeightRange', () => {
@@ -95,9 +94,23 @@ describe('buildIdealWeightBadgeState', () => {
     assert.equal(state.daysLabel, '77d+');
   });
 
-  it('falls back to 0.5 kg/week when no progress yet', () => {
-    const remaining = 8.5;
-    const expected = Math.ceil(remaining / FALLBACK_KG_PER_DAY);
+  it('estimates days in gain phase even if weight moved down from initial', () => {
+    // 180 cm → idealMin 61.56; initial 56 → current 49 over 45 days → 7 kg / 45 d
+    // remaining 61.56 - 49 = 12.6 → ceil(12.6 / (7/45)) = ceil(81) = 81
+    const state = buildIdealWeightBadgeState({
+      heightCm: 180,
+      currentWeightKg: 49,
+      initialWeightKg: 56,
+      startDate: '01/11/2025',
+      now,
+    });
+    assert.equal(state.status, 'below');
+    assert.equal(state.showTick, false);
+    assert.equal(state.remainingKg, 12.6);
+    assert.equal(state.daysLabel, '81d+');
+  });
+
+  it('shows badge without days when weight has not changed from initial', () => {
     const state = buildIdealWeightBadgeState({
       heightCm: 170,
       currentWeightKg: 75,
@@ -105,9 +118,21 @@ describe('buildIdealWeightBadgeState', () => {
       startDate: '01/11/2025',
       now,
     });
+    assert.equal(state.showBadge, true);
     assert.equal(state.showTick, false);
-    assert.equal(state.estimatedDays, expected);
-    assert.equal(state.daysLabel, `${expected}d+`);
+    assert.equal(state.estimatedDays, null);
+    assert.equal(state.daysLabel, null);
+  });
+
+  it('shows badge without days when join/initial data is missing', () => {
+    const state = buildIdealWeightBadgeState({
+      heightCm: 170,
+      currentWeightKg: 75,
+      now,
+    });
+    assert.equal(state.showBadge, true);
+    assert.equal(state.showTick, false);
+    assert.equal(state.daysLabel, null);
   });
 
   it('hides badge without height/weight', () => {

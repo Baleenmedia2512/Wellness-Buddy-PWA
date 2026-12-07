@@ -8610,6 +8610,7 @@ function WellnessValleyApp() {
               user={user}
               userRole={userRole}
               allowedPages={navAccessPages}
+              refreshKey={headerProfileKey}
               onBack={() => navigateTo("home")}
               onSignOut={handleSignOut}
               onProfileUpdate={(profileData) => {

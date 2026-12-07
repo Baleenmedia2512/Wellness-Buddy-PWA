@@ -1,11 +1,9 @@
 /**
  * Home Ideal Weight badge: at-ideal tick vs estimated days remaining.
- * Pace uses personal kg change since community join / initial-weight date.
- * Fallback pace: 0.5 kg/week when personal pace is unavailable.
+ * Days = (current → ideal remaining kg) ÷ personal pace.
+ * Pace = |initial − current| ÷ days since join/initial-weight date (actual data only).
+ * No assumed/fallback pace — without real weight change, badge shows without Xd+.
  */
-
-/** Healthy fallback when join progress cannot be paced yet. */
-export const FALLBACK_KG_PER_DAY = 0.5 / 7;
 
 const HYSTERESIS_KG = 0.5;
 const MIN_PROGRESS_KG = 0.1;
@@ -115,7 +113,7 @@ export function formatDaysRemainingLabel(days) {
 }
 
 /**
- * Estimate days left to ideal weight from personal pace since join.
+ * Estimate days left to ideal weight from personal pace since join only.
  *
  * @param {{
  *   heightCm?: number|string|null,
@@ -124,7 +122,6 @@ export function formatDaysRemainingLabel(days) {
  *   startDate?: string|Date|null,
  *   weightGoalMode?: string|null,
  *   now?: Date,
- *   fallbackKgPerDay?: number,
  * }} input
  * @returns {{
  *   status: 'reached'|'above'|'below'|null,
@@ -143,7 +140,6 @@ export function buildIdealWeightBadgeState(input = {}) {
     startDate,
     weightGoalMode,
     now = new Date(),
-    fallbackKgPerDay = FALLBACK_KG_PER_DAY,
   } = input;
 
   if (weightGoalMode === 'maintain') {
@@ -192,28 +188,25 @@ export function buildIdealWeightBadgeState(input = {}) {
   const start = parseBadgeStartDate(startDate);
   const elapsedDays = start ? daysBetweenUtcDates(start, now) : null;
 
-  let kgPerDay = fallbackKgPerDay;
+  let estimatedDays = null;
+  let daysLabel = null;
+
   if (
     Number.isFinite(initial)
     && initial > 0
     && elapsedDays != null
     && elapsedDays >= MIN_ELAPSED_DAYS
   ) {
-    // Only count progress toward the ideal band.
-    const towardIdeal = isLoss
-      ? initial - current
-      : current - initial;
-    if (towardIdeal >= MIN_PROGRESS_KG) {
-      kgPerDay = towardIdeal / elapsedDays;
+    // Actual pace from initial → current (either direction), applied to current → ideal gap.
+    const movedKg = Math.abs(initial - current);
+    if (movedKg >= MIN_PROGRESS_KG) {
+      const kgPerDay = movedKg / elapsedDays;
+      if (Number.isFinite(kgPerDay) && kgPerDay > 0) {
+        estimatedDays = Math.max(1, Math.ceil(remainingKg / kgPerDay));
+        daysLabel = formatDaysRemainingLabel(estimatedDays);
+      }
     }
   }
-
-  if (!Number.isFinite(kgPerDay) || kgPerDay <= 0) {
-    kgPerDay = fallbackKgPerDay;
-  }
-
-  const estimatedDays = Math.max(1, Math.ceil(remainingKg / kgPerDay));
-  const daysLabel = formatDaysRemainingLabel(estimatedDays);
 
   return {
     status,

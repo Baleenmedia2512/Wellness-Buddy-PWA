@@ -133,6 +133,8 @@ const UserProfilePage = ({
   onProfileUpdate,
   /** null = fail-open; object = Admin Config page-access map */
   allowedPages = null,
+  /** Bumped after Home weight save / profile photo so Current + marathon refresh. */
+  refreshKey = 0,
 }) => {
   const form = useProfileForm({ userId: user?.id || Session.getDbUserId() || null });
   const formRef = useRef(form);
@@ -530,6 +532,15 @@ const UserProfilePage = ({
     }
     setIsLoading(false);
   }, [sessionEmail, sessionUserId, loadProfile]);
+
+  // Home weight save bumps refreshKey — re-fetch so Current Weight + marathon Today match.
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+    if (!sessionEmail && !sessionUserId) return;
+    loadProfile({ cacheBust: true, preserveDraft: true }).catch(() => {});
+  }, [refreshKey, sessionEmail, sessionUserId, loadProfile]);
 
   const finishSaveSuccess = useCallback(async ({ data, payload, photoExtras }) => {
     if (payload.bodyFat != null) {

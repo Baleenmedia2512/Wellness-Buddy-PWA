@@ -7,7 +7,12 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { getUserId } from '../shared/services/userIdentity';
 import { resolveLocationFields, stripLocationDiagnostics } from '../shared/utils/resolveLocationFields';
 import { duplicateDetectionService } from '../features/nutrition';
-import { fetchLatestWeightEntry, setCachedLatestWeight, warmLatestWeightCache } from '../features/weight/services/weight.api';
+import {
+  fetchLatestWeightEntry,
+  setCachedLatestWeight,
+  warmLatestWeightCache,
+  refreshMarathonWeightComparisonCache,
+} from '../features/weight/services/weight.api';
 import { debugLog } from '../shared/utils/logger';
 import { useWeightProgressCheck } from '../features/weight-progress-tips/hooks/useWeightProgressCheck';
 import { isSameBusinessDay, DEFAULT_BUSINESS_TIMEZONE } from '../shared/utils/datetimeUtils';
@@ -339,6 +344,9 @@ export function useWeightCapture({
       };
       setCachedLatestWeight(userId, latestEntry);
       setLastWeight(latestEntry);
+      void refreshMarathonWeightComparisonCache(userId, {
+        currentDay0Weight: latestEntry.value,
+      });
       if (typeof onWeightSaved === 'function') {
         try {
           onWeightSaved({
@@ -582,6 +590,9 @@ export function useWeightCapture({
       };
       setCachedLatestWeight(userId, editedEntry);
       setLastWeight(editedEntry);
+      void refreshMarathonWeightComparisonCache(userId, {
+        currentDay0Weight: editedEntry.value,
+      });
       if (typeof onWeightSaved === 'function') {
         try {
           onWeightSaved({

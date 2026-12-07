@@ -89,7 +89,7 @@ function MarathonGapWeightProgress({ comparison }) {
   return <MarathonCrossMarathonWeightProgress comparison={comparison} />;
 }
 
-function MarathonDaysProgress({ comparison }) {
+function MarathonDaysProgress({ comparison, currentWeightKg = null }) {
   if (!comparison || comparison.mode !== 'running' || !Array.isArray(comparison.days)) {
     return null;
   }
@@ -99,14 +99,18 @@ function MarathonDaysProgress({ comparison }) {
 
   const entry = comparison.currentDay ?? comparison.days[dayIndex] ?? null;
   const day0Weight = comparison.day0Weight ?? entry?.day0Weight ?? null;
-  const todayWeight = entry?.dayWeight ?? null;
+  // Prefer profile Current Weight for the active marathon day so Home/profile
+  // stay in sync (calendar-day lookup can lag or pick an older same-day row).
+  const todayWeight = isValidMarathonWeightKg(currentWeightKg)
+    ? Number(currentWeightKg)
+    : (entry?.dayWeight ?? null);
   if (!isValidMarathonWeightKg(day0Weight) && !isValidMarathonWeightKg(todayWeight)) {
     return null;
   }
 
   let direction = entry?.direction ?? null;
   if (isValidMarathonWeightKg(day0Weight) && isValidMarathonWeightKg(todayWeight)) {
-    direction = direction || resolveMarathonWeightDirection(day0Weight, todayWeight);
+    direction = resolveMarathonWeightDirection(day0Weight, todayWeight);
   }
 
   return (
@@ -136,7 +140,7 @@ function MarathonDaysProgress({ comparison }) {
   );
 }
 
-function MarathonWeightProgress({ comparison }) {
+function MarathonWeightProgress({ comparison, currentWeightKg = null }) {
   if (!comparison) return null;
   if (comparison.mode === 'running') {
     const showCrossMarathon = comparison.marathonDay === 0;
@@ -145,7 +149,7 @@ function MarathonWeightProgress({ comparison }) {
         {showCrossMarathon && (
           <MarathonCrossMarathonWeightProgress comparison={comparison} />
         )}
-        <MarathonDaysProgress comparison={comparison} />
+        <MarathonDaysProgress comparison={comparison} currentWeightKg={currentWeightKg} />
       </>
     );
   }
@@ -241,7 +245,10 @@ const IdealWeightCards = ({
           labelIcon={<WeightScaleIcon />}
           value={`${current.toFixed(2)} kg`} valueClass="text-gray-700" />
       )}
-      <MarathonWeightProgress comparison={marathonWeightComparison} />
+      <MarathonWeightProgress
+        comparison={marathonWeightComparison}
+        currentWeightKg={current}
+      />
       {current != null && isLoss && (
         <Row wrapper="bg-red-50 border border-red-200 text-red-600"
           label="Weight Loss Phase"
