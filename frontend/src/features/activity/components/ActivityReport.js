@@ -40,6 +40,7 @@ import ActivityReportHiddenUsersModal from './ActivityReportHiddenUsersModal';
 import ActivityReportHideUserMenu from './ActivityReportHideUserMenu';
 import ActivityReportMemberNameCell from './ActivityReportMemberNameCell';
 import TeamMemberProfileModal from '../../../shared/components/TeamMemberProfileModal';
+import { formatWeightDeltaAmount } from '../../../shared/utils/weightDelta';
 import { computeWeightDiff } from '../../weight/services/weightFormService';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -85,17 +86,19 @@ const display = (val) => (!val || val === 'N/A') ? '—' : val;
 /** Green ↓ when weight dropped vs prior log; red ↑ when it rose. */
 function ActivityReportWeightCell({ weight, previousWeight }) {
   const diff = computeWeightDiff(weight, previousWeight);
+  const diffLabel = diff ? formatWeightDeltaAmount(diff.abs) : '';
   return (
     <td className="px-4 py-3 text-sm font-semibold text-blue-600 whitespace-nowrap">
       <span className="inline-flex items-center gap-1">
         <span>{weight}</span>
-        {diff ? (
+        {diff && diffLabel ? (
           <span
-            className={diff.gained ? 'text-red-500' : 'text-green-500'}
-            title={`${diff.gained ? '+' : '−'}${diff.abs.toFixed(2)} kg`}
-            aria-label={diff.gained ? 'Weight increased' : 'Weight reduced'}
+            className={`inline-flex items-center gap-0.5 text-xs font-semibold ${diff.gained ? 'text-red-500' : 'text-green-500'}`}
+            title={`${diff.gained ? '+' : '−'}${diffLabel}`}
+            aria-label={`${diff.gained ? 'Weight increased' : 'Weight reduced'} by ${diffLabel}`}
           >
-            {diff.arrow}
+            <span>{diff.arrow}</span>
+            <span>{diffLabel}</span>
           </span>
         ) : null}
       </span>
