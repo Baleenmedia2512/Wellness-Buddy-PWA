@@ -22,27 +22,49 @@ import {
   communityPositionFromProfile,
   readSavedCommunityPosition,
 } from "../../features/user/domain/communityPosition";
+import {
+  buildIdealWeightBadgeState,
+  isIdealWeightProfile as isIdealWeightProfileFromDomain,
+} from "../../features/user/domain/idealWeightBadge";
 
 export function isIdealWeightProfile(profile) {
   if (!profile) return false;
-  if (profile.weightGoalMode === 'maintain') return true;
-  const h = parseFloat(profile.height);
-  const w = parseFloat(
-    profile.latestWeight != null
-      ? profile.latestWeight
-      : (profile.weightKg != null ? profile.weightKg : profile.lastWeight)
-  );
-  if (!h || h < 50 || h > 250 || !w || w <= 0) return false;
-  const m = h / 100;
-  const idealMin = 19 * m * m;
-  const idealMax = 23 * m * m;
-  return w >= idealMin - 0.5 && w <= idealMax + 0.5;
+  return isIdealWeightProfileFromDomain(profile);
 }
+
+function resolveBadgeStateFromProfile(profile, currentWeightKg) {
+  if (!profile) {
+    return buildIdealWeightBadgeState({});
+  }
+  const weight = currentWeightKg != null && currentWeightKg !== ''
+    ? currentWeightKg
+    : (profile.latestWeight != null
+      ? profile.latestWeight
+      : (profile.weightKg != null ? profile.weightKg : profile.lastWeight));
+  return buildIdealWeightBadgeState({
+    heightCm: profile.height,
+    currentWeightKg: weight,
+    initialWeightKg: profile.initialWeight,
+    startDate: profile.initialWeightDate || profile.herbalifeJoinedOn || null,
+    weightGoalMode: profile.weightGoalMode,
+  });
+}
+
+const EMPTY_BADGE_STATE = {
+  status: null,
+  showBadge: false,
+  showTick: false,
+  remainingKg: null,
+  estimatedDays: null,
+  daysLabel: null,
+};
 
 const Header = ({
   user,
   userRole = "user",
   isIdealWeight = undefined,
+  /** Fresher home weight (from last log) — preferred over profile cache. */
+  currentWeightKg = undefined,
   onSignOut,
   onShowBackgroundHistory,
   onShowHome,
@@ -86,12 +108,18 @@ const Header = ({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [avatarVersion, setAvatarVersion] = useState(getAvatarDisplayVersion);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
-  const [isAtIdealWeight, setIsAtIdealWeight] = useState(() => {
+  const [badgeState, setBadgeState] = useState(() => {
     const email = user?.email || user?.Email || null;
     const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
-    if (!email && !uid) return false;
+    if (!email && !uid) return EMPTY_BADGE_STATE;
     const cached = getCachedProfile({ email, userId: uid });
-    return isIdealWeightProfile(cached?.data);
+    return resolveBadgeStateFromProfile(cached?.data, currentWeightKg);
+  });
+  const [profileForBadge, setProfileForBadge] = useState(() => {
+    const email = user?.email || user?.Email || null;
+    const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+    if (!email && !uid) return null;
+    return getCachedProfile({ email, userId: uid })?.data || null;
   });
   const prevProfileKeyRef = useRef(profileKey);
 
@@ -170,7 +198,8 @@ const Header = ({
             setSavedCommunityPosition(String(resolvedPos).trim());
           }
 
-          setIsAtIdealWeight(isIdealWeightProfile(data.data));
+          setProfileForBadge(data.data);
+          setBadgeState(resolveBadgeStateFromProfile(data.data, currentWeightKg));
         }
       } catch (err) {
         console.error("Error fetching user profile for header:", err);
@@ -179,6 +208,12 @@ const Header = ({
     fetchUserProfile();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: profileKey drives force-refresh
   }, [user?.email, user?.Email, user?.id, user?.UserId, user?.userId, profileKey]);
+
+  // Recompute badge when home weight updates without a full profile refetch.
+  useEffect(() => {
+    if (!profileForBadge) return;
+    setBadgeState(resolveBadgeStateFromProfile(profileForBadge, currentWeightKg));
+  }, [currentWeightKg, profileForBadge]);
 
   const phoneNumber = user?.phoneNumber || user?.PhoneNumber || user?.phone;
   const userEmail = user?.email || user?.Email || "";
@@ -302,7 +337,17 @@ const Header = ({
     );
   }
 
-  const showIdealWeightLogo = isIdealWeight !== undefined ? Boolean(isIdealWeight) : isAtIdealWeight;
+  // App may pass a fresher at-ideal flag; still show progress badge when false.
+  const atIdealWeight = isIdealWeight !== undefined
+    ? Boolean(isIdealWeight)
+    : Boolean(badgeState.showTick);
+  const showIdealWeightBadge = atIdealWeight || Boolean(badgeState.showBadge);
+  const daysLabel = !atIdealWeight ? (badgeState.daysLabel || null) : null;
+  const badgeTitle = atIdealWeight
+    ? 'At Ideal Weight'
+    : (daysLabel
+      ? `About ${daysLabel.replace('d+', ' days')} to Ideal Weight`
+      : 'Working toward Ideal Weight');
 
   return (
     <header className="bg-white shadow-lg border-b-4 border-green-500 safe-top safe-left safe-right">
@@ -344,19 +389,37 @@ const Header = ({
 
         {/* Actions: Ideal Weight badge, WhatsApp invite share & Profile avatar */}
         <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 flex-shrink-0">
-          {showIdealWeightLogo && (
+          {showIdealWeightBadge && (
             <span
-              className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0 rounded-full select-none"
-              title="At Ideal Weight"
-              aria-label="At Ideal Weight"
+              className="inline-flex flex-col items-center justify-center shrink-0 select-none leading-none"
+              title={badgeTitle}
+              aria-label={badgeTitle}
               data-testid="header-ideal-weight-badge"
             >
-              <img
-                src={idealWeightBadge}
-                alt="At Ideal Weight"
-                className="h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 object-contain mix-blend-multiply"
-                draggable="false"
-              />
+              <span className="relative inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 p-0">
+                <img
+                  src={idealWeightBadge}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 object-contain mix-blend-multiply"
+                  draggable="false"
+                />
+                {/* Tick is baked into the asset — cover it when still in progress. */}
+                {!atIdealWeight && (
+                  <span
+                    className="pointer-events-none absolute bottom-0 right-0 h-[42%] w-[42%] bg-white"
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
+              {daysLabel ? (
+                <span
+                  className="mt-0.5 text-[8px] xs:text-[8.5px] sm:text-[9px] font-extrabold tracking-tight text-green-700"
+                  data-testid="header-ideal-weight-days"
+                >
+                  {daysLabel}
+                </span>
+              ) : null}
             </span>
           )}
 

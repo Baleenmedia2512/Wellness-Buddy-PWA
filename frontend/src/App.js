@@ -5277,7 +5277,27 @@ function WellnessValleyApp() {
     setError,
     refreshIdealWeight,
     onLocationPermissionNeeded: () => setMediaPermissionNeeded("location"),
+    onWeightSaved: () => {
+      // Weight save updates latestWeight — drop stale profile so Header badge
+      // + Profile current weight re-fetch the new value.
+      clearProfileCache({
+        email: user?.email || Session.getUserEmail() || undefined,
+        userId: user?.id || user?.UserId || user?.userId || Session.getDbUserId() || undefined,
+      });
+      setHeaderProfileKey((k) => k + 1);
+    },
   });
+
+  // lastWeight from useWeightCapture is { value, unit, date } (or null).
+  const lastWeightKg = (() => {
+    if (lastWeight == null || lastWeight === '') return null;
+    if (typeof lastWeight === 'object' && lastWeight.value != null) {
+      const n = Number(lastWeight.value);
+      return Number.isFinite(n) ? n : null;
+    }
+    const n = Number(lastWeight);
+    return Number.isFinite(n) ? n : null;
+  })();
 
   // Ref-sync: keep weightResultRef current so mount-only resume listener can
   // read the latest value without stale closure.
@@ -8565,10 +8585,11 @@ function WellnessValleyApp() {
     onShowReports: () => navigateTo("reports"),
     onOpenProfile: () => navigateTo("profile"),
     profileKey: headerProfileKey,
+    currentWeightKg: lastWeightKg != null ? lastWeightKg : undefined,
     isIdealWeight:
-      lastWeight && idealWeight
-        ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-          Number(lastWeight) <= idealWeight.value + 0.5
+      lastWeightKg != null && idealWeight
+        ? lastWeightKg >= idealWeight.min - 0.5 &&
+          lastWeightKg <= idealWeight.value + 0.5
         : undefined,
   };
 
@@ -9585,10 +9606,11 @@ function WellnessValleyApp() {
                 navigateTo("profile");
               }}
               profileKey={headerProfileKey}
+              currentWeightKg={lastWeightKg != null ? lastWeightKg : undefined}
               isIdealWeight={
-                lastWeight && idealWeight
-                  ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                  Number(lastWeight) <= idealWeight.value + 0.5
+                lastWeightKg != null && idealWeight
+                  ? lastWeightKg >= idealWeight.min - 0.5 &&
+                    lastWeightKg <= idealWeight.value + 0.5
                   : undefined
               }
               // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED
