@@ -12,6 +12,7 @@ import {
   isStoredTransformationPhoto,
 } from './domain/transformationPhotos.rules.js';
 import { validateHeightCm as validateHeightCmInput } from './domain/heightChange.rules.js';
+import { validateInitialWeightKg as validateInitialWeightKgInput } from './domain/initialWeight.rules.js';
 import { isValidPositionCode, normalizePositionCode } from './domain/communityPosition.rules.js';
 import { normalizeProfileIntroPatch, PROFILE_INTRO_KEYS } from './domain/profileIntro.rules.js';
 import {
@@ -317,6 +318,22 @@ export function validateUpdateProfile(body) {
     profileIntro = normalizedIntro.value;
   }
 
+  // Initial weight — optional; older apps omit it. Applied only via unified
+  // coach-approval path (or skipOtp after Approve) in updateProfile.
+  let initialWeight;
+  if ('initialWeight' in body || 'InitialWeight' in body || 'initial_weight' in body) {
+    const raw = body.initialWeight !== undefined
+      ? body.initialWeight
+      : (body.InitialWeight !== undefined ? body.InitialWeight : body.initial_weight);
+    if (raw === null || raw === '') {
+      initialWeight = undefined;
+    } else {
+      const check = validateInitialWeightKgInput(raw);
+      if (!check.valid) throw new ValidationError(400, check.message);
+      initialWeight = check.value;
+    }
+  }
+
   return {
     email,
     userId: resolvedUserId,
@@ -348,6 +365,7 @@ export function validateUpdateProfile(body) {
     eventYourCity,
     eventLevel,
     profileIntro,
+    initialWeight,
     skipOtp: Boolean(body.skipOtp || body.directSave),
   };
 }

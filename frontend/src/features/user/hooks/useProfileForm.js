@@ -11,6 +11,7 @@ import { normalizeCommunityId, validateCommunityId, COMMUNITY_ID_OTP_FLAG } from
 import { COMMUNITY_POSITION_OTP_FLAG } from '../domain/communityPosition';
 import { HEIGHT_CHANGE_OTP_FLAG, isHeightLocked } from '../domain/heightChange';
 import { usesUnifiedProfileChangeOtp } from '../domain/profileChange';
+import { validateInitialWeightKg } from '../domain/initialWeight';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import { introPayload, validateProfileIntro } from '../domain/profileIntro';
 import { ageFromDateOfBirth } from '../domain/dateOfBirth';
@@ -90,6 +91,7 @@ function formSnapshot(values) {
     waistCm: metrics.waistCm ?? '',
     hipCm: metrics.hipCm ?? '',
     recoveredHealthIssues: values.recoveredHealthIssues ?? [],
+    initialWeight: values.initialWeight ?? '',
   });
 }
 
@@ -165,6 +167,11 @@ export default function useProfileForm(initial = {}) {
     if (draft && draft.length > 0) return draft;
     return Array.isArray(initial.recoveredHealthIssues) ? initial.recoveredHealthIssues : [];
   });
+  const [initialWeight, setInitialWeight] = useState(
+    initial.initialWeight != null && initial.initialWeight !== ''
+      ? String(initial.initialWeight)
+      : '',
+  );
   const draftHealthIssuesRef = useRef(recoveredHealthIssues);
   draftHealthIssuesRef.current = recoveredHealthIssues;
 
@@ -250,8 +257,12 @@ export default function useProfileForm(initial = {}) {
     const nextIssues = (preserveDraft || hasActiveDraft) && hasActiveDraft
       ? activeDraft
       : incomingIssues;
+    const nextInitialWeight = p.initialWeight != null && p.initialWeight !== ''
+      ? String(p.initialWeight)
+      : '';
     setName(nextName);
     setHeight(nextHeight);
+    setInitialWeight(nextInitialWeight);
     setPhone(nextPhone);
     setDietType(nextDietType);
     setGender(resolvedGender || '');
@@ -305,6 +316,7 @@ export default function useProfileForm(initial = {}) {
       languages: nextLanguages,
       bodyMetrics: nextMetrics,
       recoveredHealthIssues: (preserveDraft || hasActiveDraft) ? serverIssues : nextIssues,
+      initialWeight: nextInitialWeight,
     });
   };
 
@@ -344,6 +356,10 @@ export default function useProfileForm(initial = {}) {
     if (introMessage) return introMessage;
     if (!eventYourCityValid && String(eventYourCity || '').trim() !== '') {
       return 'Please select a valid Living city from the suggestions.';
+    }
+    if (String(initialWeight || '').trim() !== '') {
+      const check = validateInitialWeightKg(initialWeight);
+      if (!check.valid) return check.message;
     }
     return '';
   };
@@ -412,11 +428,17 @@ export default function useProfileForm(initial = {}) {
       body.bodyFat = parseFloat(bodyMetrics.fatPercent);
     }
 
+    if (unifiedSaveOtp && String(initialWeight || '').trim() !== '') {
+      const check = validateInitialWeightKg(initialWeight);
+      if (check.valid) body.initialWeight = check.value;
+    }
+
     return body;
   };
 
   return {
     name, setName, height, setHeight, phone, setPhone,
+    initialWeight, setInitialWeight,
     dietType, setDietType, gender, setGender, bmr, setBmr,
     physicalActivityLevel, setPhysicalActivityLevel,
     weightGoalMode, setWeightGoalMode,
@@ -465,6 +487,7 @@ export default function useProfileForm(initial = {}) {
       languages,
       bodyMetrics,
       recoveredHealthIssues,
+      initialWeight,
     }) !== savedSnapshotRef.current,
     validate, payload, reload,
   };

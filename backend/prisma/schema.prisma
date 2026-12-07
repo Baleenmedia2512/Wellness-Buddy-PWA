@@ -813,6 +813,7 @@ model team_table {
   Role                                                                                        String?                                 @db.VarChar(50)
   DietType                                                                                    String?                                 @db.VarChar(100)
   Height                                                                                      Decimal?                                @db.Decimal(10, 2)
+  InitialWeightKg                                                                             Decimal?                                @db.Decimal(10, 2)
   TeamId                                                                                      String?                                 @db.VarChar(100)
   UplineCoachId                                                                               Int?
   SetupSkipped                                                                                Boolean?                                @default(false)

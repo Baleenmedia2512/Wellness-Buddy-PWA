@@ -15,7 +15,9 @@ Profile already had separate coach/sponsor OTP flows for height, Community ID, a
 4. Approval is requested only when the member taps **Save** on Profile (or Save Photo for an existing avatar).
 5. Multiple gated updates in one Profile Save share **one** coach approval.
 
-Gated fields: phone, height, health issues, community ID, community position, event translation languages, professional title, date of joining, about me, qualification, profile photo. Email remains on self-ownership KYC for now (proving the new address); sponsor gate for email can be added later without changing this ADR’s Save batch pattern.
+Gated fields: phone, height, health issues, community ID, community position, event translation languages, professional title, date of joining, about me, qualification, profile photo, initial weight. Email remains on self-ownership KYC for now (proving the new address); sponsor gate for email can be added later without changing this ADR’s Save batch pattern.
+
+**Initial weight:** Display prefers coach-approved `team_table.InitialWeightKg` over the computed join-date / oldest log weight. Clients that omit `initialWeight` (pre–edit UI / missing version) keep legacy computed behaviour. Legacy removal for the override column is only after the column is live, unified Save OTP is required for all supported clients, and no workflow still depends on computed-only Initial Weight.
 
 ## Decision
 
