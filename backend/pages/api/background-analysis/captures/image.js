@@ -9,7 +9,6 @@ import { getCaptureImageForDiary } from '../../../../features/background-analysi
  * (or redirects to ImagePath) so list responses can omit Base64.
  */
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'private, max-age=3600');
   if (applyCors(req, res, 'GET, OPTIONS')) return;
   if (req.method !== 'GET') return methodNotAllowed(res);
 
@@ -24,6 +23,7 @@ export default async function handler(req, res) {
     });
 
     if (result.httpStatus !== 200) {
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(result.httpStatus).json(result.body);
     }
 
@@ -31,8 +31,10 @@ export default async function handler(req, res) {
       const { sendImageRedirect } = await import('../../../../shared/lib/r2/sendImageRedirect.js');
       if (sendImageRedirect(res, result.body.data.r2Url)) return;
     }
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(404).json({ ok: false, error: { code: 'NO_IMAGE', message: 'No image' } });
   } catch (err) {
+    res.setHeader('Cache-Control', 'no-store');
     if (err instanceof ValidationError) {
       return res.status(err.status || 400).json({ ok: false, error: { message: err.message } });
     }

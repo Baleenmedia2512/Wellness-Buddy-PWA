@@ -33,10 +33,8 @@ import {
   isPlaceholderUserName,
 } from '../../user/domain/profileCompleteness';
 import {
-  getDailyWellnessScoreCached,
   subscribeDailyWellnessScoreSeed,
 } from '../../wellness-score-sheet/services/dailyWellnessScoreCache';
-import { formatWellnessScoreWhatsAppNoticeLines } from '../../wellness-score-sheet/domain/wellnessScoreShareCaption';
 import { withMarathonWhatsAppNotice } from '../../marathon';
 import { LEADERBOARD_CONFIG } from '../../../config/leaderboardConfig.js';
 import { useRaceLeaderboardRealtime } from '../hooks/useRaceLeaderboardRealtime.js';
@@ -93,35 +91,6 @@ function displayLeaderboardName(entry, viewerUserId, viewerName) {
     return String(viewerName).trim();
   }
   return stored || 'Unknown';
-}
-
-/**
- * Viewer's own wellness score for WhatsApp caption (not Top N branding).
- * Prefers the active leaderboard row; falls back to today's cached daily score.
- * @returns {string}
- */
-function buildViewerWellnessScoreShareSuffix({
-  userId,
-  rows = [],
-  dateYmd = null,
-} = {}) {
-  const viewerId = userId != null && userId !== '' ? Number(userId) : NaN;
-  const fromBoard = Number.isFinite(viewerId)
-    ? rows.find((row) => Number(row?.userId) === viewerId)
-    : null;
-
-  let earned = fromBoard?.totalEarned;
-  let possible = fromBoard?.totalPossible;
-  if (earned == null || possible == null) {
-    const cached = getDailyWellnessScoreCached(userId, dateYmd);
-    if (cached) {
-      earned = cached.totalEarned;
-      possible = cached.totalPossible;
-    }
-  }
-
-  const lines = formatWellnessScoreWhatsAppNoticeLines(earned, possible);
-  return lines.length > 0 ? lines.join('\n') : '*Wellness Score*';
 }
 
 const cacheKeyFor = (userId) => `${CACHE_KEY_PREFIX}${userId || 'anon'}`;
@@ -450,19 +419,14 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
         id: userId,
         userName: viewerName,
       };
-      const scoreSuffix = buildViewerWellnessScoreShareSuffix({
-        userId,
-        rows: tileRows,
-        dateYmd: filterMeta?.endYmd || filterMeta?.dateYmd || null,
-      });
       const shareOpts = {
         title: 'Wellness Score',
         text: withMarathonWhatsAppNotice(
-          composeBrandedShareCaption(scoreSuffix, {
+          composeBrandedShareCaption(null, {
             savedUserName: viewerName,
             user: shareUser,
           }),
-          { user: shareUser },
+          { user: shareUser, includeWellnessScore: false },
         ),
         fileName,
         scale: 2,

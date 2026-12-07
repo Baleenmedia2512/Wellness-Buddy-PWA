@@ -855,7 +855,6 @@ model team_table {
   recovered_health_issues                                                                     Json                                    @default(dbgenerated("(cast(_utf8mb4\\'[]\\' as json))"))
   transformation_photos                                                                       Json?
   ProfileImageKey                                                                             String?                                 @db.LongText
-  CoachSelfieVideoPath                                                                        String?                                 @db.LongText
   IdealWeightReachedAt                                                                        DateTime?
   IdealWeightReachedNotifiedAt                                                                DateTime?
   BcmProfileReviewedAt                                                                        DateTime?
