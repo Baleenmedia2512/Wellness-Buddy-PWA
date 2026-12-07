@@ -2,6 +2,9 @@
  * diary/domain/share/weightShare.js
  * WhatsApp caption for weight diary entries with auto delta.
  */
+import { formatWeightDeltaAmount } from '../../../../shared/utils/weightDelta.js';
+
+export { formatWeightDeltaAmount };
 
 /**
  * @param {{
@@ -95,18 +98,6 @@ export function formatPositiveWeightKg(value) {
 
 function formatKg(value) {
   return formatPositiveWeightKg(value);
-}
-
-/**
- * Absolute weight delta for captions/UI: < 1 kg → grams, else kg.
- * @param {number} absKg
- * @returns {string} e.g. "300 g" or "1.5 kg"
- */
-export function formatWeightDeltaAmount(absKg) {
-  const n = Number(absKg);
-  if (!Number.isFinite(n) || n <= 0) return '';
-  if (n < 1) return `${Math.round(n * 1000)} g`;
-  return `${Math.round(n * 100) / 100} kg`;
 }
 
 /**
