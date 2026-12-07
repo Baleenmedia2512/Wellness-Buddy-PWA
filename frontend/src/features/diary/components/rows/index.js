@@ -45,7 +45,13 @@ import {
   inlineDiaryShareImages,
 } from '../../utils/diaryThumbUrl';
 import { shareDiaryMealPhoto } from '../../utils/shareDiaryMealPhoto';
-import { activityPhotoTemplate, handleActivityPhotoError } from '../../../../shared/assets/activityPhotoTemplates';
+import {
+  activityPhotoTemplate,
+  handleActivityPhotoError,
+  isRetryableActivityImageUrl,
+  appendImageRetryParam,
+  computeActivityImageRetryDelayMs,
+} from '../../../../shared/assets/activityPhotoTemplates';
 
 /** Red up / green down arrow for weight delta (SVG — avoids blue emoji squares). */
 function WeightDeltaArrow({ direction, className = '' }) {
@@ -117,22 +123,65 @@ function Thumb({
     && (imageUrlFormat === 'raw' || imageUrlFormat === 'data' || String(imageUrl).startsWith('http'))
     ? imageUrl
     : null;
-  const src = resolvedUrl || template;
-  const showPlaceholder = !src && hasImage;
+
+  const [retryState, setRetryState] = useState({ url: resolvedUrl, attempt: 0, retrying: false, exhausted: false });
+  const retryTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    setRetryState({ url: resolvedUrl, attempt: 0, retrying: false, exhausted: false });
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [resolvedUrl]);
+
+  const activeState = retryState.url === resolvedUrl
+    ? retryState
+    : { url: resolvedUrl, attempt: 0, retrying: false, exhausted: false };
+
+  const handleImgError = () => {
+    if (retryTimerRef.current) return;
+    if (resolvedUrl && isRetryableActivityImageUrl(resolvedUrl)) {
+      const delayMs = computeActivityImageRetryDelayMs(activeState.attempt);
+      if (delayMs != null) {
+        const nextAttempt = activeState.attempt + 1;
+        setRetryState({ url: resolvedUrl, attempt: activeState.attempt, retrying: true, exhausted: false });
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          setRetryState({ url: resolvedUrl, attempt: nextAttempt, retrying: false, exhausted: false });
+        }, delayMs);
+        return;
+      }
+    }
+    setRetryState({ url: resolvedUrl, attempt: activeState.attempt, retrying: false, exhausted: true });
+  };
+
+  const remoteSrc = resolvedUrl && !activeState.exhausted
+    ? appendImageRetryParam(resolvedUrl, activeState.attempt)
+    : null;
+  const src = remoteSrc || template;
+  const showPlaceholder = activeState.retrying || (!src && hasImage);
 
   return (
     <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden shrink-0">
-      {src ? (
+      {showPlaceholder ? (
+        <span className="w-full h-full bg-gray-200 animate-pulse" aria-hidden="true" />
+      ) : src ? (
         <img
+          key={`${src}:${activeState.attempt}:${activeState.exhausted ? 'fallback' : 'live'}`}
           src={src}
           alt=""
           className="w-full h-full object-cover"
           loading="lazy"
           decoding="async"
-          onError={(e) => handleActivityPhotoError(e, kind)}
+          onError={activeState.exhausted ? undefined : handleImgError}
         />
-      ) : showPlaceholder ? (
-        <span className="w-full h-full bg-gray-200 animate-pulse" aria-hidden="true" />
       ) : (
         <span aria-hidden="true">{fallback}</span>
       )}
