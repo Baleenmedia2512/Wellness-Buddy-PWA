@@ -5,7 +5,8 @@
 
 export const COACH_SELFIE_MAX_SECONDS = 30;
 export const COACH_SELFIE_MAX_SECONDS_SLACK = 30.5;
-export const COACH_SELFIE_MAX_BYTES = 15 * 1024 * 1024;
+/** Upload any size; client compresses down to this cap before upload. */
+export const COACH_SELFIE_MAX_BYTES = 22 * 1024 * 1024;
 
 export function isCoachSelfieDurationAllowed(seconds) {
   return Number.isFinite(seconds)

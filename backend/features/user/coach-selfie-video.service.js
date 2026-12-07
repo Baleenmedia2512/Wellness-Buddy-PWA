@@ -116,7 +116,7 @@ export async function uploadCoachSelfieChunk(rawBody) {
 
   if (payload.totalChunks === 1) {
     if (buffer.length > COACH_SELFIE_MAX_BYTES) {
-      throw new ValidationError(422, 'Video exceeds 15 MB. Please use a clip of 30 seconds or less.');
+      throw new ValidationError(422, 'Video exceeds 22 MB. Please use a shorter clip.');
     }
     await uploadCoachSelfieBuffer(payload.finalPath, buffer, sniffVideoContentType(buffer));
     return { httpStatus: 200, body: { success: true, complete: true, path: payload.finalPath } };
@@ -142,7 +142,7 @@ export async function uploadCoachSelfieChunk(rawBody) {
   const assembled = Buffer.concat(parts);
   if (assembled.length > COACH_SELFIE_MAX_BYTES) {
     await removeCoachSelfiePaths(tmpPaths);
-    throw new ValidationError(422, 'Video exceeds 15 MB. Please use a clip of 30 seconds or less.');
+    throw new ValidationError(422, 'Video exceeds 22 MB. Please use a shorter clip.');
   }
   await uploadCoachSelfieBuffer(payload.finalPath, assembled, sniffVideoContentType(assembled));
   await removeCoachSelfiePaths(tmpPaths);

@@ -48,22 +48,32 @@ async function postJson(name, body) {
 }
 
 /**
- * Confirm the clip is 30 seconds or less, then shrink it under 15 MB when needed.
+ * Accept any video format/size. Enforce ≤30s when duration is readable,
+ * then compress under 22 MB for upload.
  * @param {File} file
  * @returns {Promise<File>}
  */
 export async function prepareCoachSelfieFile(file) {
-  if (!file || !file.size) {
+  if (!file) {
     throw new Error('Selected video is empty. Please choose another file.');
   }
-  const duration = await getVideoDuration(file);
-  if (!isCoachSelfieDurationAllowed(duration)) {
-    throw new Error('Selfie with coach must be 30 seconds or less.');
+
+  // Soft duration gate: only reject when length is known and over the limit.
+  // Many phone/WebM clips omit duration metadata; Record already caps at 30s.
+  try {
+    const duration = await getVideoDuration(file);
+    if (!isCoachSelfieDurationAllowed(duration)) {
+      throw new Error('Selfie with coach must be 30 seconds or less.');
+    }
+  } catch (err) {
+    if (err?.message?.includes('30 seconds')) throw err;
   }
+
+  // Android gallery picks often report size 0 until the bytes are read.
   const normalized = await normalizeVideoUploadFile(file);
   const compressed = await compressVideoToMaxBytes(normalized, COACH_SELFIE_MAX_BYTES);
   if (compressed.size > COACH_SELFIE_MAX_BYTES) {
-    throw new Error('Video exceeds 15 MB. Please use a shorter clip.');
+    throw new Error('Could not compress video under 22 MB. Please use a shorter clip.');
   }
   return compressed;
 }

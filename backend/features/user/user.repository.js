@@ -668,19 +668,26 @@ export async function updateUserByEmail(email, updateData) {
 }
 
 function isMissingCoachSelfieColumn(error) {
-  return /CoachSelfieVideoPath/i.test(String(error?.message || error || ''));
+  return /CoachSelfieVideoPath|Unknown column|1054|column|Update payload is empty/i
+    .test(String(error?.message || error || ''));
 }
 
 /**
  * Storage path for the 30s selfie-with-coach clip. Null when unset or the
  * column has not been migrated yet.
+ * Raw SQL — table-client drops unknown fields when Prisma generate is stale
+ * ("Update payload is empty"), even though the MySQL column already exists.
  * @param {string|number} userId
  * @returns {Promise<string|null>}
  */
 export async function getCoachSelfieVideoPath(userId) {
   try {
-    const row = await findByUserId(userId, '"CoachSelfieVideoPath"');
-    const path = row?.CoachSelfieVideoPath;
+    const prisma = getPrisma();
+    const rows = await prisma.$queryRawUnsafe(
+      'SELECT CoachSelfieVideoPath FROM team_table WHERE UserId = ? LIMIT 1',
+      Number(userId),
+    );
+    const path = rows?.[0]?.CoachSelfieVideoPath;
     return typeof path === 'string' && path.trim() ? path.trim() : null;
   } catch (err) {
     if (isMissingCoachSelfieColumn(err)) return null;
@@ -694,7 +701,13 @@ export async function getCoachSelfieVideoPath(userId) {
  */
 export async function setCoachSelfieVideoPath(userId, path) {
   try {
-    await updateUserById(userId, { CoachSelfieVideoPath: path });
+    const prisma = getPrisma();
+    const value = typeof path === 'string' && path.trim() ? path.trim() : null;
+    await prisma.$executeRawUnsafe(
+      'UPDATE team_table SET CoachSelfieVideoPath = ? WHERE UserId = ?',
+      value,
+      Number(userId),
+    );
   } catch (err) {
     if (isMissingCoachSelfieColumn(err)) {
       const missing = new Error(

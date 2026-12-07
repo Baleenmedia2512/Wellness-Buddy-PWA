@@ -7,7 +7,8 @@
 export const COACH_SELFIE_MAX_SECONDS = 30;
 /** Float slack for players that report 30.0 as 30.04. */
 export const COACH_SELFIE_MAX_SECONDS_SLACK = 30.5;
-export const COACH_SELFIE_MAX_BYTES = 15 * 1024 * 1024;
+/** Assembled upload cap after client compression (any source size/format). */
+export const COACH_SELFIE_MAX_BYTES = 22 * 1024 * 1024;
 export const COACH_SELFIE_MAX_CHUNK_BASE64_LEN = Math.floor(3.5 * 1024 * 1024);
 
 const SESSION_RE = /^[0-9a-f-]{36}$/i;

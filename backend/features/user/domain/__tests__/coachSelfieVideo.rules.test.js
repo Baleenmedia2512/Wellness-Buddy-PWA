@@ -40,7 +40,7 @@ describe('coach selfie duration', () => {
     assert.equal(isCoachSelfieDurationAllowed(Number.NaN), false);
   });
 
-  it('caps the file at the same size as a result video', () => {
-    assert.equal(COACH_SELFIE_MAX_BYTES, 15 * 1024 * 1024);
+  it('caps the assembled upload at 22 MB', () => {
+    assert.equal(COACH_SELFIE_MAX_BYTES, 22 * 1024 * 1024);
   });
 });

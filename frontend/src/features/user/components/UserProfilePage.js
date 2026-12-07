@@ -52,7 +52,8 @@ import { deriveWeightGoalMode } from '../../weight/services/weightFormService';
 import DeleteAccountModal from './DeleteAccountModal';
 import ChangeProfilePhotoModal from './ChangeProfilePhotoModal';
 import ProfilePhotoViewer from './picture/ProfilePhotoViewer';
-import CoachSelfieVideoSection from './profile/CoachSelfieVideoSection';
+// Selfie-with-coach module temporarily disabled
+// import CoachSelfieVideoSection from './profile/CoachSelfieVideoSection';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { invalidateHasTeamMembersCache } from '../../team/services/teamSearchService';
 import {
@@ -252,7 +253,9 @@ const UserProfilePage = ({
   const [showChangePhotoModal, setShowChangePhotoModal] = useState(false);
   const [showPhotoViewer, setShowPhotoViewer] = useState(false);
   const [photoViewerPage, setPhotoViewerPage] = useState(0);
-  const [coachSelfieVideoUrl, setCoachSelfieVideoUrl] = useState(null);
+  // Selfie-with-coach module temporarily disabled
+  // const [coachSelfieVideoUrl, setCoachSelfieVideoUrl] = useState(null);
+  const coachSelfieVideoUrl = null;
   const [startPhotoRecrop, setStartPhotoRecrop] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [leadPreFilled, setLeadPreFilled] = useState(false); // true once we've pre-filled from lead
@@ -427,11 +430,12 @@ const UserProfilePage = ({
               : null;
 
       setProfileImagePreview(savedProfileImage);
-      setCoachSelfieVideoUrl(
-        typeof data?.coachSelfieVideoUrl === 'string' && data.coachSelfieVideoUrl.trim()
-          ? data.coachSelfieVideoUrl
-          : null,
-      );
+      // Selfie-with-coach module temporarily disabled
+      // setCoachSelfieVideoUrl(
+      //   typeof data?.coachSelfieVideoUrl === 'string' && data.coachSelfieVideoUrl.trim()
+      //     ? data.coachSelfieVideoUrl
+      //     : null,
+      // );
       // Stop spinner as soon as core profile is ready — do not wait on counselling.
       setIsLoading(false);
       return profileData;
@@ -1192,6 +1196,7 @@ const UserProfilePage = ({
 
       {/* Page Content */}
       <div className="px-4 -mt-2 space-y-4">
+        {/* Selfie-with-coach module temporarily disabled
         <CoachSelfieVideoSection
           userId={resolvedUserId}
           email={accountEmail}
@@ -1203,6 +1208,7 @@ const UserProfilePage = ({
             setShowPhotoViewer(true);
           }}
         />
+        */}
         {/* Profile Form Card */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100">

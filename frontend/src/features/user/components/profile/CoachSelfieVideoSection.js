@@ -8,7 +8,7 @@ import {
   uploadCoachSelfieVideo,
 } from '../../services/coachSelfieVideo';
 
-const ACCEPT = 'video/mp4,video/quicktime,video/3gpp,video/webm,.mp4,.mov,.qt,.3gp,.webm';
+const ACCEPT = 'video/*,.mp4,.mov,.qt,.3gp,.webm,.m4v,.mkv,.avi';
 const RECORD_LIMIT_MS = 30_000;
 
 function pickRecorderMime() {
@@ -66,7 +66,7 @@ const CoachSelfieVideoSection = ({
 
   const acceptRecorded = async (file) => {
     setBusy(true);
-    setProgress('Checking length…');
+    setProgress('Preparing video…');
     try {
       const prepared = await prepareCoachSelfieFile(file);
       if (pendingPreview) URL.revokeObjectURL(pendingPreview);
@@ -138,7 +138,7 @@ const CoachSelfieVideoSection = ({
     if (!file || busy) return;
     setError('');
     setBusy(true);
-    setProgress('Checking length…');
+    setProgress('Preparing video…');
     try {
       const prepared = await prepareCoachSelfieFile(file);
       if (pendingPreview) URL.revokeObjectURL(pendingPreview);
@@ -192,7 +192,7 @@ const CoachSelfieVideoSection = ({
       <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-gray-700">Selfie with coach</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Up to 30 seconds. Swipe the profile photo left to play it.</p>
+          {/* <p className="text-xs text-gray-500 mt-0.5">Up to 30 seconds. Any format/size — we compress to 22 MB. Swipe the profile photo left to play it.</p> */}
         </div>
         <Video className="w-5 h-5 text-green-600 shrink-0" aria-hidden="true" />
       </div>
