@@ -74,8 +74,8 @@
 
 export const APP_VERSION = {
   // Current version number (displayed to users)
-  // App Store marketing for this iOS release is 3.5.8; X-App-Version matches.
-  VERSION: '3.5.8',
+  // App Store marketing for this iOS release is 3.5.9; X-App-Version matches.
+  VERSION: '3.5.9',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
@@ -83,24 +83,28 @@ export const APP_VERSION = {
   VERSION_CODE: 91,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store upload (3.5.6 build 90). 91/92 were prior local builds.
-  IOS_BUILD_NUMBER: 94,
+  // Must be > last App Store upload (3.5.8 build 94). 91/92 were prior local builds.
+  IOS_BUILD_NUMBER: 95,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.8',
+  RELEASE_NAME: 'Version  3.5.9',
 
   // Build date
-  BUILD_DATE: '2026-12-06',
+  BUILD_DATE: '2026-12-07',
 
   // Platform release notes..
   PLATFORMS: {
     ANDROID: { versionCode: 91, versionName: '3.5.8' },
-    IOS: { buildNumber: 94, versionName: '3.5.8' },
+    IOS: { buildNumber: 95, versionName: '3.5.9' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.5.9 (iOS build 95) - 2026-12-07 [iOS App Store Transporter]
+ *   🍎 App Store release — version 3.5.9 build 95
+ *   ⚠️ 3.5.9+: first-fill profile fields also need coach OTP (ADR-0018)
  *
  * Version 3.5.8 (iOS build 94) - 2026-12-06 [iOS App Store Transporter]
  *   🍎 App Store release — version 3.5.8 build 94
