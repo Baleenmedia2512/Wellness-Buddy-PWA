@@ -9,6 +9,10 @@ export default function FullscreenProfilePhotoViewer({
   title = 'Profile photo',
   onClose,
   onViewProfile,
+  imageStyle = undefined,
+  imageClassName = undefined,
+  imageWrapperClassName = undefined,
+  imageOverlay = null,
 }) {
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -63,13 +67,19 @@ export default function FullscreenProfilePhotoViewer({
           </button>
         )}
       </header>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
-        <img
-          src={src}
-          alt={alt}
-          className="w-full max-h-full object-contain"
+      <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
+        <div
+          className={['relative inline-flex max-h-full max-w-full', imageWrapperClassName].filter(Boolean).join(' ')}
           onClick={(event) => event.stopPropagation()}
-        />
+        >
+          <img
+            src={src}
+            alt={alt}
+            className={['max-h-full max-w-full object-contain', imageClassName].filter(Boolean).join(' ')}
+            style={imageStyle}
+          />
+          {imageOverlay}
+        </div>
       </div>
     </div>,
     document.body,

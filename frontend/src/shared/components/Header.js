@@ -60,6 +60,24 @@ const EMPTY_BADGE_STATE = {
   daysLabel: null,
 };
 
+/**
+ * Tick is baked into the badge JPG. Cover it with a round white patch over the
+ * sticker corner only — a square patch cuts the figure/tape with a hard box edge.
+ */
+function IdealWeightTickCover({ variant = 'header' }) {
+  const style =
+    variant === 'zoom'
+      ? { width: '46%', height: '50%', right: '0%', bottom: '0%' }
+      : { width: '48%', height: '52%', right: '-2%', bottom: '-2%' };
+  return (
+    <span
+      className="pointer-events-none absolute z-[1] rounded-full bg-white"
+      style={style}
+      aria-hidden="true"
+    />
+  );
+}
+
 const Header = ({
   user,
   userRole = "user",
@@ -405,16 +423,10 @@ const Header = ({
                   src={idealWeightBadge}
                   alt=""
                   aria-hidden="true"
-                  className="h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 object-contain mix-blend-multiply"
+                  className="h-full w-full object-contain mix-blend-multiply"
                   draggable="false"
                 />
-                {/* Tick is baked into the asset — cover it when still in progress. */}
-                {!atIdealWeight && (
-                  <span
-                    className="pointer-events-none absolute bottom-0 right-0 h-[42%] w-[42%] bg-white"
-                    aria-hidden="true"
-                  />
-                )}
+                {!atIdealWeight ? <IdealWeightTickCover /> : null}
               </span>
               {daysLabel ? (
                 <span
@@ -498,6 +510,10 @@ const Header = ({
         alt="Ideal Weight badge"
         title={badgeTitle}
         onClose={() => setIdealWeightBadgeOpen(false)}
+        imageWrapperClassName={!atIdealWeight ? 'bg-white' : undefined}
+        imageOverlay={
+          !atIdealWeight ? <IdealWeightTickCover variant="zoom" /> : null
+        }
       />
     </header>
   );
