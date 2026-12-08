@@ -262,7 +262,7 @@ function resolveInitialWeightFromProfileCache(user) {
 
 /**
  * @param {unknown} caption
- * @param {string|{ ymd?: string, user?: object, timezoneSource?: unknown, timezoneIana?: string, now?: Date, marathonWeightComparison?: object|null, currentMarathonDay0Weight?: unknown, includeWeightComparison?: boolean, initialWeight?: unknown, wellnessScore?: object|null }} [ymdOrOptions]
+ * @param {string|{ ymd?: string, user?: object, timezoneSource?: unknown, timezoneIana?: string, now?: Date, marathonWeightComparison?: object|null, currentMarathonDay0Weight?: unknown, includeWeightComparison?: boolean, initialWeight?: unknown, wellnessScore?: object|null, includeWellnessScore?: boolean }} [ymdOrOptions]
  * @returns {string}
  */
 export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
@@ -274,6 +274,7 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
   let initialWeight;
   let user;
   let wellnessScore;
+  let includeWellnessScore = true;
 
   if (typeof ymdOrOptions === 'string') {
     ymdOverride = ymdOrOptions;
@@ -295,6 +296,9 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
     }
     if (ymdOrOptions.wellnessScore !== undefined) {
       wellnessScore = ymdOrOptions.wellnessScore;
+    }
+    if (ymdOrOptions.includeWellnessScore === false) {
+      includeWellnessScore = false;
     }
   }
 
@@ -341,7 +345,7 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
   // Prefer an explicit freshly-fetched score from ensureDailyWellnessScoreForShare;
   // otherwise fall back to today's cache (may be briefly stale right after a log).
   let wellnessScoreLines = [];
-  if (isFlagEnabled('ff.wellness-score-sheet')) {
+  if (includeWellnessScore && isFlagEnabled('ff.wellness-score-sheet')) {
     const scoreUserId = readNumericDbUserId(user);
     const scoreDate = todayBusinessDate(
       tz,

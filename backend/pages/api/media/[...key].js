@@ -58,10 +58,16 @@ export default async function handler(req, res) {
     }
   }).join('/');
 
-  if (!isAllowedUploadKey(key)) return res.status(404).end();
+  if (!isAllowedUploadKey(key)) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).end();
+  }
 
   const bytes = await readMileswebObject(key);
-  if (!bytes) return res.status(404).end();
+  if (!bytes) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).end();
+  }
 
   const ext = key.slice(key.lastIndexOf('.') + 1).toLowerCase();
   const contentType = CONTENT_TYPES[ext] || 'application/octet-stream';

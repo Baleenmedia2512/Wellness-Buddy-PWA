@@ -3,7 +3,6 @@
  * earlier same-member rows already loaded on the page (remote APIs that omit
  * the field still show ↑/↓ when multiple days are visible).
  */
-import { formatWeightDeltaAmount } from '../../diary/domain/share/weightShare.js';
 
 function parseKg(value) {
   if (value === null || value === undefined || value === '' || value === 'N/A') {
@@ -55,28 +54,4 @@ export function enrichActivityReportWeightDeltas(records) {
     if (inferred == null) return record;
     return { ...record, previousWeight: inferred };
   });
-}
-
-/**
- * Format weight change vs previous log for Activity Report cell display.
- * Shows grams when < 1 kg (e.g. "250 g") and kg when >= 1 kg (e.g. "1.25 kg").
- *
- * @param {number|string|null|undefined} weight
- * @param {number|string|null|undefined} previousWeight
- * @returns {{ gained: boolean, abs: number, arrow: '↑'|'↓', amountLabel: string }|null}
- */
-export function formatActivityReportWeightDelta(weight, previousWeight) {
-  const current = parseKg(weight);
-  const previous = parseKg(previousWeight);
-  if (current == null || previous == null) return null;
-  const diff = current - previous;
-  const abs = Math.abs(diff);
-  if (abs < 0.01) return null;
-  const gained = diff > 0;
-  return {
-    gained,
-    abs,
-    arrow: gained ? '↑' : '↓',
-    amountLabel: formatWeightDeltaAmount(abs),
-  };
 }
