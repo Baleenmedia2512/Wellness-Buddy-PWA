@@ -24,6 +24,11 @@ import {
   buildWindowWeightLossCandidates,
   resolveWeightLeaderboardWindowDays,
 } from '../../../utils/weightLossLeaderboard.js';
+import { ValidationError } from '../../../shared/lib/ValidationError.js';
+import {
+  filterLeaderboardAllowedIdsByLabel,
+  parseOptionalLeaderboardLabelId,
+} from '../../../features/leaderboard/domain/leaderboardLabelFilter.js';
 
 /** Server-side TTL — hierarchy-scoped; cache key includes viewerUserId. */
 const LEADERBOARD_CACHE_TTL_MS = 60 * 1000;
@@ -87,6 +92,8 @@ export default async function handler(req, res) {
       userId: req.query.userId,
       email: req.query.email,
     });
+    // Optional: Activity Report label (coach). Missing → legacy full hierarchy Top N.
+    const labelId = parseOptionalLeaderboardLabelId(req.query.labelId);
 
     if (!viewerUserId) {
       return res.status(200).json({
@@ -99,7 +106,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const cacheKey = `lb:hierarchy:weight:v5:${viewerUserId}:${topN}:${endYmd}:d${windowDays}`;
+    const cacheKey = `lb:hierarchy:weight:v5:${viewerUserId}:${topN}:${endYmd}:d${windowDays}:l${labelId || 0}`;
     const cached = cache.get(cacheKey);
     if (cached) {
       res.setHeader("X-Cache", "HIT");
@@ -126,19 +133,51 @@ export default async function handler(req, res) {
 
     // Active + public-aggregate. Prod hides other developers from Top 10;
     // local NODE_ENV=development keeps them visible for QA. Self still allowed.
-    const activeUsers = filterPublicAggregateUsers(
+    const hierarchyUsers = filterPublicAggregateUsers(
       [...visibleById.values()].filter((u) => isActiveTeamStatus(u.Status)),
       { viewerUserId, publicLeaderboard: true },
     );
 
+    const hierarchyIds = (hierarchyUsers || [])
+      .map((u) => Number(u.UserId))
+      .filter((id) => Number.isFinite(id) && id > 0);
+
+    let allowedIds;
+    try {
+      allowedIds = await filterLeaderboardAllowedIdsByLabel({
+        viewerUserId,
+        allowedIds: hierarchyIds,
+        labelId,
+      });
+    } catch (err) {
+      if (err instanceof ValidationError) {
+        return res.status(err.status || 400).json({
+          success: false,
+          message: err.message,
+          topN,
+          windowDays,
+          labelId,
+        });
+      }
+      throw err;
+    }
+
+    const allowedSet = new Set(allowedIds);
+    const activeUsers = (hierarchyUsers || []).filter((u) =>
+      allowedSet.has(Number(u.UserId)),
+    );
+
     if (!activeUsers || activeUsers.length === 0) {
-      logger.debug("⚠️ [LEADERBOARD] No allowed users in hierarchy");
+      logger.debug("⚠️ [LEADERBOARD] No allowed users in hierarchy/label");
       return res.status(200).json({
         success: true,
         data: [],
         topN,
         windowDays,
-        message: "No allowed users in hierarchy",
+        labelId,
+        message: labelId
+          ? "No allowed users in selected label"
+          : "No allowed users in hierarchy",
       });
     }
 
@@ -324,6 +363,7 @@ export default async function handler(req, res) {
       success: true,
       data: withSponsors,
       topN,
+      labelId,
       windowDays,
       scoreDate: endYmd,
       dateStart: rangeStartYmd,

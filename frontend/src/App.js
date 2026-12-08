@@ -1178,7 +1178,6 @@ function WellnessValleyApp() {
     return () => window.removeEventListener(NO_COACH_EVENT, onNoCoach);
   }, []);
   const [showValidateOTP, setShowValidateOTP] = useState(false);
-  const [pendingSponsorName, setPendingSponsorName] = useState("");
   const coachSetupEpochRef = useRef(0);
 
   // Hard = a full-screen onboarding UI is up (must block tabs).
@@ -8300,7 +8299,7 @@ function WellnessValleyApp() {
             userEmail={
               user?.email || user?.Email || Session.getUserEmail() || ""
             }
-            coachName={inactiveCoachName || pendingSponsorName || undefined}
+            coachName={inactiveCoachName || undefined}
             onClose={() => {
               isInactiveReactivationFlowRef.current = false;
               setShowValidateOTP(false);
@@ -10086,6 +10085,7 @@ function WellnessValleyApp() {
                         ""
                       }
                       viewerName={savedUserName}
+                      userRole={userRole}
                     />
                   )}
                   <WeightLossLeaderboard
@@ -10097,6 +10097,7 @@ function WellnessValleyApp() {
                     email={
                       user?.email || user?.Email || Session.getUserEmail() || ""
                     }
+                    userRole={userRole}
                   />
                 </div>
 
@@ -10826,9 +10827,7 @@ function WellnessValleyApp() {
                       Session.getDbUserId()
                     }
                     onClose={() => setShowSetupWizard(false)}
-                    onNavigateToOTP={(sponsorName) => {
-                      const name = String(sponsorName || "").trim();
-                      if (name) setPendingSponsorName(name);
+                    onNavigateToOTP={() => {
                       setShowSetupWizard(false);
                       setShowValidateOTP(true);
                     }}
@@ -10854,8 +10853,8 @@ function WellnessValleyApp() {
                   }
                   coachName={
                     isInactiveReactivationFlow
-                      ? inactiveCoachName || pendingSponsorName || undefined
-                      : pendingSponsorName || undefined
+                      ? inactiveCoachName || undefined
+                      : undefined
                   }
                   onClose={() => {
                     console.log("?? [ValidateOTP onClose] User closed modal", {

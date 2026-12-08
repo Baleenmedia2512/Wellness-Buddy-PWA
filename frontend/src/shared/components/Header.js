@@ -443,7 +443,7 @@ const Header = ({
             type="button"
             onClick={handleShareInvite}
             disabled={isSharingInvite}
-            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full transition-all active:scale-95 disabled:opacity-60 text-green-700 bg-transparent"
+            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full transition-all active:scale-95 disabled:opacity-60 text-green-700 bg-transparent hover:bg-gray-100"
             title="Share on WhatsApp"
             ariaLabel="Share on WhatsApp"
             data-testid="header-share-button"
@@ -451,7 +451,7 @@ const Header = ({
             <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />
           </TouchFeedbackButton>
 
-          <div className="relative flex flex-col items-center gap-0.5">
+          <div className="flex flex-col items-center gap-0.5">
             <span
               className="text-[8.5px] xs:text-[9px] font-bold text-center whitespace-nowrap leading-none select-none tracking-tight max-w-[64px] truncate cursor-pointer text-green-700"
               title={`Community Position: ${displayCommunityPosition}`}

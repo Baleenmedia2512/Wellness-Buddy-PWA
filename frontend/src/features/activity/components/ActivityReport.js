@@ -16,10 +16,7 @@ import {
   formatActivityReportMemberType,
   formatActivityReportTime,
 } from '../utils/activityReportShareText';
-import {
-  enrichActivityReportWeightDeltas,
-  formatActivityReportWeightDelta,
-} from '../utils/activityReportWeightDelta';
+import { enrichActivityReportWeightDeltas } from '../utils/activityReportWeightDelta';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
   activeActivityReportTableFilters,
@@ -37,20 +34,22 @@ import {
   hideActivityReportUser,
   listActivityReportHiddenUsers,
 } from '../services/activityReportHiddenUsers.api';
+import { listActivityReportLabels } from '../services/activityReportLabels.api';
+import {
+  ACTIVITY_REPORT_NO_LABEL_VALUE,
+} from '../domain/activityReportLabels.rules';
+import { isFlagEnabled } from '../../../config/featureFlags';
 import ActivityReportTableFiltersSheet from './ActivityReportTableFiltersSheet';
 import ActivityReportFiltersBar from './ActivityReportFiltersBar';
 import ActivityReportHiddenUsersModal from './ActivityReportHiddenUsersModal';
 import ActivityReportHideUserMenu from './ActivityReportHideUserMenu';
+import ActivityReportLabelManagerModal from './ActivityReportLabelManagerModal';
 import ActivityReportMemberNameCell from './ActivityReportMemberNameCell';
 import TeamMemberProfileModal from '../../../shared/components/TeamMemberProfileModal';
-import {
-  ACTIVITY_REPORT_PAGE_SIZE,
-  buildActivityReportPageNumbers,
-  emptyActivityReportPagination,
-  resolveActivityReportPageState,
-} from '../utils/activityReportPagination';
+import { formatWeightDeltaAmount } from '../../../shared/utils/weightDelta';
+import { computeWeightDiff } from '../../weight/services/weightFormService';
 
-const DEFAULT_PAGE_SIZE = ACTIVITY_REPORT_PAGE_SIZE;
+const DEFAULT_PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
 
 function mapRoleForApi(userRole) {
@@ -66,7 +65,14 @@ function isBootstrapUnsupportedResponse(data) {
 }
 
 function emptyPagination(page = 1, pageSize = DEFAULT_PAGE_SIZE) {
-  return emptyActivityReportPagination(page, pageSize);
+  return {
+    totalRecords: 0,
+    totalPages: 0,
+    currentPage: page,
+    pageSize,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  };
 }
 
 // Activity type metadata
@@ -83,21 +89,22 @@ const ACTIVITY_TYPES = [
 /** Returns '—' for null, undefined, empty string, or the literal string "N/A" */
 const display = (val) => (!val || val === 'N/A') ? '—' : val;
 
-/** Green ↓ when weight dropped vs prior log; red ↑ when it rose, with delta in kg/g. */
+/** Green ↓ when weight dropped vs prior log; red ↑ when it rose. */
 function ActivityReportWeightCell({ weight, previousWeight }) {
-  const diff = formatActivityReportWeightDelta(weight, previousWeight);
+  const diff = computeWeightDiff(weight, previousWeight);
+  const diffLabel = diff ? formatWeightDeltaAmount(diff.abs) : '';
   return (
     <td className="px-4 py-3 text-sm font-semibold text-blue-600 whitespace-nowrap">
       <span className="inline-flex items-center gap-1">
         <span>{weight}</span>
-        {diff ? (
+        {diff && diffLabel ? (
           <span
-            className={`inline-flex items-center gap-0.5 text-xs font-medium ${diff.gained ? 'text-red-500' : 'text-green-500'}`}
-            title={`${diff.gained ? '+' : '−'}${diff.amountLabel}`}
-            aria-label={`${diff.gained ? 'Weight increased' : 'Weight reduced'} by ${diff.amountLabel}`}
+            className={`inline-flex items-center gap-0.5 text-xs font-semibold ${diff.gained ? 'text-red-500' : 'text-green-500'}`}
+            title={`${diff.gained ? '+' : '−'}${diffLabel}`}
+            aria-label={`${diff.gained ? 'Weight increased' : 'Weight reduced'} by ${diffLabel}`}
           >
             <span>{diff.arrow}</span>
-            <span>{diff.amountLabel}</span>
+            <span>{diffLabel}</span>
           </span>
         ) : null}
       </span>
@@ -135,9 +142,15 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [effectiveRole, setEffectiveRole] = useState(() => mapRoleForApi(userRole));
   const [roleReady, setRoleReady] = useState(() => mapRoleForApi(userRole) !== 'member');
+  const labelsEnabled = isFlagEnabled('ff.activity-report-labels');
   const [teamScope, setTeamScope] = useState(TEAM_SCOPES.DIRECT);
   const [teamScopeCounts, setTeamScopeCounts] = useState(null);
   const [showTeamScope, setShowTeamScope] = useState(false);
+  const [labels, setLabels] = useState([]);
+  const [selectedLabelId, setSelectedLabelId] = useState(ACTIVITY_REPORT_NO_LABEL_VALUE);
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false);
+  const [labelManagerMode, setLabelManagerMode] = useState('create');
+  const [editingLabelId, setEditingLabelId] = useState(null);
   const [attendanceStatus, setAttendanceStatus] = useState(ACTIVITY_REPORT_ATTENDANCE.POSTED);
   const [showReportDatePicker, setShowReportDatePicker] = useState(false);
   const [showTableFiltersSheet, setShowTableFiltersSheet] = useState(false);
@@ -179,6 +192,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const detailCacheKey = useCallback((activityType, page, search, sort, sortDir, filters, attendance) => (
     [
       teamScope,
+      selectedLabelId || '',
       dateRange,
       customStartDate ? formatDateForApi(customStartDate) : '',
       customEndDate ? formatDateForApi(customEndDate) : '',
@@ -191,7 +205,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       sortDir || 'desc',
       attendance || attendanceStatus,
     ].join('|')
-  ), [teamScope, dateRange, customStartDate, customEndDate, itemsPerPage, attendanceStatus]);
+  ), [teamScope, selectedLabelId, dateRange, customStartDate, customEndDate, itemsPerPage, attendanceStatus]);
 
   // Resolve coach role once before the first report fetch (avoids duplicate bootstrap calls).
   useEffect(() => {
@@ -231,6 +245,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       teamScope,
       attendanceStatus,
     });
+    if (labelsEnabled && selectedLabelId) {
+      params.set('labelId', String(selectedLabelId));
+    }
     Object.entries(extra).forEach(([key, value]) => {
       if (value != null && value !== '') params.set(key, String(value));
     });
@@ -239,7 +256,41 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       params.set('endDate', formatDateForApi(customEndDate));
     }
     return params;
-  }, [user?.id, effectiveRole, dateRange, customStartDate, customEndDate, teamScope, attendanceStatus]);
+  }, [
+    user?.id,
+    effectiveRole,
+    dateRange,
+    customStartDate,
+    customEndDate,
+    teamScope,
+    attendanceStatus,
+    labelsEnabled,
+    selectedLabelId,
+  ]);
+
+  const refreshLabels = useCallback(async () => {
+    if (!labelsEnabled || !user?.id) {
+      setLabels([]);
+      return;
+    }
+    try {
+      const data = await listActivityReportLabels(user.id);
+      setLabels(Array.isArray(data.labels) ? data.labels : []);
+    } catch {
+      setLabels([]);
+    }
+  }, [labelsEnabled, user?.id]);
+
+  useEffect(() => {
+    void refreshLabels();
+  }, [refreshLabels, tabVisitKey]);
+
+  // Labels UI drops Mine — migrate any leftover Mine selection to Direct.
+  useEffect(() => {
+    if (labelsEnabled && teamScope === TEAM_SCOPES.MINE) {
+      setTeamScope(TEAM_SCOPES.DIRECT);
+    }
+  }, [labelsEnabled, teamScope]);
 
   const applyReportMeta = useCallback((data) => {
     if (data.teamScopeCounts) {
@@ -247,6 +298,25 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       setShowTeamScope(Boolean(data.teamScopeCounts.hasTeam));
     }
   }, []);
+
+  const applyPaginationMeta = useCallback((data, fallbackPage = 1) => {
+    if (data?.pagination) {
+      setPagination(data.pagination);
+      if (data.pagination.currentPage) {
+        setCurrentPage(data.pagination.currentPage);
+      }
+      return;
+    }
+    const records = Array.isArray(data?.records) ? data.records : [];
+    setPagination({
+      totalRecords: records.length,
+      totalPages: records.length > 0 ? 1 : 0,
+      currentPage: fallbackPage,
+      pageSize: itemsPerPage,
+      hasNextPage: false,
+      hasPreviousPage: false,
+    });
+  }, [itemsPerPage]);
 
   const activeScopeLabel = useMemo(() => {
     const option = TEAM_SCOPE_OPTIONS.find((o) => o.value === teamScope);
@@ -313,23 +383,16 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     applyReportMeta(summaryData);
     setMemberSummaries(memberData.members || []);
     setMemberStats(memberData.stats || null);
-    const enrichedRecords = enrichActivityReportWeightDeltas(detailData.records || []);
-    const resolved = resolveActivityReportPageState(
-      enrichedRecords,
-      detailData.pagination,
-      1,
-      itemsPerPage,
-    );
-    setDetailRecords(resolved.records);
-    setPagination(resolved.pagination);
-    setCurrentPage(resolved.pagination.currentPage);
+    const records = enrichActivityReportWeightDeltas(detailData.records || []);
+    setDetailRecords(records);
+    applyPaginationMeta(detailData, 1);
     detailCacheRef.current.set(
       detailCacheKey(
         detailActivity, 1, pageParams.search, pageParams.sort, pageParams.sortDir, tableFilters, attendanceStatus,
       ),
-      { records: resolved.records, pagination: resolved.pagination },
+      { records, pagination: detailData.pagination || emptyPagination(1) },
     );
-  }, [apiBaseUrl, buildReportParams, applyReportMeta, itemsPerPage, paginationQuery, detailCacheKey, tableFilters, attendanceStatus]);
+  }, [apiBaseUrl, buildReportParams, applyReportMeta, applyPaginationMeta, paginationQuery, detailCacheKey, tableFilters, attendanceStatus]);
 
   const fetchDetails = useCallback(async (activityType, {
     signal,
@@ -381,13 +444,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         throw new Error(data.message || 'Failed to fetch activity details');
       }
 
-      const enrichedRecords = enrichActivityReportWeightDeltas(data.records || []);
-      const resolved = resolveActivityReportPageState(
-        enrichedRecords,
-        data.pagination,
-        page,
-        itemsPerPage,
-      );
+      const records = enrichActivityReportWeightDeltas(data.records || []);
+      const pageMeta = data.pagination || emptyPagination(page);
       if (data.availableFilters && typeof data.availableFilters === 'object') {
         setAvailableFilters({
           ...emptyActivityReportFilterOptions(),
@@ -400,10 +458,10 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           clubName: data.availableClubs,
         }));
       }
-      detailCacheRef.current.set(cacheKey, { records: resolved.records, pagination: resolved.pagination });
-      setDetailRecords(resolved.records);
-      setPagination(resolved.pagination);
-      setCurrentPage(resolved.pagination.currentPage);
+      detailCacheRef.current.set(cacheKey, { records, pagination: pageMeta });
+      setDetailRecords(records);
+      setPagination(pageMeta);
+      setCurrentPage(pageMeta.currentPage || page);
     } catch (err) {
       if (err.name === 'AbortError') return;
       setError(err.message || 'Failed to load activity details');
@@ -545,6 +603,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     roleReady,
     tabVisitKey,
     teamScope,
+    selectedLabelId,
     dateRange,
     customStartDate,
     customEndDate,
@@ -676,6 +735,33 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setError('');
   };
 
+  const handleLabelChange = (value) => {
+    setSelectedLabelId(value || ACTIVITY_REPORT_NO_LABEL_VALUE);
+    setSearchQuery('');
+    setDebouncedSearch('');
+    resetTableColumnFilter();
+    setCurrentPage(1);
+    setDetailRecords([]);
+    setPagination(emptyPagination());
+    setMemberSummaries([]);
+    setMemberStats(null);
+    setError('');
+  };
+
+  const handleLabelSaved = async (label) => {
+    await refreshLabels();
+    if (label?.id) {
+      setSelectedLabelId(String(label.id));
+    }
+  };
+
+  const handleLabelDeleted = async (deletedId) => {
+    await refreshLabels();
+    if (String(selectedLabelId) === String(deletedId)) {
+      setSelectedLabelId(ACTIVITY_REPORT_NO_LABEL_VALUE);
+    }
+  };
+
   const handleDateRangeChange = (range) => {
     setDateRange(range);
     resetTableColumnFilter();
@@ -751,11 +837,11 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setCurrentPage(1);
   };
 
-  const canManageHidden = canManageActivityReportHiddenUsers({
+  const canManageHidden = !labelsEnabled && canManageActivityReportHiddenUsers({
     activityAvailable: true,
   });
 
-  /** Hide User works on both Posted and Not Posted tables. */
+  /** Hide User works on both Posted and Not Posted tables (legacy; off when labels ON). */
   const canHideInactiveUsers = canManageHidden;
 
   const showUnhideButton = canManageHidden && hiddenCount > 0;
@@ -1061,10 +1147,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const totalPages = pagination.totalPages || 0;
   const totalRecords = pagination.totalRecords || 0;
   const pageSize = pagination.pageSize || itemsPerPage;
-  const activePage = pagination.currentPage || currentPage;
-  const showingFrom = totalRecords === 0 ? 0 : (activePage - 1) * pageSize + 1;
-  const showingTo = Math.min(activePage * pageSize, totalRecords);
-  const pageNumbers = buildActivityReportPageNumbers(activePage, totalPages);
+  const showingFrom = totalRecords === 0 ? 0 : ((pagination.currentPage || currentPage) - 1) * pageSize + 1;
+  const showingTo = Math.min((pagination.currentPage || currentPage) * pageSize, totalRecords);
   const categorySummary = activityReportCategoryCounts(
     attendanceStatus,
     summary,
@@ -1107,6 +1191,21 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           teamScope={teamScope}
           teamScopeCounts={teamScopeCounts}
           onTeamScopeChange={handleTeamScopeChange}
+          labelsEnabled={labelsEnabled}
+          labels={labels}
+          selectedLabelId={selectedLabelId}
+          onLabelChange={handleLabelChange}
+          onManageLabels={() => {
+            setLabelManagerMode('create');
+            setEditingLabelId(null);
+            setLabelManagerOpen(true);
+          }}
+          onEditSelectedLabel={() => {
+            if (!selectedLabelId) return;
+            setLabelManagerMode('edit');
+            setEditingLabelId(Number(selectedLabelId));
+            setLabelManagerOpen(true);
+          }}
           selectedActivity={selectedActivity}
           activityTypes={ACTIVITY_TYPES}
           summary={categorySummary}
@@ -1132,21 +1231,37 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           disabled={detailLoading}
         />
 
-        <ActivityReportHiddenUsersModal
-          isOpen={showHiddenUsersModal}
-          onClose={handleHiddenUsersModalClose}
-          viewerUserId={user?.id}
-          onUnhidden={handleUnhiddenUser}
-        />
+        {labelsEnabled && (
+          <ActivityReportLabelManagerModal
+            open={labelManagerOpen}
+            userId={user?.id}
+            mode={labelManagerMode}
+            labelId={editingLabelId}
+            onClose={() => setLabelManagerOpen(false)}
+            onSaved={handleLabelSaved}
+            onDeleted={handleLabelDeleted}
+          />
+        )}
 
-        <ActivityReportHideUserMenu
-          open={Boolean(hideMenu)}
-          anchor={hideMenu}
-          memberName={hideMenu?.memberName}
-          onHide={() => handleHideUser(hideMenu)}
-          onClose={() => setHideMenu(null)}
-          busy={hideBusy}
-        />
+        {!labelsEnabled && (
+          <ActivityReportHiddenUsersModal
+            isOpen={showHiddenUsersModal}
+            onClose={handleHiddenUsersModalClose}
+            viewerUserId={user?.id}
+            onUnhidden={handleUnhiddenUser}
+          />
+        )}
+
+        {!labelsEnabled && (
+          <ActivityReportHideUserMenu
+            open={Boolean(hideMenu)}
+            anchor={hideMenu}
+            memberName={hideMenu?.memberName}
+            onHide={() => handleHideUser(hideMenu)}
+            onClose={() => setHideMenu(null)}
+            busy={hideBusy}
+          />
+        )}
 
         {error && (
           <div className="mb-3 p-4 bg-red-50 border border-red-200 rounded-lg">
@@ -1321,45 +1436,27 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
               </table>
             </div>
 
-            {/* Pagination (10 records per page when > 10 records) */}
+            {/* Pagination */}
             {totalPages > 1 && (
-              <div className="px-3 py-3 sm:px-4 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                <p className="text-sm text-gray-600 tabular-nums">
+              <div className="p-4 border-t border-gray-200 flex items-center justify-between">
+                <p className="text-sm text-gray-600">
                   Showing {showingFrom} to {showingTo} of {totalRecords} records
                 </p>
-                <div className="flex items-center gap-1 flex-wrap justify-end">
+                <div className="flex items-center gap-2">
                   <TouchFeedbackButton
-                    onClick={() => handlePageChange(activePage - 1)}
-                    disabled={!pagination.hasPreviousPage || detailLoading || activePage <= 1}
-                    className="px-2.5 py-1.5 text-xs sm:text-sm font-medium border border-gray-200 rounded-lg bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    disabled={!pagination.hasPreviousPage || detailLoading || currentPage <= 1}
+                    className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Previous
                   </TouchFeedbackButton>
-                  {pageNumbers.map((item, idx) => (
-                    item === '…' ? (
-                      <span key={`gap-${idx}`} className="px-1 text-xs text-gray-400">
-                        …
-                      </span>
-                    ) : (
-                      <TouchFeedbackButton
-                        key={item}
-                        onClick={() => handlePageChange(item)}
-                        disabled={detailLoading}
-                        aria-current={item === activePage ? 'page' : undefined}
-                        className={`min-w-[2rem] px-2 py-1.5 text-xs sm:text-sm font-semibold border rounded-lg disabled:opacity-50 ${
-                          item === activePage
-                            ? 'bg-green-600 text-white border-green-600'
-                            : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
-                        }`}
-                      >
-                        {item}
-                      </TouchFeedbackButton>
-                    )
-                  ))}
+                  <span className="text-sm text-gray-600">
+                    Page {pagination.currentPage || currentPage} of {totalPages}
+                  </span>
                   <TouchFeedbackButton
-                    onClick={() => handlePageChange(activePage + 1)}
-                    disabled={!pagination.hasNextPage || detailLoading || activePage >= totalPages}
-                    className="px-2.5 py-1.5 text-xs sm:text-sm font-medium border border-gray-200 rounded-lg bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    disabled={!pagination.hasNextPage || detailLoading || currentPage >= totalPages}
+                    className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Next
                   </TouchFeedbackButton>

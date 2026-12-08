@@ -141,7 +141,7 @@ const SetupWizard = ({
         debugLog('✅ [Demo] Upline request sent automatically');
 
         if (onNavigateToOTP) {
-          onNavigateToOTP(yasheer.userName);
+          onNavigateToOTP();
         } else if (onClose) {
           onClose();
         }
@@ -227,7 +227,7 @@ const SetupWizard = ({
       debugLog("Approval request sent:", requestResponse.data);
       setSuccess("Request sent!");
       if (onNavigateToOTP) {
-        onNavigateToOTP(selectedCoach.userName);
+        onNavigateToOTP();
       } else if (onClose) {
         onClose();
       }

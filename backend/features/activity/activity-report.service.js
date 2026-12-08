@@ -47,11 +47,16 @@ import {
   mergePriorWeightRows,
   resolvePreviousWeightKg,
 } from './domain/activity-report.weight.js';
+import { isEnabled } from '../../shared/lib/feature-flags.js';
 import * as hiddenRepo from './activity-report-hidden.repository.js';
 import {
   activityReportHiddenCacheToken,
   excludeHiddenActivityReportUserIds,
 } from './domain/activity-report.hidden-users.js';
+import {
+  applyActivityReportLabelFilter,
+  resolveActivityReportLabelMemberIdsForViewer,
+} from './activity-report-labels.service.js';
 
 function emptyPagination(page = 1, limit = ACTIVITY_REPORT_DEFAULT_PAGE_SIZE) {
   return buildActivityReportPaginationMeta(0, page, limit);
@@ -703,6 +708,7 @@ function detailRowsCacheKey(input) {
     input.userId,
     input.role,
     input.teamScope,
+    input.labelId || 'none',
     input.dateRange,
     input.startDate || '',
     input.endDate || '',
@@ -723,6 +729,7 @@ function detailClubsCacheKey(input) {
     input.userId,
     input.role,
     input.teamScope,
+    input.labelId || 'none',
     input.dateRange,
     input.startDate || '',
     input.endDate || '',
@@ -786,6 +793,7 @@ function bootstrapCacheKey(input) {
     input.userId,
     input.role,
     input.teamScope,
+    input.labelId || 'none',
     input.dateRange,
     input.startDate || '',
     input.endDate || '',
@@ -815,17 +823,22 @@ export function invalidateActivityReportCachesForViewer(_viewerUserId) {
 }
 
 /**
- * Team scope for the report with globally hidden members tracked.
- * Counts include all members in scope; Posted and Not Posted detail tables exclude hidden members.
+ * Team scope for the report, optional label ∩ filter, and (legacy) hidden members.
+ * When ff.activity-report-labels is ON, global hide filtering is skipped — labels replace that model.
+ * Counts still reflect the team scope size; detail rows use the intersected userIds.
  */
-async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) {
-  const [scope, hiddenIds] = await Promise.all([
+async function resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId = null }) {
+  const labelsEnabled = isEnabled('ff.activity-report-labels');
+  const [scope, labelMemberIds, hiddenIds] = await Promise.all([
     resolveActivityReportUserIds({ userId, role, teamScope }),
-    hiddenRepo.fetchHiddenUserIds(),
+    resolveActivityReportLabelMemberIdsForViewer({ viewerUserId: userId, labelId }),
+    labelsEnabled ? Promise.resolve([]) : hiddenRepo.fetchHiddenUserIds(),
   ]);
+  const userIds = applyActivityReportLabelFilter(scope.userIds, labelMemberIds);
   return {
     ...scope,
-    userIds: scope.userIds,
+    userIds,
+    labelId: labelId || null,
     hiddenIds,
     hiddenCacheToken: activityReportHiddenCacheToken(hiddenIds),
   };
@@ -836,7 +849,8 @@ async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) 
  * Resolves hierarchy once and fetches all activity tables in parallel.
  */
 export async function getActivityReportBootstrap(params) {
-  const hiddenIds = await hiddenRepo.fetchHiddenUserIds();
+  const labelsEnabled = isEnabled('ff.activity-report-labels');
+  const hiddenIds = labelsEnabled ? [] : await hiddenRepo.fetchHiddenUserIds();
   const hiddenCacheToken = activityReportHiddenCacheToken(hiddenIds);
   const cacheKey = bootstrapCacheKey({ ...params, hiddenCacheToken });
   const cached = bootstrapResultCache.get(cacheKey);
@@ -870,6 +884,7 @@ async function getActivityReportBootstrapUncached({
   userId,
   role,
   teamScope,
+  labelId = null,
   dateRange,
   startDate: customStart,
   endDate: customEnd,
@@ -895,7 +910,7 @@ async function getActivityReportBootstrapUncached({
   const perf = createActivityReportPerf('bootstrap');
   const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope] = await Promise.all([
     resolveReportDateRange(userId, dateRange, customStart, customEnd),
-    resolveActivityReportUserIds({ userId, role, teamScope }),
+    resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId }),
   ]);
   perf.mark('scope_and_dates');
 
@@ -1080,13 +1095,15 @@ async function getActivityReportBootstrapUncached({
 /**
  * Get activity counts summary for all activity types
  */
-export async function getActivitySummary({ userId, role, teamScope, dateRange, startDate: customStart, endDate: customEnd }) {
+export async function getActivitySummary({
+  userId, role, teamScope, labelId = null, dateRange, startDate: customStart, endDate: customEnd,
+}) {
   const { timezoneIana, startDate: startStr, endDate: endStr } = await resolveReportDateRange(
     userId, dateRange, customStart, customEnd,
   );
 
   const { userIds, teamScope: resolvedScope, teamScopeCounts } = await resolveVisibleActivityReportUserIds({
-    userId, role, teamScope,
+    userId, role, teamScope, labelId,
   });
   
   if (userIds.length === 0) {
@@ -1146,13 +1163,15 @@ export async function getActivitySummary({ userId, role, teamScope, dateRange, s
  * Get per-member education attendance summary for all downline members.
  * Includes members with 0 attendance so coaches can spot who hasn't attended.
  */
-export async function getActivityMemberSummary({ userId, role, teamScope, dateRange, startDate: customStart, endDate: customEnd }) {
+export async function getActivityMemberSummary({
+  userId, role, teamScope, labelId = null, dateRange, startDate: customStart, endDate: customEnd,
+}) {
   const { timezoneIana, startDate: startStr, endDate: endStr } = await resolveReportDateRange(
     userId, dateRange, customStart, customEnd,
   );
 
   const { userIds, teamScope: resolvedScope, teamScopeCounts, memberMeta } = await resolveVisibleActivityReportUserIds({
-    userId, role, teamScope,
+    userId, role, teamScope, labelId,
   });
 
   if (userIds.length === 0) {
@@ -1256,6 +1275,7 @@ export async function getActivityDetails({
   userId,
   role,
   teamScope,
+  labelId = null,
   activityType,
   dateRange,
   startDate: customStart,
@@ -1278,7 +1298,7 @@ export async function getActivityDetails({
   const perf = createActivityReportPerf('details');
   const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope] = await Promise.all([
     resolveReportDateRange(userId, dateRange, customStart, customEnd),
-    resolveVisibleActivityReportUserIds({ userId, role, teamScope }),
+    resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId }),
   ]);
   perf.mark('scope_and_dates');
 
@@ -1287,6 +1307,7 @@ export async function getActivityDetails({
     userId,
     role,
     teamScope: resolvedScope,
+    labelId,
     dateRange,
     startDate: startStr,
     endDate: endStr,
@@ -1302,6 +1323,7 @@ export async function getActivityDetails({
   const clubsCacheKey = detailClubsCacheKey({
     userId,
     role,
+    labelId,
     teamScope: resolvedScope,
     dateRange,
     startDate: startStr,

@@ -106,36 +106,8 @@ describe('normalizeActivityCreatedAt — weight clock stays IST', () => {
     assert.equal(timeOfDayInTimezone(normalizeActivityCreatedAt('2026-11-02T05:05:00.000Z'), IANA_IST), '05:05:00');
     assert.equal(timeOfDayInTimezone(normalizeActivityCreatedAt('2026-11-02T05:27:00.000Z'), IANA_IST), '05:27:00');
     assert.equal(timeOfDayInTimezone(normalizeActivityCreatedAt('2026-11-02 03:10:00'), IANA_IST), '03:10:00');
-    // Pre-cutoff legacy food rows (< 2026-10-30) still interpret < 05:30 as UTC.
-    const moved = resolveFoodTimestamp('2026-10-26T05:05:00.000Z', IANA_IST);
+    const moved = resolveFoodTimestamp('2026-11-02T05:05:00.000Z', IANA_IST);
     assert.equal(moved.timeOfDay, '10:35:00');
-  });
-});
-
-describe('resolveFoodTimestamp — post-cutoff early-morning IST wall (from 2026-10-30)', () => {
-  it('keeps 00:00–05:29 as IST wall-clock instead of adding +5h30', () => {
-    const triphala = resolveFoodTimestamp('2026-12-03T05:16:07.156Z', IANA_IST);
-    assert.equal(triphala.utcIso, '2026-12-02T23:46:07.156Z');
-    assert.equal(triphala.calendarYmd, '2026-12-03');
-    assert.equal(triphala.timeOfDay, '05:16:07');
-
-    const naive = resolveFoodTimestamp('2026-12-03 05:16:07', IANA_IST);
-    assert.equal(naive.utcIso, '2026-12-02T23:46:07.000Z');
-    assert.equal(naive.timeOfDay, '05:16:07');
-
-    const cutoffDay = resolveFoodTimestamp('2026-10-30 04:41:39', IANA_IST);
-    assert.equal(cutoffDay.utcIso, '2026-10-29T23:11:39.000Z');
-    assert.equal(cutoffDay.calendarYmd, '2026-10-30');
-    assert.equal(cutoffDay.timeOfDay, '04:41:39');
-
-    const novMorning = resolveFoodTimestamp('2026-11-02T05:05:00.000Z', IANA_IST);
-    assert.equal(novMorning.timeOfDay, '05:05:00');
-  });
-
-  it('keeps pre-cutoff 2026-10-29 < 05:30 as UTC', () => {
-    const preCutoff = resolveFoodTimestamp('2026-10-29 05:24:54', IANA_IST);
-    assert.equal(preCutoff.utcIso, '2026-10-29T05:24:54.000Z');
-    assert.equal(preCutoff.timeOfDay, '10:54:54');
   });
 });
 

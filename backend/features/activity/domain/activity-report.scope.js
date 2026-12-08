@@ -4,6 +4,10 @@
  * Active downline via indexed reporting hierarchy (matches Ideal Weight / Reports).
  * Sponsor / Co-Sponsor leads keep Mine/Direct/Full UI even with 0 own members
  * (shared-team partner roster may still populate).
+ *
+ * Direct Team includes the viewer (level 0) so coaches stay visible after the
+ * Activity Report UI drops the Mine option (labels feature). Legacy clients
+ * may still request mine.
  */
 import { getMysqlClient } from '../../../utils/mysqlClient.js';
 import { resolveLeadSeatForUser } from '../../../utils/coachTeamSeats.js';
@@ -11,6 +15,7 @@ import {
   buildActivityReportCoachScope,
   selfActivityReportMemberMeta,
 } from './activity-report.hierarchy.js';
+import { mergeViewerIntoDirectTeamIds } from './activity-report.labels.js';
 
 export const TEAM_SCOPES = Object.freeze({
   MINE: 'mine',
@@ -45,12 +50,15 @@ export function mergeViewerIntoFullTeamIds(userId, fullIds = []) {
   return [rootId, ...downline];
 }
 
-function buildTeamScopeCounts(directIds, fullIds, { isSharedLead = false } = {}) {
+function buildTeamScopeCounts(directIds, fullIds, { isSharedLead = false, includeViewerInDirect = true } = {}) {
   const hasRoster = directIds.length > 0 || fullIds.length > 0;
   const hasTeam = hasRoster || isSharedLead;
+  const directCount = includeViewerInDirect
+    ? (hasTeam ? directIds.length + 1 : 0)
+    : directIds.length;
   return {
     mine: 1,
-    direct: directIds.length,
+    direct: directCount,
     // Full Team badge = viewer (level 0) + Active downline.
     full: hasTeam ? fullIds.length + 1 : 0,
     hasTeam,
@@ -109,7 +117,12 @@ export async function resolveActivityReportUserIds({ userId, role, teamScope }) 
   }
 
   if (scope === TEAM_SCOPES.DIRECT) {
-    return { userIds: directIds, teamScope: scope, teamScopeCounts, memberMeta };
+    return {
+      userIds: mergeViewerIntoDirectTeamIds(userId, directIds),
+      teamScope: scope,
+      teamScopeCounts,
+      memberMeta,
+    };
   }
 
   return {
