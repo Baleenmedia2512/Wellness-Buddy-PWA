@@ -8,6 +8,10 @@
 import { APP_VERSION } from '../../../config/version.js';
 import { isFlagEnabled } from '../../../config/featureFlags.js';
 import { isHeightLocked, parseHeightCm, heightsDiffer } from './heightChange.js';
+import {
+  initialWeightsDiffer,
+  isInitialWeightLocked,
+} from './initialWeight.js';
 import { isGuestCommunityPosition } from './communityPosition.js';
 
 export const PROFILE_CHANGE_OTP_FLAG = 'ff.profile-change-sponsor-otp';
@@ -27,6 +31,7 @@ export const PROFILE_CHANGE_FIELD_LABELS = {
   aboutMe: 'About me',
   qualification: 'Qualification',
   profileImage: 'Profile photo',
+  initialWeight: 'Initial weight',
 };
 
 export const PROFILE_CHANGE_GATED_KEYS = Object.keys(PROFILE_CHANGE_FIELD_LABELS);
@@ -129,6 +134,7 @@ function normalizeJoinedOn(value) {
 
 export function isProfileFieldLocked(key, existingValue) {
   if (key === 'height') return isHeightLocked(existingValue);
+  if (key === 'initialWeight') return isInitialWeightLocked(existingValue);
   if (key === 'eventLevel') {
     return !isProfileFieldEmpty(existingValue) && !isGuestCommunityPosition(existingValue);
   }
@@ -142,6 +148,7 @@ export function isProfileFieldLocked(key, existingValue) {
 
 export function profileFieldValuesDiffer(key, existingValue, incomingValue) {
   if (key === 'height') return heightsDiffer(existingValue, incomingValue);
+  if (key === 'initialWeight') return initialWeightsDiffer(existingValue, incomingValue);
   if (key === 'phoneNumber') {
     return normalizePhone(existingValue) !== normalizePhone(incomingValue);
   }
@@ -203,6 +210,7 @@ export function gatedSnapshotFromProfile(profile = {}) {
       || profile.avatarUrl
       || profile.AvatarKey,
     ),
+    initialWeight: profile.initialWeight ?? null,
   };
 }
 
@@ -264,6 +272,7 @@ export function extractGatedFromPayload(payload = {}) {
   if (payload.aboutMe !== undefined) out.aboutMe = payload.aboutMe;
   if (payload.qualification !== undefined) out.qualification = payload.qualification;
   if (payload.profileImage !== undefined) out.profileImage = payload.profileImage;
+  if (payload.initialWeight !== undefined) out.initialWeight = payload.initialWeight;
   return out;
 }
 

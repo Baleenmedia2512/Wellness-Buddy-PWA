@@ -759,6 +759,25 @@ export async function setEventProfilePreferences(userId, prefs = {}) {
 const INTRO_COLUMNS = 'ProfessionalTitle, InstagramUrl, YoutubeUrl, LinkedinUrl, HerbalifeJoinedOn, AboutMe, Qualification, Languages';
 
 /**
+ * Soft-load coach-approved Initial Weight override (column may be missing pre-migration).
+ * @param {number} userId
+ * @returns {Promise<number|null>}
+ */
+export async function getInitialWeightOverrideKg(userId) {
+  try {
+    const row = await findByUserId(userId, '"InitialWeightKg"');
+    const raw = row?.InitialWeightKg;
+    if (raw == null || raw === '') return null;
+    const n = parseFloat(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    if (/InitialWeightKg|Unknown column|1054|column/i.test(msg)) return null;
+    throw err;
+  }
+}
+
+/**
  * Soft-load DateOfBirth (column may be missing pre-migration).
  * @param {number} userId
  * @returns {Promise<string|null>} yyyy-MM-dd or null

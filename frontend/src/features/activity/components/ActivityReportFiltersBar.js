@@ -22,6 +22,11 @@ const SELECT_CLASS =
 const SEGMENT_BASE =
   'inline-flex items-center justify-center h-9 px-3 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50';
 
+/** Activity Report team filter: Direct / Full only (no Mine). */
+const ACTIVITY_REPORT_TEAM_SCOPE_OPTIONS = TEAM_SCOPE_OPTIONS.filter(
+  (option) => option.value !== TEAM_SCOPES.MINE,
+);
+
 /**
  * Single combined Activity Report filter panel:
  * report scope (date / team / category / attendance) + table search / facets.
@@ -162,12 +167,11 @@ export default function ActivityReportFiltersBar({
                   disabled={busy}
                   className={SELECT_CLASS}
                 >
-                  {teamScopeOptions.map(({ value, label }) => {
+                  {ACTIVITY_REPORT_teamScopeOptions.map(({ value, label }) => {
                     const count = teamScopeCounts?.[value] ?? 0;
-                    const showCount = value !== TEAM_SCOPES.MINE;
                     return (
                       <option key={value} value={value}>
-                        {showCount ? `${label} (${count})` : label}
+                        {`${label} (${count})`}
                       </option>
                     );
                   })}
