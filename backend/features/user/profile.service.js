@@ -222,7 +222,6 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   const latestWeightKg = Number.isFinite(weightFromRecord) && weightFromRecord > 0
     ? weightFromRecord
     : (Number.isFinite(cardWeight) ? cardWeight : null);
-  const initialWeightKg = initialWeightRow?.Weight != null ? parseFloat(initialWeightRow.Weight) : null;
   const latestWeightBodyFat = hasValidBodyFatPercent(latestWeightBodyFatResolved)
     ? latestWeightBodyFatResolved
     : (latestWeight?.BodyFat != null ? parseFloat(latestWeight.BodyFat) : null);
@@ -469,7 +468,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         profilePicSnooze: user.profile_pic_snooze || null,
         latestWeight: latestWeightKg,
         initialWeight: Number.isFinite(initialWeightKg) ? initialWeightKg : null,
-        initialWeightDate: initialWeightRow?.CreatedAt || null,
+        initialWeightDate: initialWeightDate || null,
         latestWeightBodyFat: resolvedWeightBodyFat,
         bodyFat: resolvedProfileBodyFat,
         latestBmr,
