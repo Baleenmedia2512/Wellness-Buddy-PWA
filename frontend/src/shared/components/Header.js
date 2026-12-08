@@ -345,14 +345,10 @@ const Header = ({
         {/* Actions: Ideal Weight badge, WhatsApp invite share & Profile avatar */}
         <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 flex-shrink-0">
           {showIdealWeightLogo && (
-            <TouchFeedbackButton
-              type="button"
-              onClick={() => {
-                if (typeof onOpenProfile === 'function') onOpenProfile();
-              }}
-              className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0 rounded-full transition-transform active:scale-95 focus:outline-none"
-              title="At Ideal Weight! Tap to view profile"
-              ariaLabel="At Ideal Weight"
+            <span
+              className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0"
+              title="At Ideal Weight"
+              aria-label="At Ideal Weight"
               data-testid="header-ideal-weight-badge"
             >
               <img
@@ -361,14 +357,14 @@ const Header = ({
                 className="h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 object-contain mix-blend-multiply"
                 draggable="false"
               />
-            </TouchFeedbackButton>
+            </span>
           )}
 
           <TouchFeedbackButton
             type="button"
             onClick={handleShareInvite}
             disabled={isSharingInvite}
-            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full transition-all active:scale-95 disabled:opacity-60 text-green-700 bg-transparent hover:bg-gray-100"
+            className="inline-flex items-center justify-center p-1.5 shrink-0 transition-opacity active:scale-95 disabled:opacity-60 text-green-700 bg-transparent hover:opacity-80"
             title="Share on WhatsApp"
             ariaLabel="Share on WhatsApp"
             data-testid="header-share-button"

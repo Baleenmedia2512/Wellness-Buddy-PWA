@@ -1148,3 +1148,20 @@ model event_registrations_table {
   @@index([EventId, RegistrantUserId], map: "idx_event_reg_event_user")
   @@index([EventId, EntryCode], map: "idx_event_reg_event_entry")
 }
+
+model qr_attendance_logs_table {
+  Id              BigInt   @id @default(autoincrement())
+  Name            String   @db.VarChar(255)
+  Phone           String   @db.VarChar(32)
+  NormalizedPhone String   @db.VarChar(20)
+  SponsorUserId   BigInt
+  MatchedUserId   BigInt?
+  ClubName        String?  @db.VarChar(255)
+  City            String?  @db.VarChar(255)
+  Village         String?  @db.VarChar(255)
+  CreatedAt       DateTime @default(now())
+
+  @@index([SponsorUserId, CreatedAt], map: "idx_qr_att_sponsor_created")
+  @@index([MatchedUserId, CreatedAt], map: "idx_qr_att_matched_created")
+  @@index([NormalizedPhone, CreatedAt], map: "idx_qr_att_phone_created")
+}

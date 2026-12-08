@@ -41,6 +41,7 @@ import {
 import { isFlagEnabled } from '../../../config/featureFlags';
 import ActivityReportTableFiltersSheet from './ActivityReportTableFiltersSheet';
 import ActivityReportFiltersBar from './ActivityReportFiltersBar';
+import ActivityReportAttendanceQrModal from './ActivityReportAttendanceQrModal';
 import ActivityReportHiddenUsersModal from './ActivityReportHiddenUsersModal';
 import ActivityReportHideUserMenu from './ActivityReportHideUserMenu';
 import ActivityReportLabelManagerModal from './ActivityReportLabelManagerModal';
@@ -77,6 +78,7 @@ function emptyPagination(page = 1, pageSize = DEFAULT_PAGE_SIZE) {
 
 // Activity type metadata
 const ACTIVITY_TYPES = [
+  { id: 'attendance', label: 'Attendance' },
   { id: 'weight', label: 'Weight' },
   { id: 'education', label: 'Education' },
   { id: 'breakfast', label: 'Breakfast' },
@@ -154,6 +156,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const [attendanceStatus, setAttendanceStatus] = useState(ACTIVITY_REPORT_ATTENDANCE.POSTED);
   const [showReportDatePicker, setShowReportDatePicker] = useState(false);
   const [showTableFiltersSheet, setShowTableFiltersSheet] = useState(false);
+  const [showAttendanceQrModal, setShowAttendanceQrModal] = useState(false);
   const [showHiddenUsersModal, setShowHiddenUsersModal] = useState(false);
   const [hideMenu, setHideMenu] = useState(null);
   const [hideBusy, setHideBusy] = useState(false);
@@ -447,6 +450,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
 
       const records = enrichActivityReportWeightDeltas(data.records || []);
       const pageMeta = data.pagination || emptyPagination(page);
+      if (data.teamScopeCounts && typeof data.teamScopeCounts === 'object') {
+        setTeamScopeCounts(data.teamScopeCounts);
+      }
       if (data.availableFilters && typeof data.availableFilters === 'object') {
         setAvailableFilters({
           ...emptyActivityReportFilterOptions(),
@@ -944,8 +950,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       'Level',
       'Club',
       'Sponsor Name',
-      'Reg. Date',
-      'Reg. Time',
+      'Entry Date',
+      'Entry Time',
       'Coach Name',
       'Phone Number',
       'City',
@@ -1219,8 +1225,14 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           onOpenTableFilters={() => setShowTableFiltersSheet(true)}
           onRemoveTableFilter={handleRemoveTableFilterValue}
           onClearTableFilters={handleClearTableFilters}
+          onOpenAttendanceQr={() => setShowAttendanceQrModal(true)}
           summaryLoading={summaryLoading}
           detailLoading={detailLoading}
+        />
+
+        <ActivityReportAttendanceQrModal
+          isOpen={showAttendanceQrModal}
+          onClose={() => setShowAttendanceQrModal(false)}
         />
 
         <ActivityReportTableFiltersSheet
@@ -1373,9 +1385,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                       className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('date')}
                     >
-                      Reg. Date {sortColumn === 'date' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      Entry Date {sortColumn === 'date' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
-                    <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Reg. Time</th>
+                    <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Entry Time</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Coach</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Phone</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">City</th>
