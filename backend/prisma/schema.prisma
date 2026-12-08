@@ -23,6 +23,29 @@ model activity_report_hidden_users_table {
   @@unique([ViewerUserId, HiddenUserId], map: "activity_report_hidden_users_viewer_hidden_unique")
 }
 
+/// Coach/co-coach named member groups for Activity Report filtering (not global user flags).
+model activity_report_labels_table {
+  Id         BigInt   @id @default(autoincrement())
+  PartnerKey String   @db.VarChar(64)
+  Name       String   @db.VarChar(80)
+  CreatedBy  BigInt
+  UpdatedBy  BigInt
+  CreatedAt  DateTime @default(now())
+  UpdatedAt  DateTime @default(now())
+
+  @@unique([PartnerKey, Name], map: "uq_activity_report_labels_partner_name")
+  @@index([PartnerKey], map: "idx_activity_report_labels_partner")
+}
+
+model activity_report_label_members_table {
+  LabelId   BigInt
+  UserId    BigInt
+  CreatedAt DateTime @default(now())
+
+  @@id([LabelId, UserId])
+  @@index([UserId], map: "idx_activity_report_label_members_user")
+}
+
 model activity_time_windows_table {
   Id                Int       @id @default(autoincrement())
   ActivityType      String    @db.VarChar(50)
