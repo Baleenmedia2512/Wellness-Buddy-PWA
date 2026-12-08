@@ -345,6 +345,10 @@ const SmartFoodSearchModal = ({
     onUnsupported: () => {
       showAddToast("Voice not available — type to search");
     },
+    onError: (_code, message) => {
+      showAddToast(message || "Voice failed — type to search");
+      setVoiceSessionActive(false);
+    },
   });
 
   const handleFoodLangChange = useCallback((next) => {
