@@ -94,4 +94,38 @@ describe('parseVoiceFoodItems', () => {
       { name: 'white rice', quantity: null, measureHint: null },
     ]);
   });
+
+  test('keeps Tamil script food names and splits on மற்றும்', () => {
+    expect(parseVoiceFoodNames('சாம்பார் மற்றும் வெள்ளை சாதம்')).toEqual([
+      'சாம்பார்',
+      'வெள்ளை சாதம்',
+    ]);
+  });
+
+  test('parses Tanglish quantity words', () => {
+    expect(parseVoiceFoodItems('rendu idli and onnu dosa')).toEqual([
+      { name: 'idli', quantity: 2, measureHint: null },
+      { name: 'dosa', quantity: 1, measureHint: null },
+    ]);
+  });
+
+  test('splits Title-Case foods spoken without and', () => {
+    expect(parseVoiceFoodNames('Tomato rice Soundbar Potato fry')).toEqual([
+      'Tomato rice',
+      'Sambar',
+      'Potato fry',
+    ]);
+  });
+
+  test('keeps beans poriyal as one food even when ASR says boreal', () => {
+    expect(parseVoiceFoodNames('Beans Boreal')).toEqual(['Beans Poriyal']);
+    expect(parseVoiceFoodNames('beans poriyal')).toEqual(['beans poriyal']);
+  });
+
+  test('splits Kannada ಮತ್ತು conjunction', () => {
+    expect(parseVoiceFoodNames('ಸಾಂಬಾರ್ ಮತ್ತು ಅನ್ನ')).toEqual([
+      'ಸಾಂಬಾರ್',
+      'ಅನ್ನ',
+    ]);
+  });
 });
