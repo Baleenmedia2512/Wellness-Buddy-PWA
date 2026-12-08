@@ -16,6 +16,9 @@ const WORD_FIXES = Object.freeze([
   [/\bidly\b/gi, 'idli'],
   [/\bdhosai\b/gi, 'dosa'],
   [/\bdhosha\b/gi, 'dosa'],
+  [/\bkulambu\b/gi, 'kuzhambu'],
+  [/\bkolambu\b/gi, 'kuzhambu'],
+  [/\bkozhambu\b/gi, 'kuzhambu'],
 ]);
 
 /**

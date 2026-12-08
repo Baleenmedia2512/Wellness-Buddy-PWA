@@ -50,4 +50,18 @@ describe('foodTranslations', () => {
     });
     expect(resolveToCanonicalFoodName('beans poriyal').canonicalName).toBe('Beans Poriyal');
   });
+
+  test('maps plain rice and kara kuzhambu variants to English canonical', () => {
+    expect(resolveToCanonicalFoodName('plain rice')).toMatchObject({
+      foodId: 'plain-rice',
+      canonicalName: 'Plain Rice',
+      matchedTranslation: true,
+    });
+    expect(resolveToCanonicalFoodName('kara kulambu')).toMatchObject({
+      foodId: 'kara-kuzhambu',
+      canonicalName: 'Kara Kuzhambu',
+      matchedTranslation: true,
+    });
+    expect(resolveToCanonicalFoodName('கார குழம்பு').canonicalName).toBe('Kara Kuzhambu');
+  });
 });

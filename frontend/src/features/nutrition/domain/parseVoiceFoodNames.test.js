@@ -122,6 +122,19 @@ describe('parseVoiceFoodItems', () => {
     expect(parseVoiceFoodNames('beans poriyal')).toEqual(['beans poriyal']);
   });
 
+  test('parses continuous Indian meal phrase into separate foods', () => {
+    expect(parseVoiceFoodNames('Plain rice, Kara kuzhambu, Beans poriyal.')).toEqual([
+      'Plain rice',
+      'Kara kuzhambu',
+      'Beans poriyal',
+    ]);
+    expect(parseVoiceFoodNames('Plain rice Kara kulambu Beans Boreal')).toEqual([
+      'Plain rice',
+      'Kara kuzhambu',
+      'Beans Poriyal',
+    ]);
+  });
+
   test('splits Kannada ಮತ್ತು conjunction', () => {
     expect(parseVoiceFoodNames('ಸಾಂಬಾರ್ ಮತ್ತು ಅನ್ನ')).toEqual([
       'ಸಾಂಬಾರ್',

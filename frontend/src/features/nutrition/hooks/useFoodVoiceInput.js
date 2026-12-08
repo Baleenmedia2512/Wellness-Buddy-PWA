@@ -42,6 +42,8 @@ export default function useFoodVoiceInput(options = {}) {
   const cancelledRef = useRef(false);
   /** Accumulated final transcript for this listening session. */
   const transcriptRef = useRef('');
+  /** Dedupe identical final segments in one session. */
+  const emittedFinalsRef = useRef(new Set());
   /** Avoid overlapping restart storms. */
   const restartTimerRef = useRef(null);
 
@@ -101,6 +103,7 @@ export default function useFoodVoiceInput(options = {}) {
     cancelledRef.current = true;
     wantListeningRef.current = false;
     transcriptRef.current = '';
+    emittedFinalsRef.current = new Set();
     stopEngine();
     setListening(false);
     setError(null);
@@ -218,9 +221,11 @@ export default function useFoodVoiceInput(options = {}) {
         }
       }
 
-      // Each final phrase is handled on its own so "sambar" then "potato fry"
-      // auto-select while the mic stays open.
+      // Each final phrase is handled once (skip duplicate interim→final repeats).
       for (const piece of newFinals) {
+        const dedupeKey = piece.toLowerCase().replace(/\s+/g, ' ').trim();
+        if (!dedupeKey || emittedFinalsRef.current.has(dedupeKey)) continue;
+        emittedFinalsRef.current.add(dedupeKey);
         emitTranscript(piece, transcriptRef.current);
       }
 
@@ -282,6 +287,7 @@ export default function useFoodVoiceInput(options = {}) {
     cancelledRef.current = false;
     wantListeningRef.current = true;
     transcriptRef.current = '';
+    emittedFinalsRef.current = new Set();
     setError(null);
     const isTamil = String(langRef.current || '').toLowerCase().startsWith('ta');
     setStatus(

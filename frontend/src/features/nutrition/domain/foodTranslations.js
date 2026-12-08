@@ -91,10 +91,21 @@ export const FOOD_TRANSLATION_CATALOG = Object.freeze([
   {
     foodId: 'white-rice',
     canonicalName: 'White Rice',
+    aliases: ['white rice', 'plain white rice'],
     translations: {
       en: 'White Rice', ta: 'வெள்ளை சாதம்', hi: 'सफेद चावल', kn: 'ಬಿಳಿ ಅನ್ನ',
       te: 'తెల్లని అన్నం', ml: 'വെള്ള ചോറ്', ur: 'سفید چاول', bn: 'সাদা ভাত', mr: 'पांढरा भात',
       saz: 'வெள்ளை அன்னம்',
+    },
+  },
+  {
+    foodId: 'plain-rice',
+    canonicalName: 'Plain Rice',
+    aliases: ['plain rice', 'plain white rice', 'steamed rice', 'saatham', 'sadam'],
+    translations: {
+      en: 'Plain Rice', ta: 'சாதம்', hi: 'सादा चावल', kn: 'ಸಾದಾ ಅನ್ನ',
+      te: 'సాదా అన్నం', ml: 'സാധാ ചോറ്', ur: 'سادہ چاول', bn: 'সাদা ভাত', mr: 'साधा भात',
+      saz: 'அன்னம்',
     },
   },
   {
@@ -104,6 +115,29 @@ export const FOOD_TRANSLATION_CATALOG = Object.freeze([
       en: 'Rice', ta: 'சாதம்', hi: 'चावल', kn: 'ಅನ್ನ',
       te: 'అన్నం', ml: 'ചോറ്', ur: 'چاول', bn: 'ভাত', mr: 'भात',
       saz: 'அன்னம்',
+    },
+  },
+  {
+    foodId: 'kara-kuzhambu',
+    canonicalName: 'Kara Kuzhambu',
+    aliases: [
+      'kara kulambu',
+      'kara kozhambu',
+      'kara kolambu',
+      'karakuzhambu',
+      'spicy kuzhambu',
+    ],
+    translations: {
+      en: 'Kara Kuzhambu',
+      ta: 'கார குழம்பு',
+      hi: 'कारा कुज़ाम्बु',
+      kn: 'ಕಾರ ಕುಳಂಬು',
+      te: 'కార కుళంబు',
+      ml: 'കാര കുഴമ്പ്',
+      ur: 'کارا کژمبو',
+      bn: 'কারা কুজাম্বু',
+      mr: 'कारा कुळंबू',
+      saz: 'கார குழம்பு',
     },
   },
   {
