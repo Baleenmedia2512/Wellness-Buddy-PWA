@@ -4,11 +4,55 @@
  * Uses the selected language (en-IN or ta-IN) from the EN / த control.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { parseVoiceFoodItems } from '../domain/parseVoiceFoodNames';
+
+function isLikelyIos() {
+  try {
+    if (Capacitor.getPlatform?.() === 'ios') return true;
+  } catch {
+    // ignore
+  }
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/i.test(navigator.userAgent || '')
+    || (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints || 0) > 1);
+}
 
 function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined') return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+}
+
+/**
+ * Ask for mic access before SpeechRecognition (needed on Android/iOS WebViews).
+ * @returns {Promise<{ ok: boolean, error?: string }>}
+ */
+async function ensureMicrophoneAccess() {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    // Older browsers may still expose SpeechRecognition without getUserMedia.
+    return { ok: true };
+  }
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    return { ok: true };
+  } catch (err) {
+    const name = String(err?.name || err?.message || 'mic_denied');
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return { ok: false, error: 'not-allowed' };
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return { ok: false, error: 'audio-capture' };
+    }
+    return { ok: false, error: name };
+  } finally {
+    // Release the probe stream — SpeechRecognition opens its own capture.
+    try {
+      stream?.getTracks?.().forEach((t) => t.stop());
+    } catch {
+      // ignore
+    }
+  }
 }
 
 /**
@@ -21,11 +65,12 @@ function getSpeechRecognitionCtor() {
  *   onNames?: (names: string[], transcript: string) => void | Promise<void>,
  *   onInterim?: (transcript: string) => void,
  *   onUnsupported?: () => void,
+ *   onError?: (code: string, message: string) => void,
  *   lang?: string,
  * }} [options]
  */
 export default function useFoodVoiceInput(options = {}) {
-  const { onResult, onNames, onInterim, onUnsupported, lang = 'en-IN' } = options;
+  const { onResult, onNames, onInterim, onUnsupported, onError, lang = 'en-IN' } = options;
   const [listening, setListening] = useState(false);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState('');
@@ -34,6 +79,7 @@ export default function useFoodVoiceInput(options = {}) {
   const onNamesRef = useRef(onNames);
   const onInterimRef = useRef(onInterim);
   const onUnsupportedRef = useRef(onUnsupported);
+  const onErrorRef = useRef(onError);
   const langRef = useRef(lang);
   langRef.current = lang || 'en-IN';
   /** True while the user wants the mic open (until cancel). */
@@ -62,6 +108,10 @@ export default function useFoodVoiceInput(options = {}) {
   useEffect(() => {
     onUnsupportedRef.current = onUnsupported;
   }, [onUnsupported]);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   const supported = Boolean(getSpeechRecognitionCtor());
 
@@ -159,7 +209,9 @@ export default function useFoodVoiceInput(options = {}) {
     recognitionRef.current = recognition;
     recognition.lang = langRef.current || 'en-IN';
     recognition.interimResults = true;
-    recognition.continuous = true;
+    // iOS Safari/WKWebView often fails or stops with continuous=true.
+    // Use short sessions + onend restart so multi-food speaking still works.
+    recognition.continuous = !isLikelyIos();
     recognition.maxAlternatives = 1;
 
     recognition.onstart = () => {
@@ -187,6 +239,7 @@ export default function useFoodVoiceInput(options = {}) {
         setListening(false);
         setError(code);
         setStatus('Microphone permission denied');
+        onErrorRef.current?.(code, 'Allow microphone access to use voice food entry');
         return;
       }
       if (code === 'language-not-supported') {
@@ -194,15 +247,18 @@ export default function useFoodVoiceInput(options = {}) {
         setListening(false);
         setError(code);
         setStatus('This language is not supported in your browser');
+        onErrorRef.current?.(code, 'This language is not supported for voice on this device');
         return;
       }
       if (code === 'network') {
         setError(code);
         setStatus('Voice recognition network error');
+        onErrorRef.current?.(code, 'Voice needs internet — check your connection');
         return;
       }
       setError(code);
       setStatus('Voice recognition failed');
+      onErrorRef.current?.(code, 'Voice recognition failed — try typing instead');
     };
 
     recognition.onresult = (event) => {
@@ -275,7 +331,7 @@ export default function useFoodVoiceInput(options = {}) {
     stopEngine();
   }, [stopEngine]);
 
-  const start = useCallback(() => {
+  const start = useCallback(async () => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setError('voice_unsupported');
@@ -292,10 +348,30 @@ export default function useFoodVoiceInput(options = {}) {
     const isTamil = String(langRef.current || '').toLowerCase().startsWith('ta');
     setStatus(
       isTamil
+        ? 'மைக் அனுமதி கேட்கிறது…'
+        : 'Asking for microphone…',
+    );
+    setListening(true);
+
+    const mic = await ensureMicrophoneAccess();
+    if (cancelledRef.current || !wantListeningRef.current) return;
+    if (!mic.ok) {
+      wantListeningRef.current = false;
+      setListening(false);
+      setError(mic.error || 'not-allowed');
+      const msg = mic.error === 'audio-capture'
+        ? 'No microphone found on this device'
+        : 'Allow microphone access to use voice food entry';
+      setStatus(msg);
+      onErrorRef.current?.(mic.error || 'not-allowed', msg);
+      return;
+    }
+
+    setStatus(
+      isTamil
         ? 'கேட்கிறது… ரத்து செய்ய மைக்-ஐ மீண்டும் தட்டவும்'
         : 'Listening… tap mic again to cancel',
     );
-    setListening(true);
     beginRecognition();
   }, [beginRecognition]);
 
