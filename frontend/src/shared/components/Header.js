@@ -4,6 +4,7 @@ import APP_VERSION from "../../config/version";
 import { getApiBaseUrl } from "../../config/api.config";
 import { cacheProfileUserName } from "../utils/shareUtils.js";
 import TouchFeedbackButton from "./TouchFeedbackButton";
+import FullscreenProfilePhotoViewer from "./FullscreenProfilePhotoViewer.jsx";
 import AppNavTabs from "./AppNavTabs";
 import wellnessValleyIcon from "../../assets/wellness-valley-icon.png";
 import idealWeightBadge from "../../assets/ideal-weight-badge.jpg";
@@ -108,6 +109,7 @@ const Header = ({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [avatarVersion, setAvatarVersion] = useState(getAvatarDisplayVersion);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
+  const [idealWeightBadgeOpen, setIdealWeightBadgeOpen] = useState(false);
   const [badgeState, setBadgeState] = useState(() => {
     const email = user?.email || user?.Email || null;
     const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
@@ -390,10 +392,12 @@ const Header = ({
         {/* Actions: Ideal Weight badge, WhatsApp invite share & Profile avatar */}
         <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 flex-shrink-0">
           {showIdealWeightBadge && (
-            <span
-              className="inline-flex flex-col items-center justify-center shrink-0 select-none leading-none"
+            <button
+              type="button"
+              onClick={() => setIdealWeightBadgeOpen(true)}
+              className="inline-flex flex-col items-center justify-center shrink-0 select-none leading-none cursor-zoom-in rounded-md transition-opacity active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500/60"
               title={badgeTitle}
-              aria-label={badgeTitle}
+              aria-label={`View ${badgeTitle}`}
               data-testid="header-ideal-weight-badge"
             >
               <span className="relative inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 p-0">
@@ -420,7 +424,7 @@ const Header = ({
                   {daysLabel}
                 </span>
               ) : null}
-            </span>
+            </button>
           )}
 
           <TouchFeedbackButton
@@ -487,6 +491,14 @@ const Header = ({
           allowedPages={allowedPages}
         />
       </nav>
+
+      <FullscreenProfilePhotoViewer
+        isOpen={idealWeightBadgeOpen}
+        src={idealWeightBadge}
+        alt="Ideal Weight badge"
+        title={badgeTitle}
+        onClose={() => setIdealWeightBadgeOpen(false)}
+      />
     </header>
   );
 };
