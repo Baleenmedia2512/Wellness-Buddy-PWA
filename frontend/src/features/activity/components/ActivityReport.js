@@ -78,7 +78,7 @@ function emptyPagination(page = 1, pageSize = DEFAULT_PAGE_SIZE) {
 
 // Activity type metadata
 const ACTIVITY_TYPES = [
-  { id: 'attendance', label: 'Attendance' },
+  { id: 'attendance', label: 'Active' },
   { id: 'weight', label: 'Weight' },
   { id: 'education', label: 'Education' },
   { id: 'breakfast', label: 'Breakfast' },
