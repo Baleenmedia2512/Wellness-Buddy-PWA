@@ -46,7 +46,7 @@ function resolveSpokenCanonical(name) {
 /** Longest sub-phrase tried when splitting a run of foods with no separators. */
 const MAX_SPLIT_WINDOW_WORDS = 4;
 /** Hard cap on extra DB searches per spoken phrase (keeps mobile responsive). */
-const MAX_SPLIT_SEARCHES = 24;
+const MAX_SPLIT_SEARCHES = 12;
 
 /**
  * Strict match for one word window (no loose substring matching).
@@ -105,19 +105,27 @@ async function splitUnmatchedPhrase(spoken, baseId, ctx) {
 
   let i = 0;
   while (i < words.length) {
-    let took = null;
-    for (
-      let len = Math.min(MAX_SPLIT_WINDOW_WORDS, words.length - i);
-      len >= 1 && !took && searches < MAX_SPLIT_SEARCHES;
-      len -= 1
-    ) {
-      const text = words.slice(i, i + len).join(' ');
+    const maxLen = Math.min(MAX_SPLIT_WINDOW_WORDS, words.length - i);
+    const lengths = [];
+    for (let len = maxLen; len >= 1 && searches < MAX_SPLIT_SEARCHES; len -= 1) {
+      lengths.push(len);
       searches += 1;
-      const cls = await matchSpokenWindow(text, ctx);
-      // Single generic words ("half") must not auto-pick; multi-word may be ambiguous.
-      const ok = cls.status === 'matched' || (len > 1 && cls.status === 'ambiguous');
-      if (ok) took = { len, text, cls };
     }
+
+    // Probe candidate windows from position i in parallel so new/unmatched
+    // multi-word phrases don't stall behind sequential network round-trips.
+    const probes = await Promise.all(
+      lengths.map(async (len) => {
+        const text = words.slice(i, i + len).join(' ');
+        const cls = await matchSpokenWindow(text, ctx);
+        return { len, text, cls };
+      }),
+    );
+
+    // Pick the longest window that matched (probes are ordered longest → shortest).
+    const took = probes.find(
+      ({ len, cls }) => cls.status === 'matched' || (len > 1 && cls.status === 'ambiguous'),
+    ) || null;
 
     if (took) {
       flushPending();
