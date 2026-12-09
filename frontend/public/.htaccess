@@ -15,6 +15,7 @@
 
   # Serve static /share/index.html directly (device-aware Play Store / App Store redirect)
   # without hitting [P] proxy so /share never 403s to the SPA fallback.
+  RewriteRule ^share/index\.html$ - [L]
   RewriteRule ^share/?$ /share/index.html [L]
 
   # Node paths: proxy to wellness-api (no SPA fallback)

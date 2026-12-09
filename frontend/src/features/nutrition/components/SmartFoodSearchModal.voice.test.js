@@ -61,6 +61,22 @@ describe('SmartFoodSearchModal voice flow', () => {
     delete window.webkitSpeechRecognition;
   });
 
+  async function renderModalOnly() {
+    await act(async () => {
+      ReactDOM.render(
+        <SmartFoodSearchModal
+          isOpen
+          onClose={() => {}}
+          onSave={() => {}}
+          apiBaseUrl="http://api.test"
+          userId="u1"
+          skipTypeSelect
+        />,
+        container,
+      );
+    });
+  }
+
   async function renderAndStartMic() {
     await act(async () => {
       ReactDOM.render(
@@ -123,6 +139,60 @@ describe('SmartFoodSearchModal voice flow', () => {
     expect(input.value).toBe('mutton chukka');
     expect(container.textContent).toMatch(/Heard: “mutton chukka”/);
     expect(container.textContent).toMatch(/mutton chukka/i);
+  });
+
+  test('first-time mic permission prompt does not drop the first phrase', async () => {
+    const track = { stop: jest.fn() };
+    const stream = { getTracks: () => [track] };
+    const getUserMedia = jest.fn(() => new Promise((r) => setTimeout(() => r(stream), 30)));
+    Object.defineProperty(global.navigator, 'mediaDevices', {
+      value: { getUserMedia },
+      configurable: true,
+    });
+    Object.defineProperty(global.navigator, 'permissions', {
+      value: { query: jest.fn(() => Promise.resolve({ state: 'prompt' })) },
+      configurable: true,
+    });
+
+    await renderModalOnly();
+    const mic = container.querySelector('button[aria-label^="Add food by voice"]');
+    await act(async () => {
+      mic.click();
+      await new Promise((r) => setTimeout(r, 60));
+    });
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(recognitionInstances.length).toBeGreaterThan(0);
+    await say('rice');
+    expect(container.textContent).toMatch(/Added White Rice/);
+    // Probe stream released once recognition started.
+    expect(track.stop).toHaveBeenCalled();
+
+    delete navigator.mediaDevices;
+    delete navigator.permissions;
+  });
+
+  test('already-granted mic skips the permission probe', async () => {
+    const getUserMedia = jest.fn(() => Promise.resolve({ getTracks: () => [] }));
+    Object.defineProperty(global.navigator, 'mediaDevices', {
+      value: { getUserMedia },
+      configurable: true,
+    });
+    Object.defineProperty(global.navigator, 'permissions', {
+      value: { query: jest.fn(() => Promise.resolve({ state: 'granted' })) },
+      configurable: true,
+    });
+
+    await renderModalOnly();
+    const mic = container.querySelector('button[aria-label^="Add food by voice"]');
+    await act(async () => {
+      mic.click();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(recognitionInstances.length).toBeGreaterThan(0);
+
+    delete navigator.mediaDevices;
+    delete navigator.permissions;
   });
 
   test('filler speech with no food words shows a toast', async () => {
