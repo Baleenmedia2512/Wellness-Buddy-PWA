@@ -293,5 +293,32 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
     }
   }
 
+  /** @type {Map<string, { clubName: string|null, nutritionCenterId: number|string|null }>} */
+  const educationClubByUserDay = new Map();
+  for (const r of educationRecords || []) {
+    const uid = Number.parseInt(r.UserId, 10);
+    if (!Number.isFinite(uid)) continue;
+    if (!r.center_name && !r.nutrition_center_id) continue;
+    const tz = resolveTimezoneFromMap(timezoneByUserId, uid, timezoneIana);
+    const resolved = resolveCandidateTimestamp(r.CreatedAt, tz, false);
+    if (!resolved) continue;
+    const key = `u:${uid}|${resolved.date}`;
+    if (!educationClubByUserDay.has(key)) {
+      educationClubByUserDay.set(key, {
+        clubName: r.center_name || null,
+        nutritionCenterId: r.nutrition_center_id ?? null,
+      });
+    }
+  }
+
+  for (const [key, row] of earliestByUserDay.entries()) {
+    if (row.userId == null) continue;
+    const eduClub = educationClubByUserDay.get(key);
+    if (eduClub) {
+      row.clubName = eduClub.clubName;
+      row.nutritionCenterId = eduClub.nutritionCenterId;
+    }
+  }
+
   return [...earliestByUserDay.values()].sort((a, b) => b.instantMs - a.instantMs);
 }
