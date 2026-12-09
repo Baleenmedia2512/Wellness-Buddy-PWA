@@ -3,6 +3,15 @@
  */
 import { getApiBaseUrl } from '../../../config/api.config.js';
 
+/** Home Top-N / other keep-alive screens refetch when labels change. */
+export const ACTIVITY_REPORT_LABELS_UPDATED_EVENT = 'wellness-activity-report-labels-updated';
+
+export function notifyActivityReportLabelsUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(ACTIVITY_REPORT_LABELS_UPDATED_EVENT));
+  }
+}
+
 function base() {
   return getApiBaseUrl();
 }
@@ -45,7 +54,9 @@ export async function createActivityReportLabel(userId, { name, memberIds }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ userId, name, memberIds }),
   });
-  return readJson(res);
+  const data = await readJson(res);
+  notifyActivityReportLabelsUpdated();
+  return data;
 }
 
 export async function updateActivityReportLabel(userId, labelId, { name, memberIds }) {
@@ -54,7 +65,9 @@ export async function updateActivityReportLabel(userId, labelId, { name, memberI
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ userId, name, memberIds }),
   });
-  return readJson(res);
+  const data = await readJson(res);
+  notifyActivityReportLabelsUpdated();
+  return data;
 }
 
 export async function deleteActivityReportLabel(userId, labelId) {
@@ -62,5 +75,7 @@ export async function deleteActivityReportLabel(userId, labelId) {
   const res = await fetch(`${base()}/api/activity/report/labels/${labelId}?${params}`, {
     method: 'DELETE',
   });
-  return readJson(res);
+  const data = await readJson(res);
+  notifyActivityReportLabelsUpdated();
+  return data;
 }

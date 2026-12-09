@@ -3,7 +3,10 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { IANA_IST } from '../../../shared/lib/datetime/index.js';
+import {
+  IANA_IST,
+  filterActivityRowsByCalendarDateRange,
+} from '../../../shared/lib/datetime/index.js';
 import { extractDateTime } from '../activity-report.service.js';
 import { dedupeFirstLogPerMemberPerDay } from '../activity-report.repository.js';
 
@@ -37,5 +40,21 @@ describe('dedupeFirstLogPerMemberPerDay — education driver Z calendar day', ()
     const deduped = dedupeFirstLogPerMemberPerDay(rows, IANA_IST);
     assert.equal(deduped.length, 1);
     assert.equal(deduped[0].CreatedAt, '2026-11-23T16:33:19.000Z');
+  });
+});
+
+describe('filterActivityRowsByCalendarDateRange — late evening driver Z', () => {
+  it('excludes 22:04 Dec 7 IST-wall row with driver Z from Today Dec 8', () => {
+    const rows = [
+      { UserId: 279, CreatedAt: '2026-12-08T06:15:54.228Z' },
+      { UserId: 279, CreatedAt: '2026-12-07T22:04:34.390Z' },
+    ];
+    const todayRows = filterActivityRowsByCalendarDateRange(rows, '2026-12-08', '2026-12-08', IANA_IST);
+    assert.equal(todayRows.length, 1);
+    assert.equal(todayRows[0].CreatedAt, '2026-12-08T06:15:54.228Z');
+
+    const yesterdayRows = filterActivityRowsByCalendarDateRange(rows, '2026-12-07', '2026-12-07', IANA_IST);
+    assert.equal(yesterdayRows.length, 1);
+    assert.equal(yesterdayRows[0].CreatedAt, '2026-12-07T22:04:34.390Z');
   });
 });

@@ -72,7 +72,10 @@ import {
 } from './domain/heightChange.rules.js';
 import { getWorkingPhysicalCentre } from '../nutrition-centers/workingPhysicalCentre.service.js';
 import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js';
-import { normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
+import {
+  herbalifeDateToSql,
+  normalizeProfileIntroPatch,
+} from './domain/profileIntro.rules.js';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
   DEFAULT_COMMUNITY_POSITION_CODE,
@@ -222,7 +225,6 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   const latestWeightKg = Number.isFinite(weightFromRecord) && weightFromRecord > 0
     ? weightFromRecord
     : (Number.isFinite(cardWeight) ? cardWeight : null);
-  const initialWeightKg = initialWeightRow?.Weight != null ? parseFloat(initialWeightRow.Weight) : null;
   const latestWeightBodyFat = hasValidBodyFatPercent(latestWeightBodyFatResolved)
     ? latestWeightBodyFatResolved
     : (latestWeight?.BodyFat != null ? parseFloat(latestWeight.BodyFat) : null);
@@ -469,7 +471,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         profilePicSnooze: user.profile_pic_snooze || null,
         latestWeight: latestWeightKg,
         initialWeight: Number.isFinite(initialWeightKg) ? initialWeightKg : null,
-        initialWeightDate: initialWeightRow?.CreatedAt || null,
+        initialWeightDate: initialWeightDate || null,
         latestWeightBodyFat: resolvedWeightBodyFat,
         bodyFat: resolvedProfileBodyFat,
         latestBmr,

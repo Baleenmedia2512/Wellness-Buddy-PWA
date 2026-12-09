@@ -5,21 +5,13 @@
 
 export const FOOD_UI_LANGS = Object.freeze([
   { id: 'en', bcp47: 'en-IN', nativeName: 'English', englishName: 'English' },
-  { id: 'hi', bcp47: 'hi-IN', nativeName: 'हिन्दी', englishName: 'Hindi' },
   { id: 'ta', bcp47: 'ta-IN', nativeName: 'தமிழ்', englishName: 'Tamil' },
-  // Sourashtra (ISO 639-3: saz). Browsers rarely support saz ASR — use Tamil speech engine.
-  { id: 'saz', bcp47: 'ta-IN', nativeName: 'சௌராஷ்டிரம்', englishName: 'Sourashtra' },
-  { id: 'ur', bcp47: 'ur-IN', nativeName: 'اردو', englishName: 'Urdu' },
-  { id: 'te', bcp47: 'te-IN', nativeName: 'తెలుగు', englishName: 'Telugu' },
-  { id: 'ml', bcp47: 'ml-IN', nativeName: 'മലയാളം', englishName: 'Malayalam' },
-  { id: 'kn', bcp47: 'kn-IN', nativeName: 'ಕನ್ನಡ', englishName: 'Kannada' },
-  { id: 'bn', bcp47: 'bn-IN', nativeName: 'বাংলা', englishName: 'Bengali' },
-  { id: 'mr', bcp47: 'mr-IN', nativeName: 'मराठी', englishName: 'Marathi' },
 ]);
 
 const STORAGE_KEY = 'wv:food-ui-lang';
 /** Legacy voice-only key — migrate once. */
 const LEGACY_VOICE_KEY = 'wv:voice-speech-lang';
+export const FOOD_UI_LANG_CHANGE_EVENT = 'wv:food-ui-lang-change';
 
 /**
  * @param {string|null|undefined} id
@@ -57,6 +49,13 @@ export function storeFoodUiLangId(id) {
     localStorage.setItem(LEGACY_VOICE_KEY, lang.id === 'ta' ? 'ta' : 'en');
   } catch {
     /* quota / private mode */
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try {
+      window.dispatchEvent(new CustomEvent(FOOD_UI_LANG_CHANGE_EVENT, { detail: lang.id }));
+    } catch {
+      /* ignore */
+    }
   }
 }
 

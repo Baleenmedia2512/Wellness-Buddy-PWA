@@ -4,9 +4,12 @@
  */
 import { applyCors, methodNotAllowed } from '../../../shared/lib/handler.js';
 import {
-  readTestimonialFile,
+  getNginxTestimonialAccelPath,
+  openTestimonialReadStream,
+  statTestimonialFile,
   verifyTestimonialFileRequest,
 } from '../../../shared/lib/testimonial-files/localFileStorage.js';
+import { sendFileResponse } from '../../../shared/lib/storage/serveLocalFile.js';
 
 const CONTENT_TYPES = {
   jpg: 'image/jpeg',
@@ -20,8 +23,8 @@ const CONTENT_TYPES = {
 };
 
 export default async function handler(req, res) {
-  if (applyCors(req, res, 'GET, OPTIONS')) return;
-  if (req.method !== 'GET') return methodNotAllowed(res);
+  if (applyCors(req, res, 'GET, HEAD, OPTIONS')) return;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return methodNotAllowed(res);
 
   const filePath = String(req.query.path || '');
   const expiresAtMs = Number(req.query.exp);
@@ -30,11 +33,15 @@ export default async function handler(req, res) {
     return res.status(404).end();
   }
 
-  const bytes = await readTestimonialFile(filePath);
-  if (!bytes) return res.status(404).end();
+  const st = await statTestimonialFile(filePath);
+  if (!st) return res.status(404).end();
 
   const ext = filePath.slice(filePath.lastIndexOf('.') + 1).toLowerCase();
-  res.setHeader('Content-Type', CONTENT_TYPES[ext] || 'application/octet-stream');
-  res.setHeader('Cache-Control', 'private, max-age=300');
-  return res.status(200).send(bytes);
+  return sendFileResponse(req, res, {
+    size: st.size,
+    contentType: CONTENT_TYPES[ext] || 'application/octet-stream',
+    cacheControl: 'private, max-age=300',
+    accelRedirectPath: getNginxTestimonialAccelPath(filePath),
+    openStream: (range) => openTestimonialReadStream(filePath, range),
+  });
 }

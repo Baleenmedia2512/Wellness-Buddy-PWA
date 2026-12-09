@@ -96,6 +96,7 @@ const Header = ({
   onShowCreateEvent,
   onShowPaidFeatures,
   onShowMapBusiness,
+  onShowRepository,
   onShowEventCheckIn,
   onShowReports,
   onShowWellnessScoreSetup,
@@ -348,6 +349,7 @@ const Header = ({
           onShowCreateEvent={onShowCreateEvent}
           onShowPaidFeatures={onShowPaidFeatures}
           onShowMapBusiness={onShowMapBusiness}
+          onShowRepository={onShowRepository}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
           reportsEnabled={reportsEnabled}
@@ -443,7 +445,7 @@ const Header = ({
             type="button"
             onClick={handleShareInvite}
             disabled={isSharingInvite}
-            className="inline-flex items-center justify-center aspect-square h-8.5 w-8.5 sm:h-10 sm:w-10 shrink-0 rounded-full transition-all active:scale-95 disabled:opacity-60 text-green-700 bg-transparent hover:bg-gray-100"
+            className="inline-flex items-center justify-center p-1.5 shrink-0 transition-opacity active:scale-95 disabled:opacity-60 text-green-700 bg-transparent hover:opacity-80"
             title="Share on WhatsApp"
             ariaLabel="Share on WhatsApp"
             data-testid="header-share-button"
@@ -497,6 +499,7 @@ const Header = ({
           onShowCreateEvent={onShowCreateEvent}
           onShowPaidFeatures={onShowPaidFeatures}
           onShowMapBusiness={onShowMapBusiness}
+          onShowRepository={onShowRepository}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
           reportsEnabled={reportsEnabled}

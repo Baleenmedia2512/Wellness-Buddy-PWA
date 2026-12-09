@@ -12,6 +12,7 @@ import {
   ACTIVITY_REPORT_NO_LABEL_VALUE,
   buildActivityReportLabelSelectOptions,
 } from '../domain/activityReportLabels.rules';
+import { AttendanceQrPreviewButton } from './ActivityReportAttendanceQrModal';
 
 const FIELD_LABEL_CLASS =
   'mb-1 block text-[10px] font-semibold uppercase tracking-wide text-gray-500';
@@ -62,6 +63,7 @@ export default function ActivityReportFiltersBar({
   onOpenTableFilters,
   onRemoveTableFilter,
   onClearTableFilters,
+  onOpenAttendanceQr,
   summaryLoading = false,
   detailLoading = false,
 }) {
@@ -73,7 +75,7 @@ export default function ActivityReportFiltersBar({
   const busy = summaryLoading || detailLoading;
   const teamScopeOptions = labelsEnabled
     ? ACTIVITY_REPORT_LABEL_TEAM_SCOPE_OPTIONS
-    : TEAM_SCOPE_OPTIONS;
+    : ACTIVITY_REPORT_TEAM_SCOPE_OPTIONS;
   const labelOptions = buildActivityReportLabelSelectOptions(labels);
   const hasSelectedLabel = Boolean(selectedLabelId);
 
@@ -83,11 +85,16 @@ export default function ActivityReportFiltersBar({
       aria-label="Report filters"
     >
       <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-3 py-2 sm:px-4">
-        <h2 className="text-xs font-bold uppercase tracking-wide text-gray-500">
-          Filters
-        </h2>
-        {busy && (
-          <span className="text-[10px] font-medium text-gray-400">Updating…</span>
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-gray-500">
+            Filters
+          </h2>
+          {busy && (
+            <span className="text-[10px] font-medium text-gray-400">Updating…</span>
+          )}
+        </div>
+        {typeof onOpenAttendanceQr === 'function' && (
+          <AttendanceQrPreviewButton onClick={onOpenAttendanceQr} />
         )}
       </div>
 
@@ -167,7 +174,7 @@ export default function ActivityReportFiltersBar({
                   disabled={busy}
                   className={SELECT_CLASS}
                 >
-                  {ACTIVITY_REPORT_teamScopeOptions.map(({ value, label }) => {
+                  {teamScopeOptions.map(({ value, label }) => {
                     const count = teamScopeCounts?.[value] ?? 0;
                     return (
                       <option key={value} value={value}>

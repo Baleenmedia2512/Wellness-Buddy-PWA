@@ -97,6 +97,27 @@ export default function ActivityReportLabelManagerModal({
     return members.filter((m) => String(m.memberName || '').toLowerCase().includes(q));
   }, [members, search]);
 
+  /** True when `selected` matches the shortcut id list (order-independent). */
+  const selectionMatches = useCallback((ids) => {
+    const want = (Array.isArray(ids) ? ids : [])
+      .map(Number)
+      .filter((id) => Number.isFinite(id));
+    if (want.length === 0) return false;
+    if (selected.size !== want.length) return false;
+    return want.every((id) => selected.has(id));
+  }, [selected]);
+
+  const allActive = selectionMatches(shortcuts.allIds);
+  const directActive = selectionMatches(shortcuts.directIds);
+  const fullActive = selectionMatches(shortcuts.fullIds)
+    && !allActive; // if All === Full pool, prefer highlighting All
+
+  const shortcutClass = (active) => (
+    active
+      ? 'rounded-lg border border-green-600 bg-green-600 px-2.5 py-1.5 text-xs font-semibold text-white'
+      : 'rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-green-400'
+  );
+
   const toggleMember = (userIdToToggle) => {
     const id = Number(userIdToToggle);
     setSelected((prev) => {
@@ -225,7 +246,8 @@ export default function ActivityReportLabelManagerModal({
               type="button"
               disabled={loading || saving}
               onClick={() => applyShortcut(shortcuts.allIds)}
-              className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-green-400"
+              aria-pressed={allActive}
+              className={shortcutClass(allActive)}
             >
               All
             </TouchFeedbackButton>
@@ -233,7 +255,8 @@ export default function ActivityReportLabelManagerModal({
               type="button"
               disabled={loading || saving}
               onClick={() => applyShortcut(shortcuts.directIds)}
-              className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-green-400"
+              aria-pressed={directActive}
+              className={shortcutClass(directActive)}
             >
               Select all Direct
             </TouchFeedbackButton>
@@ -241,7 +264,8 @@ export default function ActivityReportLabelManagerModal({
               type="button"
               disabled={loading || saving}
               onClick={() => applyShortcut(shortcuts.fullIds)}
-              className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:border-green-400"
+              aria-pressed={fullActive}
+              className={shortcutClass(fullActive)}
             >
               Select all Full
             </TouchFeedbackButton>

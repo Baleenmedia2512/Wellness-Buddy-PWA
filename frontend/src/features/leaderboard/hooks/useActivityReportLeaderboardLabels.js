@@ -2,10 +2,16 @@
  * Load Activity Report labels for Home Top-N filters.
  * Gate = feature flag + labels API (same as Activity Report manage access).
  * Members without label access get 403 → empty → no dropdown.
+ *
+ * Refetches when Activity Report creates/edits/deletes a label so Home
+ * keep-alive tiles update without restarting the app.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { isFlagEnabled } from '../../../config/featureFlags.js';
-import { listActivityReportLabels } from '../../activity/services/activityReportLabels.api.js';
+import {
+  ACTIVITY_REPORT_LABELS_UPDATED_EVENT,
+  listActivityReportLabels,
+} from '../../activity/services/activityReportLabels.api.js';
 import {
   ACTIVITY_REPORT_NO_LABEL_VALUE,
   buildActivityReportLabelSelectOptions,
@@ -32,32 +38,41 @@ export default function useActivityReportLeaderboardLabels({
   const [labels, setLabels] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const reload = useCallback(async () => {
     if (!allowed || userId == null || userId === '') {
       setLabels([]);
       setLoading(false);
-      return undefined;
+      return;
     }
 
-    let cancelled = false;
     setLoading(true);
-    (async () => {
-      try {
-        const data = await listActivityReportLabels(userId);
-        if (cancelled) return;
-        setLabels(Array.isArray(data?.labels) ? data.labels : []);
-      } catch {
-        // No Activity Report label access (typical member) → hide filter.
-        if (!cancelled) setLabels([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const data = await listActivityReportLabels(userId);
+      setLabels(Array.isArray(data?.labels) ? data.labels : []);
+    } catch {
+      // No Activity Report label access (typical member) → hide filter.
+      setLabels([]);
+    } finally {
+      setLoading(false);
+    }
   }, [allowed, userId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    if (!allowed || userId == null || userId === '') return undefined;
+    if (typeof window === 'undefined') return undefined;
+
+    const onLabelsUpdated = () => {
+      void reload();
+    };
+    window.addEventListener(ACTIVITY_REPORT_LABELS_UPDATED_EVENT, onLabelsUpdated);
+    return () => {
+      window.removeEventListener(ACTIVITY_REPORT_LABELS_UPDATED_EVENT, onLabelsUpdated);
+    };
+  }, [allowed, userId, reload]);
 
   const options = buildActivityReportLabelSelectOptions(labels);
   // Only show once this viewer has at least one saved label.
@@ -70,5 +85,6 @@ export default function useActivityReportLeaderboardLabels({
     labels,
     options,
     noLabelValue: ACTIVITY_REPORT_NO_LABEL_VALUE,
+    reload,
   };
 }

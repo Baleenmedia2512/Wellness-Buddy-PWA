@@ -48,9 +48,10 @@ import {
   storeFoodUiLangId,
 } from "../domain/foodUiLang";
 import {
-  getLocalizedFoodName,
+  formatBilingualFoodName,
   resolveToCanonicalFoodName,
 } from "../domain/foodTranslations";
+import useViewerFoodLang from "../hooks/useViewerFoodLang";
 
 /**
  * Time-slot usual combo stays on screen as suggestions.
@@ -264,6 +265,11 @@ const SmartFoodSearchModal = ({
 
     if (!Array.isArray(items) || items.length === 0) {
       setVoiceResolving(false);
+      // Speech was heard but contained no food words (e.g. "ok", "please").
+      // Say so visibly instead of silently doing nothing.
+      if (heard) {
+        showAddToast(`Heard “${heard}” — no food name yet, try again`);
+      }
       return;
     }
 
@@ -281,6 +287,22 @@ const SmartFoodSearchModal = ({
       setVoiceResolving(false);
       return;
     }
+
+    const batchId = Date.now();
+    const placeholders = items.map((spoken, index) => ({
+      id: `voice-pending-${batchId}-${index}`,
+      spokenName: spoken.name,
+      displayName: spoken.name,
+      quantity: spoken.quantity ?? null,
+      measureHint: spoken.measureHint ?? null,
+      status: "matching",
+      item: null,
+      candidates: [],
+      added: false,
+    }));
+    const placeholderIds = new Set(placeholders.map((p) => p.id));
+    // Show every spoken item immediately as a chip before DB lookup completes.
+    setVoiceEntries((prev) => mergeVoiceEntries(prev, placeholders));
 
     const controller = new AbortController();
     voiceAbortRef.current = controller;
@@ -307,22 +329,38 @@ const SmartFoodSearchModal = ({
           nextRows.push({ ...entry, added: false });
         }
       }
+      // Tell the user about every spoken food that did not auto-select.
+      const missed = nextRows.filter((r) => r.status === "unmatched" || r.status === "error");
+      if (missed.length > 0) {
+        const first = missed[0];
+        showAddToast(
+          first.status === "error"
+            ? `Search failed for “${first.spokenName}” — try again`
+            : `“${first.spokenName}” not in the food database — search manually`,
+        );
+      }
       setVoiceEntries((prev) => {
-        const kept = (prev || []).filter((e) => e.status !== "matched" && !e.added);
+        const kept = (prev || []).filter(
+          (e) => !placeholderIds.has(e.id) && e.status !== "matched" && !e.added,
+        );
         return mergeVoiceEntries(kept, nextRows);
       });
     } catch (err) {
       if (err?.name === "AbortError") return;
-      setVoiceEntries((prev) => mergeVoiceEntries(prev, items.map((spoken, index) => ({
-        id: `voice-err-${Date.now()}-${index}`,
-        spokenName: spoken.name,
-        quantity: spoken.quantity ?? null,
-        measureHint: spoken.measureHint ?? null,
-        status: "error",
-        item: null,
-        candidates: [],
-        error: err?.message || "Could not match foods",
-      }))));
+      showAddToast("Search failed — check connection and try again");
+      setVoiceEntries((prev) => {
+        const kept = (prev || []).filter((e) => !placeholderIds.has(e.id));
+        return mergeVoiceEntries(kept, items.map((spoken, index) => ({
+          id: `voice-err-${Date.now()}-${index}`,
+          spokenName: spoken.name,
+          quantity: spoken.quantity ?? null,
+          measureHint: spoken.measureHint ?? null,
+          status: "error",
+          item: null,
+          candidates: [],
+          error: err?.message || "Could not match foods",
+        })));
+      });
     } finally {
       if (!controller.signal.aborted) setVoiceResolving(false);
     }
@@ -340,7 +378,10 @@ const SmartFoodSearchModal = ({
     lang: foodUiLang.bcp47,
     onResult: handleVoiceResult,
     onInterim: (text) => {
-      if (text) setSearchQuery(text);
+      if (text) {
+        setSearchQuery(text);
+        setVoiceTranscript(text);
+      }
     },
     onUnsupported: () => {
       showAddToast("Voice not available — type to search");
@@ -381,12 +422,10 @@ const SmartFoodSearchModal = ({
       showAddToast("Voice not available in this browser");
       return;
     }
-    // While listening: stop recognition only — bubbles + Your Meal stay.
+    // While listening: stop recognition only — keep heard text, chips, and Your Meal.
     if (voiceListening) {
       cancelVoice();
       setVoiceResolving(false);
-      setVoiceTranscript("");
-      setSearchQuery("");
       showAddToast("Voice stopped");
       return;
     }
@@ -644,7 +683,7 @@ const SmartFoodSearchModal = ({
 
   const localizeFoodItem = useCallback((item) => {
     if (!item) return item;
-    const displayName = getLocalizedFoodName(item.name, foodLangIdRef.current);
+    const displayName = formatBilingualFoodName(item, foodLangIdRef.current);
     return {
       ...item,
       // Keep English `name` for logging/nutrition; localize label only.
@@ -905,9 +944,13 @@ const SmartFoodSearchModal = ({
   const pendingVoiceEntries = voiceEntries.filter(
     (e) => e.status === "ambiguous" || e.status === "unmatched" || e.status === "error",
   );
-  // Bubbles mirror selectedItems during listen / match, and stay while voice-added foods remain.
+  const bubblePendingEntries = voiceEntries.filter(
+    (e) => e.status === "matching" || e.status === "ambiguous" || e.status === "unmatched" || e.status === "error",
+  );
+  // Bubbles mirror selectedItems + pending/matching spoken chips.
   const showVoiceBubbles = voiceListening
     || voiceResolving
+    || bubblePendingEntries.length > 0
     || (voiceSessionActive && selectedItems.length > 0);
 
   // Keep search on the same page while the inline custom-food panel is open.
@@ -973,15 +1016,26 @@ const SmartFoodSearchModal = ({
         </div>
       </div>
       {voiceListening && (
-        <p className="text-xs px-1 text-red-600 font-medium" role="status">
-          {`Listening (${foodUiLang.nativeName})… keep speaking, tap mic to stop`}
+        <p className="text-xs px-1 text-red-600 font-medium" role="status" aria-live="polite">
+          {voiceStatus || `Listening (${foodUiLang.nativeName})… keep speaking, tap mic to stop`}
+        </p>
+      )}
+      {voiceTranscript && (
+        <p className="text-[11px] px-1 text-gray-500 truncate">
+          Heard: “{voiceTranscript}”
         </p>
       )}
       {showVoiceBubbles && (
         <VoiceFoodBubbles
           items={selectedItems}
+          pending={bubblePendingEntries}
           listening={voiceListening}
           resolving={voiceResolving}
+          langId={foodLangId}
+          onRemovePending={(id) => {
+            setVoiceEntries((prev) => prev.filter((entry) => entry.id !== id));
+            if (voiceReplacingId === id) setVoiceReplacingId(null);
+          }}
           onRemove={(item) => {
             handleRemoveItem(item);
             const key = String(item?.name || "").toLowerCase();
@@ -1055,6 +1109,13 @@ const SmartFoodSearchModal = ({
   const renderCatalogResults = (mealBuilder) =>
     !showManualForm && showCatalogResults ? (
       <div className="space-y-4">
+        {showAddCustomOption && (
+          <CustomFoodEntryForm
+            foodName={searchQuery.trim()}
+            saving={customSaving}
+            onConfirm={handleCustomFoodConfirm}
+          />
+        )}
         {catalogRows.length > 0 && (
           <div>
             <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5 px-1">
@@ -1076,13 +1137,6 @@ const SmartFoodSearchModal = ({
             <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5 px-1">Community</p>
             <div className="space-y-1.5">{renderFoodRows(communityRows, "community", mealBuilder)}</div>
           </div>
-        )}
-        {showAddCustomOption && (
-          <CustomFoodEntryForm
-            foodName={searchQuery.trim()}
-            saving={customSaving}
-            onConfirm={handleCustomFoodConfirm}
-          />
         )}
         {noSearchHits
           && !showAddCustomOption
@@ -1438,7 +1492,9 @@ const SmartFoodSearchModal = ({
                         <X className="w-3.5 h-3.5" />
                       </button>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-gray-800 break-words leading-snug">{item.name}</p>
+                        <p className="text-xs font-medium text-gray-800 break-words leading-snug">
+                          {formatBilingualFoodName(item, foodLangId)}
+                        </p>
                         <div className="flex items-center justify-between gap-2 mt-1">
                           <p className="text-[11px] text-orange-600 font-semibold">{kcal} kcal</p>
                           <input
@@ -1537,7 +1593,8 @@ const FoodItemRow = ({
   }, [item?.name, item?.weight_g, item?.unit, item?.isLiquid, item?.is_liquid]);
 
   // Target Nutrition keeps the catalog amount under the name. No g/ml switch, no qty box.
-  const labelName = item.displayName || item.name;
+  const viewerLangId = useViewerFoodLang();
+  const labelName = formatBilingualFoodName(item, viewerLangId) || item.displayName || item.name;
 
   if (mealBuilder && targetNutrition) {
     const catalogPreview = previewMeasureNutrition(item, defaults);

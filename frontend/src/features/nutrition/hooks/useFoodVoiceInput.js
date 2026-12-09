@@ -23,35 +23,44 @@ function getSpeechRecognitionCtor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
+function stopStream(stream) {
+  try {
+    stream?.getTracks?.().forEach((t) => t.stop());
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Ask for mic access before SpeechRecognition (needed on Android/iOS WebViews).
- * @returns {Promise<{ ok: boolean, error?: string }>}
+ * When the permission is already granted we skip the probe entirely, so the
+ * first phrase is not lost to a permission round-trip.
+ * @returns {Promise<{ ok: boolean, error?: string, stream?: MediaStream|null }>}
  */
 async function ensureMicrophoneAccess() {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     // Older browsers may still expose SpeechRecognition without getUserMedia.
-    return { ok: true };
+    return { ok: true, stream: null };
   }
-  let stream = null;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    return { ok: true };
+    const perm = await navigator.permissions?.query?.({ name: 'microphone' });
+    if (perm?.state === 'granted') return { ok: true, stream: null };
+  } catch {
+    // Permissions API may not support "microphone" here — fall through to probe.
+  }
+  try {
+    // Keep this stream alive until SpeechRecognition has started (see onstart).
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    return { ok: true, stream };
   } catch (err) {
     const name = String(err?.name || err?.message || 'mic_denied');
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      return { ok: false, error: 'not-allowed' };
+      return { ok: false, error: 'not-allowed', stream: null };
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-      return { ok: false, error: 'audio-capture' };
+      return { ok: false, error: 'audio-capture', stream: null };
     }
-    return { ok: false, error: name };
-  } finally {
-    // Release the probe stream — SpeechRecognition opens its own capture.
-    try {
-      stream?.getTracks?.().forEach((t) => t.stop());
-    } catch {
-      // ignore
-    }
+    return { ok: false, error: name, stream: null };
   }
 }
 
@@ -92,6 +101,8 @@ export default function useFoodVoiceInput(options = {}) {
   const emittedFinalsRef = useRef(new Set());
   /** Avoid overlapping restart storms. */
   const restartTimerRef = useRef(null);
+  /** Permission probe stream — released once recognition is live. */
+  const probeStreamRef = useRef(null);
 
   useEffect(() => {
     onResultRef.current = onResult;
@@ -114,6 +125,13 @@ export default function useFoodVoiceInput(options = {}) {
   }, [onError]);
 
   const supported = Boolean(getSpeechRecognitionCtor());
+
+  const releaseProbeStream = useCallback(() => {
+    if (probeStreamRef.current) {
+      stopStream(probeStreamRef.current);
+      probeStreamRef.current = null;
+    }
+  }, []);
 
   const clearRestartTimer = useCallback(() => {
     if (restartTimerRef.current) {
@@ -145,8 +163,9 @@ export default function useFoodVoiceInput(options = {}) {
   const stop = useCallback(() => {
     wantListeningRef.current = false;
     stopEngine();
+    releaseProbeStream();
     setListening(false);
-  }, [stopEngine]);
+  }, [stopEngine, releaseProbeStream]);
 
   /** Second mic tap: abort listening and discard pending speech. */
   const cancel = useCallback(() => {
@@ -155,10 +174,11 @@ export default function useFoodVoiceInput(options = {}) {
     transcriptRef.current = '';
     emittedFinalsRef.current = new Set();
     stopEngine();
+    releaseProbeStream();
     setListening(false);
     setError(null);
     setStatus('Cancelled');
-  }, [stopEngine]);
+  }, [stopEngine, releaseProbeStream]);
 
   /**
    * Process one final speech segment (keeps mic open for the next food).
@@ -216,6 +236,8 @@ export default function useFoodVoiceInput(options = {}) {
 
     recognition.onstart = () => {
       if (cancelledRef.current || !wantListeningRef.current) return;
+      // Recognition owns the mic now — the permission probe is no longer needed.
+      releaseProbeStream();
       setListening(true);
       const isTamil = String(langRef.current || '').toLowerCase().startsWith('ta');
       setStatus(
@@ -236,6 +258,7 @@ export default function useFoodVoiceInput(options = {}) {
       }
       if (code === 'not-allowed' || code === 'service-not-allowed') {
         wantListeningRef.current = false;
+        releaseProbeStream();
         setListening(false);
         setError(code);
         setStatus('Microphone permission denied');
@@ -244,6 +267,7 @@ export default function useFoodVoiceInput(options = {}) {
       }
       if (code === 'language-not-supported') {
         wantListeningRef.current = false;
+        releaseProbeStream();
         setListening(false);
         setError(code);
         setStatus('This language is not supported in your browser');
@@ -318,18 +342,20 @@ export default function useFoodVoiceInput(options = {}) {
     } catch (err) {
       if (String(err?.message || err).includes('InvalidStateError')) return;
       wantListeningRef.current = false;
+      releaseProbeStream();
       setError(err?.message || 'voice_start_failed');
       setListening(false);
       setStatus('Voice not available');
       onUnsupportedRef.current?.();
     }
-  }, [stopEngine, clearRestartTimer, emitTranscript]);
+  }, [stopEngine, clearRestartTimer, emitTranscript, releaseProbeStream]);
 
   useEffect(() => () => {
     wantListeningRef.current = false;
     cancelledRef.current = true;
     stopEngine();
-  }, [stopEngine]);
+    releaseProbeStream();
+  }, [stopEngine, releaseProbeStream]);
 
   const start = useCallback(async () => {
     const Ctor = getSpeechRecognitionCtor();
@@ -354,7 +380,10 @@ export default function useFoodVoiceInput(options = {}) {
     setListening(true);
 
     const mic = await ensureMicrophoneAccess();
-    if (cancelledRef.current || !wantListeningRef.current) return;
+    if (cancelledRef.current || !wantListeningRef.current) {
+      stopStream(mic.stream);
+      return;
+    }
     if (!mic.ok) {
       wantListeningRef.current = false;
       setListening(false);
@@ -367,6 +396,7 @@ export default function useFoodVoiceInput(options = {}) {
       return;
     }
 
+    probeStreamRef.current = mic.stream || null;
     setStatus(
       isTamil
         ? 'கேட்கிறது… ரத்து செய்ய மைக்-ஐ மீண்டும் தட்டவும்'

@@ -1,9 +1,14 @@
 /**
- * Live voice food chips — same state as selected meal items.
+ * Live voice food chips — one chip per recognized food.
+ * Matched foods mirror selectedItems (green); foods that need review
+ * (no DB match / ambiguous / search error) show as amber chips so nothing
+ * the user said is silently dropped.
  * Compact horizontal strip so the Add Food page keeps one vertical scroll.
  */
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { formatBilingualFoodName } from '../../domain/foodTranslations';
+import useViewerFoodLang from '../../hooks/useViewerFoodLang';
 
 function quantityLabel(item) {
   const unit = String(item?.measureUnit || item?.quantityUnit || '').toLowerCase();
@@ -18,29 +23,45 @@ function quantityLabel(item) {
   return '1 serving';
 }
 
+function pendingHint(entry) {
+  if (entry?.status === 'matching') return 'checking…';
+  if (entry?.status === 'ambiguous') return 'pick a match';
+  if (entry?.status === 'error') return 'search failed';
+  return 'not in DB';
+}
+
 /**
  * @param {{
  *   items: Array<object>,
+ *   pending?: Array<object>,
  *   listening?: boolean,
  *   resolving?: boolean,
  *   onRemove: (item: object) => void,
+ *   onRemovePending?: (id: string) => void,
  * }} props
  */
 export default function VoiceFoodBubbles({
   items,
+  pending = [],
   listening = false,
   resolving = false,
+  langId,
   onRemove,
+  onRemovePending,
 }) {
+  const viewerLangId = useViewerFoodLang();
+  const activeLangId = langId || viewerLangId;
   const list = Array.isArray(items) ? items : [];
+  const pendingList = Array.isArray(pending) ? pending : [];
+  const total = list.length + pendingList.length;
   const scrollerRef = useRef(null);
 
   // Keep the newest chip in view while speaking.
   useEffect(() => {
     const el = scrollerRef.current;
-    if (!el || list.length === 0) return;
+    if (!el || total === 0) return;
     el.scrollLeft = el.scrollWidth;
-  }, [list.length]);
+  }, [total]);
 
   return (
     <div
@@ -51,8 +72,8 @@ export default function VoiceFoodBubbles({
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-gray-900">
           Voice foods
-          {list.length > 0 ? (
-            <span className="ml-1.5 text-xs font-medium text-green-700">({list.length})</span>
+          {total > 0 ? (
+            <span className="ml-1.5 text-xs font-medium text-green-700">({total})</span>
           ) : null}
         </p>
         {listening ? (
@@ -62,7 +83,7 @@ export default function VoiceFoodBubbles({
         ) : null}
       </div>
 
-      {list.length === 0 ? (
+      {total === 0 ? (
         <p className="text-xs text-gray-500">
           {listening
             ? 'Say food names — bubbles appear here automatically'
@@ -74,14 +95,36 @@ export default function VoiceFoodBubbles({
           className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain pb-0.5 -mx-0.5 px-0.5 touch-pan-x"
           aria-live="polite"
         >
+          {pendingList.map((entry) => {
+            const label = entry.displayName || entry.spokenName || 'Food';
+            return (
+              <li key={entry.id} className="flex-shrink-0">
+                <span className="inline-flex items-center gap-1.5 max-w-[16rem] rounded-full border border-amber-300 bg-amber-50 pl-2.5 pr-1 py-1 text-sm text-amber-900">
+                  <span className="font-medium truncate">{label}</span>
+                  <span className="text-[10px] text-amber-700/80 flex-shrink-0">
+                    {pendingHint(entry)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemovePending?.(entry.id)}
+                    className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-amber-900 hover:bg-amber-200"
+                    aria-label={`Remove ${label}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              </li>
+            );
+          })}
           {list.map((item) => {
             const name = item?.name || 'Food';
+            const displayLabel = formatBilingualFoodName(item, activeLangId) || name;
             return (
               <li key={name} className="flex-shrink-0">
                 <span
-                  className="inline-flex items-center gap-1.5 max-w-[11rem] rounded-full border border-green-300 bg-green-50 pl-2.5 pr-1 py-1 text-sm text-green-900"
+                  className="inline-flex items-center gap-1.5 max-w-[16rem] rounded-full border border-green-300 bg-green-50 pl-2.5 pr-1 py-1 text-sm text-green-900"
                 >
-                  <span className="font-medium truncate">{name}</span>
+                  <span className="font-medium truncate">{displayLabel}</span>
                   <span className="text-[10px] text-green-700/80 flex-shrink-0">
                     {quantityLabel(item)}
                   </span>
@@ -89,7 +132,7 @@ export default function VoiceFoodBubbles({
                     type="button"
                     onClick={() => onRemove?.(item)}
                     className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-green-800 hover:bg-green-200"
-                    aria-label={`Remove ${name}`}
+                    aria-label={`Remove ${displayLabel}`}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>

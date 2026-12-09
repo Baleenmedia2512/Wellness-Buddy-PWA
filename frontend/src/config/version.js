@@ -75,7 +75,7 @@
 export const APP_VERSION = {
   // Current version number (displayed to users)
   // App Store marketing for this iOS release is 3.5.8; X-App-Version matches.
-  VERSION: '3.5.8',
+  VERSION: '3.6.0',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
@@ -87,15 +87,15 @@ export const APP_VERSION = {
   IOS_BUILD_NUMBER: 94,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.8',
+  RELEASE_NAME: 'Version 3.6.0',
 
   // Build date
   BUILD_DATE: '2026-12-06',
 
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 91, versionName: '3.5.8' },
-    IOS: { buildNumber: 94, versionName: '3.5.8' },
+    ANDROID: { versionCode: 91, versionName: '3.6.0' },
+    IOS: { buildNumber: 94, versionName: '3.6.0' },
   },
 };
 
