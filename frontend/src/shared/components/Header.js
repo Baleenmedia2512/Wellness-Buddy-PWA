@@ -411,20 +411,34 @@ const Header = ({
 
         {/* Actions: Ideal Weight badge, WhatsApp invite share & Profile avatar */}
         <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 flex-shrink-0">
-          {showIdealWeightLogo && (
-            <span
-              className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0"
-              title="At Ideal Weight"
-              aria-label="At Ideal Weight"
+          {showIdealWeightBadge && (
+            <button
+              type="button"
+              onClick={() => setIdealWeightBadgeOpen(true)}
+              className="inline-flex flex-col items-center justify-center shrink-0 select-none leading-none cursor-zoom-in rounded-md transition-opacity active:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500/60"
+              title={badgeTitle}
+              aria-label={`View ${badgeTitle}`}
               data-testid="header-ideal-weight-badge"
             >
-              <img
-                src={idealWeightBadge}
-                alt="At Ideal Weight"
-                className="h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 object-contain mix-blend-multiply"
-                draggable="false"
-              />
-            </span>
+              <span className="relative inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 p-0">
+                <img
+                  src={idealWeightBadge}
+                  alt=""
+                  aria-hidden="true"
+                  className="h-full w-full object-contain mix-blend-multiply"
+                  draggable="false"
+                />
+                {!atIdealWeight ? <IdealWeightTickCover /> : null}
+              </span>
+              {daysLabel ? (
+                <span
+                  className="mt-0.5 text-[8px] xs:text-[8.5px] sm:text-[9px] font-extrabold tracking-tight text-green-700"
+                  data-testid="header-ideal-weight-days"
+                >
+                  {daysLabel}
+                </span>
+              ) : null}
+            </button>
           )}
 
           <TouchFeedbackButton
