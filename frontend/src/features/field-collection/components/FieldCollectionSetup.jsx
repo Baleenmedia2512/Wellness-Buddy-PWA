@@ -11,7 +11,6 @@ import {
   Save,
 } from 'lucide-react';
 import { getUserId } from '../../../shared/services/userIdentity';
-import { EVENT_LEVEL_OPTIONS } from '../../user/domain/eventProfilePrefs';
 import {
   fetchFieldCollectionPolicy,
   saveFieldCollectionPolicy,
@@ -49,13 +48,6 @@ const RECURRENCE_OPTIONS = [
 
 const SELECT_CLASS =
   'mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm font-medium text-gray-800 shadow-xs transition-colors hover:border-gray-300 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20';
-
-function positionsToSelection(positions) {
-  if (positions === 'all' || !Array.isArray(positions)) {
-    return { all: true, picked: [...EVENT_LEVEL_OPTIONS] };
-  }
-  return { all: false, picked: positions };
-}
 
 function defaultInputValue(field) {
   if (field.input) return field.input;
@@ -105,18 +97,6 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
     setSaved(false);
   };
 
-  const togglePosition = (key, position, currentlyAll, picked) => {
-    if (currentlyAll) {
-      updateField(key, { positions: EVENT_LEVEL_OPTIONS.filter((item) => item !== position) });
-      return;
-    }
-    const next = picked.includes(position)
-      ? picked.filter((item) => item !== position)
-      : [...picked, position];
-    const all = next.length === 0 || next.length === EVENT_LEVEL_OPTIONS.length;
-    updateField(key, { positions: all ? 'all' : next });
-  };
-
   const handleSave = async () => {
     setSaving(true);
     setError('');
@@ -153,7 +133,6 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
     <div className="mx-auto max-w-2xl px-4 py-5 space-y-4 pb-28">
       <div className="space-y-4">
         {visibleFields.map((field) => {
-          const selection = positionsToSelection(field.positions);
           const inputValue = defaultInputValue(field);
           const showRecurrence = inputValue !== 'optional';
 
@@ -206,38 +185,6 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
                     </select>
                   </label>
                 )}
-              </div>
-
-              <div className="pt-1">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold text-gray-600">Positions</p>
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 transition-colors cursor-pointer"
-                    onClick={() => updateField(field.key, { positions: 'all' })}
-                  >
-                    All positions
-                  </button>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {EVENT_LEVEL_OPTIONS.map((position) => {
-                    const on = selection.all || selection.picked.includes(position);
-                    return (
-                      <button
-                        key={position}
-                        type="button"
-                        onClick={() => togglePosition(field.key, position, selection.all, selection.picked)}
-                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer ${
-                          on
-                            ? 'bg-emerald-50 border-emerald-400 text-emerald-800 hover:bg-emerald-100/70'
-                            : 'bg-white border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                        } disabled:opacity-70`}
-                      >
-                        {position}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             </section>
           );
