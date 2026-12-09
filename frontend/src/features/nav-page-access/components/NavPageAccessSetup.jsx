@@ -191,6 +191,7 @@ export default function NavPageAccessSetup({
               Their account role may still be Customer. Events controls access to
               the Events tab; Create Event controls the (+) button within Events.
               Events also needs the Events feature flag. Reports also needs the Reports feature flag.
+              Repository also needs the Repository feature flag; default is Admin + Developer only.
             </p>
 
             <div className="mt-4 flex items-center gap-3">

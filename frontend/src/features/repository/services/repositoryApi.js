@@ -1,0 +1,156 @@
+import { getApiBaseUrl } from '../../../config/api.config';
+import { apiFetch } from '../../../shared/services/apiFetch';
+
+async function readJson(response) {
+  const text = await response.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const message = data?.message || data?.error || `Request failed (${response.status})`;
+    const err = new Error(message);
+    err.status = response.status;
+    err.body = data;
+    throw err;
+  }
+  return data;
+}
+
+export async function fetchRepositoryMeta(userId) {
+  const response = await apiFetch(
+    `/api/repository/meta?userId=${encodeURIComponent(userId)}`,
+  );
+  return readJson(response);
+}
+
+export async function fetchRepositoryList(userId, { search, extension, sort } = {}) {
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  if (search) params.set('search', search);
+  if (extension) params.set('extension', extension);
+  if (sort) params.set('sort', sort);
+  const response = await apiFetch(`/api/repository/list?${params.toString()}`);
+  return readJson(response);
+}
+
+export async function uploadRepositoryFile({
+  userId,
+  file,
+  description,
+  presetId,
+  accessMode,
+  accessPositionCode,
+  accessPositionCodes,
+}) {
+  const body = new FormData();
+  body.append('userId', String(userId));
+  body.append('file', file);
+  body.append('description', description || '');
+  if (presetId) body.append('presetId', presetId);
+  if (accessMode) body.append('accessMode', accessMode);
+  const codes = Array.isArray(accessPositionCodes)
+    ? accessPositionCodes.filter(Boolean)
+    : null;
+  if (codes?.length) {
+    body.append('accessPositionCodes', codes.join(','));
+    body.append('accessPositionCode', codes.join(','));
+  } else if (accessPositionCode) {
+    body.append('accessPositionCode', accessPositionCode);
+  }
+  const response = await apiFetch('/api/repository/upload', {
+    method: 'POST',
+    body,
+  });
+  return readJson(response);
+}
+
+export async function deleteRepositoryFile({ userId, fileId }) {
+  const response = await apiFetch('/api/repository/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, fileId }),
+  });
+  return readJson(response);
+}
+
+/**
+ * Fetch file bytes from the API and trigger a browser download.
+ * Do not use a bare <a href="/api/..."> — that hits the React host and the
+ * app router sends the user Home.
+ */
+export async function downloadRepositoryFile({
+  userId,
+  fileId,
+  fileName = 'download',
+}) {
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('fileId', String(fileId));
+  const response = await apiFetch(`/api/repository/download?${params.toString()}`);
+  if (!response.ok) {
+    let message = `Download failed (${response.status})`;
+    try {
+      const data = await response.clone().json();
+      if (data?.message) message = data.message;
+    } catch {
+      /* binary or empty body */
+    }
+    const err = new Error(message);
+    err.status = response.status;
+    throw err;
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  try {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = String(fileName || 'download').replace(/[/\\?%*:|"<>]/g, '_');
+    anchor.rel = 'noopener';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
+export function repositoryStreamUrl({ userId, fileId, inline = true }) {
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('fileId', String(fileId));
+  if (inline) params.set('inline', '1');
+  const base = getApiBaseUrl().replace(/\/+$/, '');
+  return `${base}/api/repository/download?${params.toString()}`;
+}
+
+export async function fetchRepositoryPreview({ userId, fileId, kind, extension }) {
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('fileId', String(fileId));
+  params.set('inline', '1');
+  const response = await apiFetch(`/api/repository/download?${params.toString()}`);
+  if (!response.ok) {
+    let message = `Preview failed (${response.status})`;
+    try {
+      const data = await response.clone().json();
+      if (data?.message) message = data.message;
+    } catch {
+      /* binary or empty body */
+    }
+    const err = new Error(message);
+    err.status = response.status;
+    throw err;
+  }
+  const ext = String(extension || '').toLowerCase();
+  if (kind === 'text' || (kind === 'sheet' && ext === 'csv')) {
+    return { textContent: await response.text(), objectUrl: null, arrayBuffer: null };
+  }
+  if (kind === 'sheet' && ext === 'xlsx') {
+    return { arrayBuffer: await response.arrayBuffer(), objectUrl: null, textContent: '' };
+  }
+  const blob = await response.blob();
+  return { objectUrl: URL.createObjectURL(blob), textContent: '', arrayBuffer: null };
+}

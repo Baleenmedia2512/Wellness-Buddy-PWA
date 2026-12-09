@@ -10,6 +10,9 @@ const KEYS = [
   'MILESWEB_FTP_USER',
   'MILESWEB_FTP_PASSWORD',
   'MILESWEB_FTP_UPLOAD_ROOT',
+  'MILESWEB_LOCAL_UPLOAD_DIR',
+  'STORAGE_TMP_DIR',
+  'NGINX_ACCEL_REDIRECT_PREFIX',
 ];
 
 describe('isMileswebStorageEnabled', () => {
@@ -54,5 +57,18 @@ describe('isMileswebStorageEnabled', () => {
     process.env.MILESWEB_FTP_UPLOAD_ROOT = '.';
     assert.equal(isMileswebStorageEnabled(), true);
     assert.equal(readMileswebConfig().uploadRoot, '.');
+  });
+
+  it('enables storage when MILESWEB_LOCAL_UPLOAD_DIR is set without FTP', () => {
+    delete process.env.MILESWEB_FTP_HOST;
+    delete process.env.MILESWEB_FTP_USER;
+    delete process.env.MILESWEB_FTP_PASSWORD;
+    process.env.MILESWEB_LOCAL_UPLOAD_DIR = '/var/data/wellness-storage/uploads';
+    process.env.NGINX_ACCEL_REDIRECT_PREFIX = '/_internal_uploads/';
+    assert.equal(isMileswebStorageEnabled(), true);
+    const cfg = readMileswebConfig();
+    assert.equal(cfg.localUploadDir, '/var/data/wellness-storage/uploads');
+    assert.equal(cfg.nginxAccelPrefix, '/_internal_uploads');
+    assert.ok(cfg.localTmpDir);
   });
 });

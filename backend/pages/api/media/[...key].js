@@ -7,7 +7,13 @@
  */
 import { applyCors, methodNotAllowed } from '../../../shared/lib/handler.js';
 import { isAllowedUploadKey } from '../../../shared/lib/milesweb/objectKey.js';
-import { readMileswebObject } from '../../../shared/lib/milesweb/ftpStorage.js';
+import {
+  getNginxAccelRedirectPath,
+  localFileStat,
+  openMileswebReadStream,
+  readMileswebObject,
+} from '../../../shared/lib/milesweb/ftpStorage.js';
+import { parseByteRange, sendFileResponse } from '../../../shared/lib/storage/serveLocalFile.js';
 
 const CONTENT_TYPES = {
   jpg: 'image/jpeg',
@@ -20,30 +26,6 @@ const CONTENT_TYPES = {
   webm: 'video/webm',
   mov: 'video/quicktime',
 };
-
-function parseRange(rangeHeader, size) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader || '').trim());
-  if (!match) return null;
-  const startRaw = match[1];
-  const endRaw = match[2];
-  if (!startRaw && !endRaw) return null;
-  let start;
-  let end;
-  if (!startRaw) {
-    // suffix: bytes=-500 → last 500 bytes
-    const suffix = Number(endRaw);
-    if (!Number.isFinite(suffix) || suffix <= 0) return null;
-    start = Math.max(0, size - suffix);
-    end = size - 1;
-  } else {
-    start = Number(startRaw);
-    end = endRaw ? Number(endRaw) : size - 1;
-  }
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start >= size) {
-    return null;
-  }
-  return { start, end: Math.min(end, size - 1) };
-}
 
 export default async function handler(req, res) {
   if (applyCors(req, res, 'GET, HEAD, OPTIONS')) return;
@@ -63,22 +45,33 @@ export default async function handler(req, res) {
     return res.status(404).end();
   }
 
+  const ext = key.slice(key.lastIndexOf('.') + 1).toLowerCase();
+  const contentType = CONTENT_TYPES[ext] || 'application/octet-stream';
+
+  const localStat = await localFileStat(key);
+  if (localStat) {
+    return sendFileResponse(req, res, {
+      size: localStat.size,
+      contentType,
+      cacheControl: 'private, max-age=3600',
+      accelRedirectPath: getNginxAccelRedirectPath(key),
+      openStream: (range) => openMileswebReadStream(key, range),
+    });
+  }
+
   const bytes = await readMileswebObject(key);
   if (!bytes) {
     res.setHeader('Cache-Control', 'no-store');
     return res.status(404).end();
   }
 
-  const ext = key.slice(key.lastIndexOf('.') + 1).toLowerCase();
-  const contentType = CONTENT_TYPES[ext] || 'application/octet-stream';
   const size = bytes.length;
-  const isVideo = contentType.startsWith('video/');
-
   res.setHeader('Content-Type', contentType);
-  res.setHeader('Cache-Control', isVideo ? 'private, max-age=3600' : 'private, max-age=3600');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Accept-Ranges', 'bytes');
 
-  const range = parseRange(req.headers.range, size);
+  const range = parseByteRange(req.headers.range, size);
   if (range) {
     const { start, end } = range;
     const chunk = bytes.subarray(start, end + 1);
@@ -90,7 +83,6 @@ export default async function handler(req, res) {
   }
 
   if (req.headers.range) {
-    // Malformed / unsatisfiable range
     res.setHeader('Content-Range', `bytes */${size}`);
     return res.status(416).end();
   }

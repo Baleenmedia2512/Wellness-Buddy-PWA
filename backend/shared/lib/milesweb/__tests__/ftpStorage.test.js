@@ -3,9 +3,15 @@
  */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
 import {
+  getNginxAccelRedirectPath,
+  localFileStat,
   mileswebObjectExists,
   mileswebPathCandidates,
+  putMileswebObjectFromFile,
   readMileswebObject,
   rememberMileswebObject,
   forgetMileswebObject,
@@ -198,5 +204,47 @@ describe('ftpStorage concurrency, transient retry, and error caching', () => {
     const bytes = await readMileswebObject(key, { clientFactory, retryDelayMs: 0 });
     assert.equal(attempts, 2);
     assert.equal(bytes?.toString('utf8'), 'jpeg-bytes');
+  });
+});
+
+describe('local dedicated-server disk mode', () => {
+  const envKeys = [
+    'MILESWEB_LOCAL_UPLOAD_DIR',
+    'NGINX_ACCEL_REDIRECT_PREFIX',
+  ];
+  const prev = {};
+  let rootDir;
+
+  beforeEach(async () => {
+    envKeys.forEach((k) => { prev[k] = process.env[k]; });
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-local-store-'));
+    process.env.MILESWEB_LOCAL_UPLOAD_DIR = rootDir;
+    process.env.NGINX_ACCEL_REDIRECT_PREFIX = '/_internal_uploads';
+  });
+
+  afterEach(async () => {
+    envKeys.forEach((k) => {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    });
+    if (rootDir) await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  it('moves temp upload atomically to disk and builds X-Accel-Redirect path', async () => {
+    const tmpFile = path.join(rootDir, 'upload.tmp');
+    await fs.writeFile(tmpFile, 'pdf-content-bytes');
+    const key = 'repository/42/sample123.pdf';
+    forgetMileswebObject(key);
+
+    const res = await putMileswebObjectFromFile({ key, tempFilePath: tmpFile });
+    assert.equal(res.key, key);
+    assert.equal(res.sizeBytes, 17);
+
+    const stat = await localFileStat(key);
+    assert.equal(stat?.size, 17);
+    assert.equal(
+      getNginxAccelRedirectPath(key),
+      '/_internal_uploads/repository/42/sample123.pdf',
+    );
   });
 });

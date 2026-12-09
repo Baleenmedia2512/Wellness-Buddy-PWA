@@ -5,6 +5,7 @@
  * local API can read immediately.
  */
 import crypto from 'crypto';
+import fsSync from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -157,4 +158,35 @@ export function createLocalFileStorage(env = process.env) {
 
 export async function readTestimonialFile(filePath, env = process.env) {
   return readBytes(filePath, env);
+}
+
+export async function statTestimonialFile(filePath, env = process.env) {
+  try {
+    const full = absolutePath(filePath, env);
+    const st = await fs.stat(full);
+    if (!st.isFile() || st.size <= 0 || st.size > 80 * 1024 * 1024) return null;
+    return { absFile: full, size: st.size };
+  } catch {
+    return null;
+  }
+}
+
+export function openTestimonialReadStream(filePath, opts = {}, env = process.env) {
+  const full = absolutePath(filePath, env);
+  const streamOpts = {};
+  if (Number.isFinite(opts.start) && opts.start >= 0) streamOpts.start = opts.start;
+  if (Number.isFinite(opts.end) && opts.end >= 0) streamOpts.end = opts.end;
+  return fsSync.createReadStream(full, streamOpts);
+}
+
+export function getNginxTestimonialAccelPath(filePath, env = process.env) {
+  const prefix = String(env.NGINX_ACCEL_TESTIMONIAL_PREFIX || '').trim().replace(/\/+$/, '');
+  if (!prefix) return null;
+  try {
+    const safe = assertSafeTestimonialPath(filePath);
+    const encoded = safe.split('/').map(encodeURIComponent).join('/');
+    return `${prefix}/${encoded}`;
+  } catch {
+    return null;
+  }
 }
