@@ -72,7 +72,10 @@ import {
 } from './domain/heightChange.rules.js';
 import { getWorkingPhysicalCentre } from '../nutrition-centers/workingPhysicalCentre.service.js';
 import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js';
-import { normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
+import {
+  herbalifeDateToSql,
+  normalizeProfileIntroPatch,
+} from './domain/profileIntro.rules.js';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
   DEFAULT_COMMUNITY_POSITION_CODE,
