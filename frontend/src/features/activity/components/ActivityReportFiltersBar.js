@@ -75,7 +75,7 @@ export default function ActivityReportFiltersBar({
   const busy = summaryLoading || detailLoading;
   const teamScopeOptions = labelsEnabled
     ? ACTIVITY_REPORT_LABEL_TEAM_SCOPE_OPTIONS
-    : TEAM_SCOPE_OPTIONS;
+    : ACTIVITY_REPORT_TEAM_SCOPE_OPTIONS;
   const labelOptions = buildActivityReportLabelSelectOptions(labels);
   const hasSelectedLabel = Boolean(selectedLabelId);
 

@@ -3096,14 +3096,6 @@ function WellnessValleyApp() {
         // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
         setActiveOverlayPage(null);
         setShowActivityTimeReport(false);
-        setShowTestimonials(false);
-        setShowEvents(false);
-        setShowBroadcast(false);
-        setShowCreateEvent(false);
-        setShowPaidFeatures(false);
-        setShowMapBusiness(false);
-        setShowRepository(false);
-        setShowReports(false);
         setShowAdminConfigSetup(false);
         setShowManualEntry(false);
         setManualEntryPayload(null);
@@ -3154,17 +3146,9 @@ function WellnessValleyApp() {
       }
 
       // For counselling / enrollment / physical-club / activity-report / etc:
-      // Close exclusive overlays only. Keep-alive tabs stay mounted under display:none.
+      // Close exclusive overlays only. Keep-alive tabs stay mounted so switching back is instant.
       // Replace history when switching tabs; push when opening from Home.
       setShowActivityTimeReport(false);
-      setShowTestimonials(false);
-      setShowEvents(false);
-      setShowBroadcast(false);
-      setShowCreateEvent(false);
-      setShowPaidFeatures(false);
-      setShowMapBusiness(false);
-      setShowRepository(false);
-      setShowReports(false);
       setShowAdminConfigSetup(false);
       setShowManualEntry(false);
       setManualEntryPayload(null);
