@@ -21,6 +21,11 @@ describe('canAccessNavPage', () => {
     expect(canAccessNavPage(pages, 'counselling')).toBe(false);
   });
 
+  it('fail-opens when a known page key is omitted from the loaded map', () => {
+    const pages = { home: true };
+    expect(canAccessNavPage(pages, 'repository')).toBe(true);
+  });
+
   it('denies unknown keys', () => {
     expect(canAccessNavPage(null, 'profile')).toBe(false);
   });
@@ -70,5 +75,18 @@ describe('normalizeNavAccessMatrix', () => {
     const m = normalizeNavAccessMatrix({ user: { events: true } });
     expect(m.user.events).toBe(true);
     expect(m.coach.events).toBe(false);
+  });
+
+  it('defaults Repository on for Admin/Developer when omitted from older saves', () => {
+    expect(NAV_PAGE_KEYS).toContain('repository');
+    const m = normalizeNavAccessMatrix({
+      user: { home: true },
+      admin: { home: true },
+      developer: { home: true },
+    });
+    expect(m.admin.repository).toBe(true);
+    expect(m.developer.repository).toBe(true);
+    expect(m.user.repository).toBe(false);
+    expect(m.coach.repository).toBe(false);
   });
 });

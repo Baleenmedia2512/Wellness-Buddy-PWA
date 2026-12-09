@@ -486,3 +486,12 @@ registerFlag({
   description: 'Activity Report Labels: coach/co-coach named member groups; report people = label ∩ Direct/Full. When ON, skips global Activity Report hide filtering (labels replace that model). Kill switch.',
   defaultEnabled: true,
 });
+
+registerFlag({
+  name: 'ff.repository',
+  owner: '@principal-eng',
+  createdAt: '2026-12-08',
+  removeBy: '2027-06-08',
+  description: 'Repository nav: admin upload of shared materials (PDF/video/docs) to FTP; team view/download by hierarchy + community position. Upload is admin-only for now (premium coach upload later). Kill switch.',
+  defaultEnabled: true,
+});

@@ -311,6 +311,14 @@ const REGISTRY = Object.freeze({
     defaultEnabled: true,
     description: 'Activity Report Labels (coach/co-coach member groups) and Direct/Full-only team filter.',
   },
+
+  // Repository — shared materials file manager. Upload admin-only for now.
+  'ff.repository': {
+    envKey: 'REACT_APP_FF_REPOSITORY',
+    storageKey: 'ff.repository',
+    defaultEnabled: true,
+    description: 'Repository nav: shared materials list/download; admin upload (100 MB pool).',
+  },
 });
 
 function readStorage(key) {

@@ -16,6 +16,7 @@ import {
   MapPinned,
   CalendarDays,
   ScanLine,
+  FolderOpen,
 } from 'lucide-react';
 import NavTabButton from './NavTabButton';
 import { isFlagEnabled } from '../../config/featureFlags';
@@ -37,6 +38,7 @@ export default function AppNavTabs({
   onShowCreateEvent,
   onShowPaidFeatures,
   onShowMapBusiness,
+  onShowRepository,
   onShowEventCheckIn,
   onShowReports,
   reportsEnabled = false,
@@ -47,6 +49,7 @@ export default function AppNavTabs({
   const createEventEnabled = isFlagEnabled('ff.create-event');
   const paidFeaturesEnabled = isFlagEnabled('ff.coach-portfolio');
   const mapBusinessEnabled = isFlagEnabled('ff.gbp-listing');
+  const repositoryEnabled = isFlagEnabled('ff.repository');
   const upcomingEventsEnabled = isFlagEnabled('ff.events');
   const scrollerRef = useRef(null);
 
@@ -218,6 +221,19 @@ export default function AppNavTabs({
           labelClass="text-emerald-800"
           label="Google Map Business"
           ariaLabel="Google Map Business"
+        />
+      )}
+      {repositoryEnabled && allow('repository') && (
+        <NavTabButton
+          onClick={onShowRepository ?? (() => { })}
+          active={activePage === 'repository'}
+          icon={FolderOpen}
+          iconActiveClass="text-teal-800"
+          iconClass="text-teal-700"
+          labelActiveClass="text-teal-900"
+          labelClass="text-teal-800"
+          label="Repository"
+          ariaLabel="Repository"
         />
       )}
       {createEventEnabled && allow('event-check-in') && (
