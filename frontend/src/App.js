@@ -8616,7 +8616,7 @@ function WellnessValleyApp() {
     isIdealWeight:
       lastWeightKg != null && idealWeight
         ? lastWeightKg >= idealWeight.min - 0.5 &&
-          lastWeightKg <= idealWeight.value + 0.5
+        lastWeightKg <= idealWeight.value + 0.5
         : undefined,
   };
 
