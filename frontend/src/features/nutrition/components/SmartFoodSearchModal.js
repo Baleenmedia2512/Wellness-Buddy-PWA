@@ -48,9 +48,10 @@ import {
   storeFoodUiLangId,
 } from "../domain/foodUiLang";
 import {
-  getLocalizedFoodName,
+  formatBilingualFoodName,
   resolveToCanonicalFoodName,
 } from "../domain/foodTranslations";
+import useViewerFoodLang from "../hooks/useViewerFoodLang";
 
 /**
  * Time-slot usual combo stays on screen as suggestions.
@@ -644,7 +645,7 @@ const SmartFoodSearchModal = ({
 
   const localizeFoodItem = useCallback((item) => {
     if (!item) return item;
-    const displayName = getLocalizedFoodName(item.name, foodLangIdRef.current);
+    const displayName = formatBilingualFoodName(item, foodLangIdRef.current);
     return {
       ...item,
       // Keep English `name` for logging/nutrition; localize label only.
@@ -982,6 +983,7 @@ const SmartFoodSearchModal = ({
           items={selectedItems}
           listening={voiceListening}
           resolving={voiceResolving}
+          langId={foodLangId}
           onRemove={(item) => {
             handleRemoveItem(item);
             const key = String(item?.name || "").toLowerCase();
@@ -1438,7 +1440,9 @@ const SmartFoodSearchModal = ({
                         <X className="w-3.5 h-3.5" />
                       </button>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-gray-800 break-words leading-snug">{item.name}</p>
+                        <p className="text-xs font-medium text-gray-800 break-words leading-snug">
+                          {formatBilingualFoodName(item, foodLangId)}
+                        </p>
                         <div className="flex items-center justify-between gap-2 mt-1">
                           <p className="text-[11px] text-orange-600 font-semibold">{kcal} kcal</p>
                           <input
@@ -1537,7 +1541,8 @@ const FoodItemRow = ({
   }, [item?.name, item?.weight_g, item?.unit, item?.isLiquid, item?.is_liquid]);
 
   // Target Nutrition keeps the catalog amount under the name. No g/ml switch, no qty box.
-  const labelName = item.displayName || item.name;
+  const viewerLangId = useViewerFoodLang();
+  const labelName = formatBilingualFoodName(item, viewerLangId) || item.displayName || item.name;
 
   if (mealBuilder && targetNutrition) {
     const catalogPreview = previewMeasureNutrition(item, defaults);

@@ -21,6 +21,8 @@ import { planFoodCorrection } from "../services/foodCorrectionPlan";
 import { useDeleteWithUndo } from "../hooks/useDeleteWithUndo";
 import TouchFeedbackButton from "../../../shared/components/TouchFeedbackButton";
 import { formatWaterVolume } from "../../diary/domain/formatVolume";
+import { formatBilingualFoodName } from "../domain/foodTranslations";
+import useViewerFoodLang from "../hooks/useViewerFoodLang";
 import {
   Search,
   Edit2,
@@ -69,6 +71,7 @@ const EditableFoodItem = forwardRef(
     },
     ref,
   ) => {
+    const viewerLangId = useViewerFoodLang();
     const openItemFacts = () => {
       // Avoid stale lean stub (name + calories only) before full AnalysisData loads.
       if (mealDetailStatus === 'loading' && !mealRow?.AnalysisData && !mealRow?.analysisData) {
@@ -1103,7 +1106,7 @@ const EditableFoodItem = forwardRef(
               {/* Row 1: name + primary metric */}
               <div className="flex items-start justify-between gap-2">
                 <span className="font-bold text-gray-900 text-[15px] leading-tight">
-                  {foodItem.name}
+                  {formatBilingualFoodName(foodItem, viewerLangId)}
                   {foodItem.wasAutoCorrected &&
                     (foodItem.name || '').trim().toLowerCase() !==
                       (foodItem.originalAiName || '').trim().toLowerCase() && (

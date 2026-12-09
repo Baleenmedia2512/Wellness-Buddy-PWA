@@ -1,6 +1,8 @@
 import React from 'react';
 import { Loader2, X } from 'lucide-react';
 import { formatCalculationReason } from '../domain/formatCalculationReason';
+import { formatBilingualFoodName } from '../../nutrition/domain/foodTranslations';
+import useViewerFoodLang from '../../nutrition/hooks/useViewerFoodLang';
 
 /**
  * Bottom sheet — same interaction pattern as nutrition FoodBreakdownModal.
@@ -20,6 +22,7 @@ export default function ParameterContributionModal({
   error = null,
   pointsAreAverage = false,
 }) {
+  const viewerLangId = useViewerFoodLang();
   if (!isOpen || !view) return null;
 
   const {
@@ -146,7 +149,7 @@ export default function ParameterContributionModal({
                 >
                   <div className="min-w-0 flex-1 pr-3">
                     <p className="truncate text-sm font-medium text-gray-900">
-                      {item.foodName}
+                      {formatBilingualFoodName(item.foodName, viewerLangId)}
                     </p>
                     {item.detail && (
                       <p className="mt-0.5 text-[11px] text-gray-500">{item.detail}</p>

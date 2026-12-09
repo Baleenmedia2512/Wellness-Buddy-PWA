@@ -4,6 +4,8 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { formatBilingualFoodName } from '../../domain/foodTranslations';
+import useViewerFoodLang from '../../hooks/useViewerFoodLang';
 
 function quantityLabel(item) {
   const unit = String(item?.measureUnit || item?.quantityUnit || '').toLowerCase();
@@ -30,8 +32,11 @@ export default function VoiceFoodBubbles({
   items,
   listening = false,
   resolving = false,
+  langId,
   onRemove,
 }) {
+  const viewerLangId = useViewerFoodLang();
+  const activeLangId = langId || viewerLangId;
   const list = Array.isArray(items) ? items : [];
   const scrollerRef = useRef(null);
 
@@ -76,12 +81,13 @@ export default function VoiceFoodBubbles({
         >
           {list.map((item) => {
             const name = item?.name || 'Food';
+            const displayLabel = formatBilingualFoodName(item, activeLangId) || name;
             return (
               <li key={name} className="flex-shrink-0">
                 <span
-                  className="inline-flex items-center gap-1.5 max-w-[11rem] rounded-full border border-green-300 bg-green-50 pl-2.5 pr-1 py-1 text-sm text-green-900"
+                  className="inline-flex items-center gap-1.5 max-w-[16rem] rounded-full border border-green-300 bg-green-50 pl-2.5 pr-1 py-1 text-sm text-green-900"
                 >
-                  <span className="font-medium truncate">{name}</span>
+                  <span className="font-medium truncate">{displayLabel}</span>
                   <span className="text-[10px] text-green-700/80 flex-shrink-0">
                     {quantityLabel(item)}
                   </span>
@@ -89,7 +95,7 @@ export default function VoiceFoodBubbles({
                     type="button"
                     onClick={() => onRemove?.(item)}
                     className="flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-green-800 hover:bg-green-200"
-                    aria-label={`Remove ${name}`}
+                    aria-label={`Remove ${displayLabel}`}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>

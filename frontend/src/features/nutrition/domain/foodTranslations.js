@@ -309,6 +309,32 @@ export function normalizeTranslationKey(value) {
 
 /** @type {Map<string, FoodTranslationEntry>|null} */
 let reverseIndexCache = null;
+/** @type {Map<string, FoodTranslationEntry>|null} */
+let byIdCache = null;
+
+/**
+ * @returns {Map<string, FoodTranslationEntry>}
+ */
+export function getFoodTranslationByIdMap() {
+  if (byIdCache) return byIdCache;
+  const map = new Map();
+  for (const entry of FOOD_TRANSLATION_CATALOG) {
+    if (entry.foodId) map.set(String(entry.foodId).toLowerCase(), entry);
+  }
+  byIdCache = map;
+  return map;
+}
+
+/**
+ * Retrieve a translation entry by stable canonical food ID.
+ * @param {string|null|undefined} foodId
+ * @returns {FoodTranslationEntry|null}
+ */
+export function getFoodTranslationById(foodId) {
+  const key = String(foodId || '').trim().toLowerCase();
+  if (!key) return null;
+  return getFoodTranslationByIdMap().get(key) || null;
+}
 
 /**
  * @returns {Map<string, FoodTranslationEntry>}
@@ -367,6 +393,64 @@ export function getLocalizedFoodName(englishOrAnyName, langId = 'en') {
   if (!entry) return String(englishOrAnyName || '').trim();
   const lang = String(langId || 'en');
   return entry.translations[lang] || entry.canonicalName;
+}
+
+/**
+ * Format a food name for display according to the viewer's language preference.
+ * - English ('en'): canonical English name only (e.g. "Sambar").
+ * - Regional language: "<Regional> (<English>)" (e.g. "सांभर (Sambar)", "சாம்பார் (Sambar)").
+ * Looks up by stable `foodId` first, then falls back to exact / canonical English name.
+ * Never mutates the canonical English name stored in the DB.
+ *
+ * @param {string|{ foodId?: string|null, canonicalName?: string|null, name?: string|null }} foodOrName
+ * @param {string} [langId='en']
+ * @returns {string}
+ */
+export function formatBilingualFoodName(foodOrName, langId = 'en') {
+  const isObj = foodOrName && typeof foodOrName === 'object';
+  const rawName = String(
+    isObj ? (foodOrName.canonicalName || foodOrName.name || '') : (foodOrName ?? ''),
+  ).trim();
+  const foodId = isObj ? foodOrName.foodId : null;
+  const lang = String(langId || 'en').trim().toLowerCase() || 'en';
+
+  const entry = (foodId ? getFoodTranslationById(foodId) : null)
+    || lookupFoodTranslationExact(rawName)
+    || (rawName ? lookupFoodTranslationEntry(rawName) : null);
+
+  const english = rawName || entry?.canonicalName || '';
+  if (!english) return '';
+  if (lang === 'en') return english;
+
+  const regional = String(entry?.translations?.[lang] || '').trim();
+  if (!regional || regional.toLowerCase() === english.toLowerCase()) {
+    return english;
+  }
+  return `${regional} (${english})`;
+}
+
+/**
+ * Format a meal title or array of food items as a bilingual comma-separated list
+ * using the logged-in viewer's language preference.
+ *
+ * @param {string|Array<string|object>} mealTitleOrItems
+ * @param {string} [langId='en']
+ * @returns {string}
+ */
+export function formatBilingualFoodList(mealTitleOrItems, langId = 'en') {
+  if (Array.isArray(mealTitleOrItems)) {
+    return mealTitleOrItems
+      .map((item) => formatBilingualFoodName(item, langId))
+      .filter(Boolean)
+      .join(', ');
+  }
+  const raw = String(mealTitleOrItems || '').trim();
+  if (!raw) return '';
+  const lang = String(langId || 'en').trim().toLowerCase() || 'en';
+  if (lang === 'en') return raw;
+  const parts = raw.split(/\s*,\s*/).filter(Boolean);
+  if (parts.length <= 1) return formatBilingualFoodName(raw, lang);
+  return parts.map((part) => formatBilingualFoodName(part, lang)).join(', ');
 }
 
 /**
