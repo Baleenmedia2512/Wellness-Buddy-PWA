@@ -3091,6 +3091,7 @@ function WellnessValleyApp() {
       const currentWvPage = window.history.state?.wvPage;
       const isOnSubPage = currentWvPage && currentWvPage !== "main";
 
+      startTransition(() => {
       if (targetPage === "home") {
         // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
         setActiveOverlayPage(null);
@@ -3301,14 +3302,13 @@ function WellnessValleyApp() {
           }
           break;
         case "manual-entry":
-          startTransition(() => {
-            setShowManualEntry(true);
-            setActiveOverlayPage("manual-entry");
-          });
+          setShowManualEntry(true);
+          setActiveOverlayPage("manual-entry");
           break;
         default:
           break;
       }
+      });
       // eslint-disable-next-line react-hooks/exhaustive-deps -- setters/refs stable; showDashboardPage stable
     },
     [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus, popHistoryToMain],
