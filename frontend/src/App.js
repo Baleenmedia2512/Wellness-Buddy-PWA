@@ -350,6 +350,11 @@ const MapBusinessNavPage = lazy(() =>
     default: m.MapBusinessNavPage,
   })),
 );
+const RepositoryNavPage = lazy(() =>
+  import("./features/repository").then((m) => ({
+    default: m.RepositoryNavPage,
+  })),
+);
 const CreateEventPage = lazy(() =>
   import("./features/events").then((m) => ({ default: m.CreateEventPage })),
 );
@@ -1234,6 +1239,7 @@ function WellnessValleyApp() {
   const [showCreateEvent, setShowCreateEvent] = useState(false);
   const [showPaidFeatures, setShowPaidFeatures] = useState(false);
   const [showMapBusiness, setShowMapBusiness] = useState(false);
+  const [showRepository, setShowRepository] = useState(false);
   const [createEventTab, setCreateEventTab] = useState("manage");
   const [eventsInitialTab, setEventsInitialTab] = useState("events");
   const [showEvents, setShowEvents] = useState(false);
@@ -1522,6 +1528,14 @@ function WellnessValleyApp() {
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowMapBusiness(true));
+        Session.setCurrentPage("main");
+      } else if (page === "repository") {
+        if (!isFlagEnabled("ff.repository")) return;
+        setActiveOverlayPage("repository");
+        setShowProfilePage(false);
+        setShowAdminConfigSetup(false);
+        setShowWellnessScore(false);
+        startTransition(() => setShowRepository(true));
         Session.setCurrentPage("main");
       } else if (page === "reports" || page === "wellness-score-report") {
         if (
@@ -2720,6 +2734,7 @@ function WellnessValleyApp() {
       !showCreateEvent &&
       !showPaidFeatures &&
       !showMapBusiness &&
+      !showRepository &&
       !showEvents &&
       !showReports &&
       !showAdminConfigSetup &&
@@ -2741,6 +2756,9 @@ function WellnessValleyApp() {
     showTestimonials,
     showBroadcast,
     showCreateEvent,
+    showPaidFeatures,
+    showMapBusiness,
+    showRepository,
     showEvents,
     showReports,
     showAdminConfigSetup,
@@ -3083,6 +3101,7 @@ function WellnessValleyApp() {
         setShowCreateEvent(false);
         setShowPaidFeatures(false);
         setShowMapBusiness(false);
+        setShowRepository(false);
         setShowReports(false);
         setShowAdminConfigSetup(false);
         setShowManualEntry(false);
@@ -3143,6 +3162,7 @@ function WellnessValleyApp() {
       setShowCreateEvent(false);
       setShowPaidFeatures(false);
       setShowMapBusiness(false);
+      setShowRepository(false);
       setShowReports(false);
       setShowAdminConfigSetup(false);
       setShowManualEntry(false);
@@ -3236,6 +3256,12 @@ function WellnessValleyApp() {
           if (isFlagEnabled("ff.gbp-listing")) {
             setShowMapBusiness(true);
             setActiveOverlayPage("map-business");
+          }
+          break;
+        case "repository":
+          if (isFlagEnabled("ff.repository")) {
+            setShowRepository(true);
+            setActiveOverlayPage("repository");
           }
           break;
         case "reports":
@@ -5276,7 +5302,27 @@ function WellnessValleyApp() {
     setError,
     refreshIdealWeight,
     onLocationPermissionNeeded: () => setMediaPermissionNeeded("location"),
+    onWeightSaved: () => {
+      // Weight save updates latestWeight — drop stale profile so Header badge
+      // + Profile current weight re-fetch the new value.
+      clearProfileCache({
+        email: user?.email || Session.getUserEmail() || undefined,
+        userId: user?.id || user?.UserId || user?.userId || Session.getDbUserId() || undefined,
+      });
+      setHeaderProfileKey((k) => k + 1);
+    },
   });
+
+  // lastWeight from useWeightCapture is { value, unit, date } (or null).
+  const lastWeightKg = (() => {
+    if (lastWeight == null || lastWeight === '') return null;
+    if (typeof lastWeight === 'object' && lastWeight.value != null) {
+      const n = Number(lastWeight.value);
+      return Number.isFinite(n) ? n : null;
+    }
+    const n = Number(lastWeight);
+    return Number.isFinite(n) ? n : null;
+  })();
 
   // Ref-sync: keep weightResultRef current so mount-only resume listener can
   // read the latest value without stale closure.
@@ -7550,6 +7596,7 @@ function WellnessValleyApp() {
     setShowCreateEvent(false);
     setShowPaidFeatures(false);
     setShowMapBusiness(false);
+    setShowRepository(false);
     setShowReports(false);
     setShowProfilePage(false);
     setShowManualEntry(false);
@@ -8560,14 +8607,16 @@ function WellnessValleyApp() {
     onShowCreateEvent: () => navigateTo("create-event"),
     onShowPaidFeatures: () => navigateTo("paid-features"),
     onShowMapBusiness: () => navigateTo("map-business"),
+    onShowRepository: () => navigateTo("repository"),
     onShowEventCheckIn: () => navigateTo("event-check-in"),
     onShowReports: () => navigateTo("reports"),
     onOpenProfile: () => navigateTo("profile"),
     profileKey: headerProfileKey,
+    currentWeightKg: lastWeightKg != null ? lastWeightKg : undefined,
     isIdealWeight:
-      lastWeight && idealWeight
-        ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-        Number(lastWeight) <= idealWeight.value + 0.5
+      lastWeightKg != null && idealWeight
+        ? lastWeightKg >= idealWeight.min - 0.5 &&
+        lastWeightKg <= idealWeight.value + 0.5
         : undefined,
   };
 
@@ -8588,6 +8637,7 @@ function WellnessValleyApp() {
               user={user}
               userRole={userRole}
               allowedPages={navAccessPages}
+              refreshKey={headerProfileKey}
               onBack={() => navigateTo("home")}
               onSignOut={handleSignOut}
               onProfileUpdate={(profileData) => {
@@ -9059,6 +9109,28 @@ function WellnessValleyApp() {
             <MapBusinessNavPage
               userId={user?.id || user?.UserId || user?.userId || null}
               onClose={() => navigateTo("home")}
+            />
+          </Suspense>
+        </div>
+      </KeepAlivePanel>,
+    );
+  }
+
+  if (showRepository && isFlagEnabled("ff.repository")) {
+    keepAlivePanels.push(
+      <KeepAlivePanel
+        key="ka-repository"
+        pageId="repository"
+        activeOverlayPage={activeOverlayPage}
+        className="ios-full-page bg-gray-50"
+      >
+        <Header {...sharedHeaderNavProps} activePage="repository" />
+        <div className="ios-scroll-body">
+          <Suspense
+            fallback={<LoadingSpinner message="Loading Repository..." />}
+          >
+            <RepositoryNavPage
+              userId={user?.id || user?.UserId || user?.userId || null}
             />
           </Suspense>
         </div>
@@ -9584,10 +9656,11 @@ function WellnessValleyApp() {
                 navigateTo("profile");
               }}
               profileKey={headerProfileKey}
+              currentWeightKg={lastWeightKg != null ? lastWeightKg : undefined}
               isIdealWeight={
-                lastWeight && idealWeight
-                  ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                  Number(lastWeight) <= idealWeight.value + 0.5
+                lastWeightKg != null && idealWeight
+                  ? lastWeightKg >= idealWeight.min - 0.5 &&
+                    lastWeightKg <= idealWeight.value + 0.5
                   : undefined
               }
               // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED

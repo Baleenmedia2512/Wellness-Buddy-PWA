@@ -323,8 +323,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
 
   const activeScopeLabel = useMemo(() => {
     const option = TEAM_SCOPE_OPTIONS.find((o) => o.value === teamScope);
-    if (!option) return '';
-    if (teamScope === TEAM_SCOPES.MINE) return option.label;
+    if (!option || teamScope === TEAM_SCOPES.MINE) return '';
     const count = teamScopeCounts?.[teamScope] ?? 0;
     return `${option.label} (${count})`;
   }, [teamScope, teamScopeCounts]);

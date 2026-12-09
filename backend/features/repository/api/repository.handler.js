@@ -1,0 +1,366 @@
+/**
+ * Repository use-cases — list / upload / delete / download meta.
+ */
+import { ValidationError } from '../../../shared/lib/ValidationError.js';
+import { isEnabled } from '../../../shared/lib/feature-flags.js';
+import { findByUserId } from '../../user/user.repository.js';
+import { isMileswebStorageEnabled } from '../../../shared/lib/milesweb/config.js';
+import {
+  deleteMileswebObject,
+  localFileStat,
+  putMileswebObjectFromFile,
+  readMileswebObject,
+} from '../../../shared/lib/milesweb/ftpStorage.js';
+import { isAllowedUploadKey } from '../../../shared/lib/milesweb/objectKey.js';
+import {
+  hashFileStream,
+  sniffAndValidateFile,
+  unlinkQuietly,
+} from '../../../shared/lib/storage/fileValidation.js';
+import * as repo from '../data/repository.repo.js';
+import {
+  ACCESS_PRESETS,
+  REPOSITORY_FLAG,
+  REPOSITORY_MAX_FILE_BYTES,
+  REPOSITORY_QUOTA_BYTES,
+  assertQuotaAllows,
+  buildRepositoryStorageKey,
+  canUploadRepository,
+  extensionFromFileName,
+  isAllowedRepositoryExtension,
+  listAllowedExtensions,
+  mimeForExtension,
+  normalizeAccessRule,
+  normalizeDescription,
+  positionAllowsAccess,
+  toPublicRepositoryFile,
+} from '../domain/repository.rules.js';
+import {
+  assertCanDelete,
+  assertCanUpload,
+  assertCanViewFile,
+  resolveVisibleOwnerIds,
+} from '../domain/permissions/repository.policy.js';
+
+function assertFeature() {
+  if (!isEnabled(REPOSITORY_FLAG)) {
+    throw new ValidationError(404, 'Feature not enabled');
+  }
+}
+
+function validateUserId(raw) {
+  const id = Number(raw);
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new ValidationError(400, 'userId is required');
+  }
+  return id;
+}
+
+async function loadPerson(userId) {
+  const person = await findByUserId(
+    userId,
+    '"UserId", "UserName", "Email", "Role", "EventLevel"',
+  );
+  if (!person) throw new ValidationError(404, 'Account not found');
+  return person;
+}
+
+function viewerPosition(person) {
+  return person?.EventLevel || 'GUEST';
+}
+
+export async function getRepositoryMeta({ userId: rawUserId }) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const person = await loadPerson(userId);
+  const usedBytes = await repo.sumBytesForOwner(userId);
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        canUpload: canUploadRepository(person.Role),
+        quotaBytes: REPOSITORY_QUOTA_BYTES,
+        usedBytes,
+        remainingBytes: Math.max(0, REPOSITORY_QUOTA_BYTES - usedBytes),
+        maxFileBytes: REPOSITORY_MAX_FILE_BYTES,
+        accessPresets: ACCESS_PRESETS,
+        allowedExtensions: listAllowedExtensions(),
+        defaultAccess: { mode: 'min', positionCode: 'ASSOCIATE' },
+      },
+    },
+  };
+}
+
+export async function listRepositoryFiles({
+  userId: rawUserId,
+  search,
+  extension,
+  sort,
+  limit,
+  offset,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const person = await loadPerson(userId);
+  const { ownerIds, seeAll } = await resolveVisibleOwnerIds(userId, {
+    role: person.Role,
+  });
+
+  const rows = seeAll
+    ? await repo.listAll({ search, extension, sort, limit, offset })
+    : await repo.listByOwnerIds(ownerIds, { search, extension, sort, limit, offset });
+
+  const position = viewerPosition(person);
+  const isUploaderRole = canUploadRepository(person.Role);
+  const files = [];
+  for (const row of rows) {
+    const isOwner = Number(row.ownerUserId) === userId;
+    if (!isOwner && !isUploaderRole) {
+      if (!positionAllowsAccess(position, {
+        accessMode: row.accessMode,
+        accessPositionCode: row.accessPositionCode,
+      })) {
+        continue;
+      }
+    }
+    files.push(
+      toPublicRepositoryFile(row, {
+        canDelete: isOwner || isUploaderRole,
+      }),
+    );
+  }
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        files,
+        canUpload: isUploaderRole,
+        usedBytes: await repo.sumBytesForOwner(userId),
+        quotaBytes: REPOSITORY_QUOTA_BYTES,
+      },
+    },
+  };
+}
+
+export async function uploadRepositoryFile({
+  userId: rawUserId,
+  file,
+  description,
+  accessMode,
+  accessPositionCode,
+  accessPositionCodes,
+  presetId,
+}) {
+  try {
+    assertFeature();
+    if (!isMileswebStorageEnabled()) {
+      throw new ValidationError(503, 'File storage is not configured on this server');
+    }
+    const userId = validateUserId(rawUserId);
+    const person = await loadPerson(userId);
+    assertCanUpload(person.Role);
+
+    if (!file?.filepath) throw new ValidationError(400, 'A file is required');
+    const originalName = String(file.originalFilename || file.newFilename || 'file').trim() || 'file';
+    const ext = extensionFromFileName(originalName);
+    if (!isAllowedRepositoryExtension(ext)) {
+      throw new ValidationError(
+        400,
+        `File type .${ext || '?'} is not allowed. Use: ${listAllowedExtensions().join(', ')}`,
+      );
+    }
+
+    const size = Number(file.size || 0);
+    const usedBytes = await repo.sumBytesForOwner(userId);
+    const quota = assertQuotaAllows(usedBytes, size);
+    if (!quota.ok) throw new ValidationError(400, quota.message);
+
+    const access = normalizeAccessRule({
+      mode: accessMode,
+      positionCode: accessPositionCode,
+      positionCodes: accessPositionCodes,
+      presetId,
+    });
+    if (!access.ok) throw new ValidationError(400, access.message);
+
+    const sniff = await sniffAndValidateFile(file.filepath, {
+      allowedExtensions: listAllowedExtensions(),
+      expectedExtension: ext,
+    });
+    if (!sniff.ok) {
+      throw new ValidationError(400, sniff.message);
+    }
+
+    const { sha256, sizeBytes } = await hashFileStream(file.filepath);
+    if (!sizeBytes) throw new ValidationError(400, 'File is empty');
+    const quota2 = assertQuotaAllows(usedBytes, sizeBytes);
+    if (!quota2.ok) throw new ValidationError(400, quota2.message);
+
+    const hash = sha256.slice(0, 20);
+    const verifiedExt = sniff.ext || ext;
+    const storageKey = buildRepositoryStorageKey({
+      ownerUserId: userId,
+      hash,
+      extension: verifiedExt,
+    });
+    if (!storageKey || !isAllowedUploadKey(storageKey)) {
+      throw new ValidationError(500, 'Could not build a valid storage key');
+    }
+
+    try {
+      await putMileswebObjectFromFile({ key: storageKey, tempFilePath: file.filepath });
+    } catch (err) {
+      const msg = err?.message || String(err);
+      throw new ValidationError(
+        503,
+        /certificate|TLS|SSL|ECONN|timeout|421|530/i.test(msg)
+          ? 'Could not store the file on storage. Check storage settings and try again.'
+          : `Could not store the file: ${msg}`,
+      );
+    }
+
+    let row;
+    try {
+      row = await repo.insertFile({
+        ownerUserId: userId,
+        originalFileName: originalName.slice(0, 255),
+        extension: verifiedExt,
+        mimeType: String(mimeForExtension(verifiedExt) || sniff.mime || file.mimetype || 'application/octet-stream').slice(0, 120),
+        fileSizeBytes: sizeBytes,
+        description: normalizeDescription(description),
+        storageKey,
+        accessMode: access.mode,
+        accessPositionCode: access.positionCode,
+      });
+    } catch (err) {
+      try {
+        await deleteMileswebObject(storageKey);
+      } catch {
+        /* ignore cleanup */
+      }
+      throw err;
+    }
+
+    return {
+      httpStatus: 200,
+      body: {
+        ok: true,
+        data: {
+          file: toPublicRepositoryFile(row, { canDelete: true }),
+          usedBytes: await repo.sumBytesForOwner(userId),
+          quotaBytes: REPOSITORY_QUOTA_BYTES,
+        },
+      },
+    };
+  } finally {
+    await unlinkQuietly(file?.filepath);
+  }
+}
+
+export async function deleteRepositoryFile({
+  userId: rawUserId,
+  fileId: rawFileId,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const person = await loadPerson(userId);
+  const fileId = Number(rawFileId);
+  if (!Number.isFinite(fileId) || fileId <= 0) {
+    throw new ValidationError(400, 'fileId is required');
+  }
+
+  const existing = await repo.findById(fileId);
+  assertCanDelete({
+    viewerUserId: userId,
+    viewerRole: person.Role,
+    file: existing,
+  });
+
+  const deleted = canUploadRepository(person.Role)
+    ? await repo.deleteById(fileId)
+    : await repo.deleteByIdForOwner(fileId, existing.ownerUserId);
+
+  if (!deleted) throw new ValidationError(404, 'File not found');
+
+  try {
+    await deleteMileswebObject(deleted.storageKey);
+  } catch (err) {
+    // Metadata already removed; log-equivalent via throw only if unexpected
+    if (!/550|not found|no such file/i.test(err?.message || '')) {
+      throw err;
+    }
+  }
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        deletedId: fileId,
+        usedBytes: await repo.sumBytesForOwner(userId),
+        quotaBytes: REPOSITORY_QUOTA_BYTES,
+      },
+    },
+  };
+}
+
+/**
+ * AuthZ + load bytes for download (supports up to REPOSITORY_MAX_FILE_BYTES).
+ */
+export async function prepareRepositoryDownload({
+  userId: rawUserId,
+  fileId: rawFileId,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const person = await loadPerson(userId);
+  const fileId = Number(rawFileId);
+  if (!Number.isFinite(fileId) || fileId <= 0) {
+    throw new ValidationError(400, 'fileId is required');
+  }
+
+  const file = await repo.findById(fileId);
+  await assertCanViewFile({
+    viewerUserId: userId,
+    viewerRole: person.Role,
+    viewerPositionCode: viewerPosition(person),
+    file,
+  });
+
+  if (!isMileswebStorageEnabled()) {
+    throw new ValidationError(503, 'File storage is not configured on this server');
+  }
+
+  const downloadName = file.originalFileName || `file.${file.extension || 'bin'}`;
+  const contentType = file.mimeType || mimeForExtension(file.extension);
+
+  const localStat = await localFileStat(file.storageKey);
+  if (localStat) {
+    return {
+      file,
+      isLocal: true,
+      storageKey: file.storageKey,
+      size: localStat.size,
+      downloadName,
+      contentType,
+    };
+  }
+
+  const bytes = await readMileswebObject(file.storageKey, {
+    maxBytes: REPOSITORY_MAX_FILE_BYTES,
+  });
+  if (!bytes) {
+    throw new ValidationError(404, 'File bytes not found on storage');
+  }
+
+  return {
+    file,
+    isLocal: false,
+    bytes,
+    downloadName,
+    contentType,
+  };
+}

@@ -4,6 +4,7 @@ import APP_VERSION from "../../config/version";
 import { getApiBaseUrl } from "../../config/api.config";
 import { cacheProfileUserName } from "../utils/shareUtils.js";
 import TouchFeedbackButton from "./TouchFeedbackButton";
+import FullscreenProfilePhotoViewer from "./FullscreenProfilePhotoViewer.jsx";
 import AppNavTabs from "./AppNavTabs";
 import wellnessValleyIcon from "../../assets/wellness-valley-icon.png";
 import idealWeightBadge from "../../assets/ideal-weight-badge.jpg";
@@ -22,27 +23,67 @@ import {
   communityPositionFromProfile,
   readSavedCommunityPosition,
 } from "../../features/user/domain/communityPosition";
+import {
+  buildIdealWeightBadgeState,
+  isIdealWeightProfile as isIdealWeightProfileFromDomain,
+} from "../../features/user/domain/idealWeightBadge";
 
 export function isIdealWeightProfile(profile) {
   if (!profile) return false;
-  if (profile.weightGoalMode === 'maintain') return true;
-  const h = parseFloat(profile.height);
-  const w = parseFloat(
-    profile.latestWeight != null
+  return isIdealWeightProfileFromDomain(profile);
+}
+
+function resolveBadgeStateFromProfile(profile, currentWeightKg) {
+  if (!profile) {
+    return buildIdealWeightBadgeState({});
+  }
+  const weight = currentWeightKg != null && currentWeightKg !== ''
+    ? currentWeightKg
+    : (profile.latestWeight != null
       ? profile.latestWeight
-      : (profile.weightKg != null ? profile.weightKg : profile.lastWeight)
+      : (profile.weightKg != null ? profile.weightKg : profile.lastWeight));
+  return buildIdealWeightBadgeState({
+    heightCm: profile.height,
+    currentWeightKg: weight,
+    initialWeightKg: profile.initialWeight,
+    startDate: profile.initialWeightDate || profile.herbalifeJoinedOn || null,
+    weightGoalMode: profile.weightGoalMode,
+  });
+}
+
+const EMPTY_BADGE_STATE = {
+  status: null,
+  showBadge: false,
+  showTick: false,
+  remainingKg: null,
+  estimatedDays: null,
+  daysLabel: null,
+};
+
+/**
+ * Tick is baked into the badge JPG. Cover it with a round white patch over the
+ * sticker corner only — a square patch cuts the figure/tape with a hard box edge.
+ */
+function IdealWeightTickCover({ variant = 'header' }) {
+  const style =
+    variant === 'zoom'
+      ? { width: '46%', height: '50%', right: '0%', bottom: '0%' }
+      : { width: '48%', height: '52%', right: '-2%', bottom: '-2%' };
+  return (
+    <span
+      className="pointer-events-none absolute z-[1] rounded-full bg-white"
+      style={style}
+      aria-hidden="true"
+    />
   );
-  if (!h || h < 50 || h > 250 || !w || w <= 0) return false;
-  const m = h / 100;
-  const idealMin = 19 * m * m;
-  const idealMax = 23 * m * m;
-  return w >= idealMin - 0.5 && w <= idealMax + 0.5;
 }
 
 const Header = ({
   user,
   userRole = "user",
   isIdealWeight = undefined,
+  /** Fresher home weight (from last log) — preferred over profile cache. */
+  currentWeightKg = undefined,
   onSignOut,
   onShowBackgroundHistory,
   onShowHome,
@@ -55,6 +96,7 @@ const Header = ({
   onShowCreateEvent,
   onShowPaidFeatures,
   onShowMapBusiness,
+  onShowRepository,
   onShowEventCheckIn,
   onShowReports,
   onShowWellnessScoreSetup,
@@ -86,12 +128,19 @@ const Header = ({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [avatarVersion, setAvatarVersion] = useState(getAvatarDisplayVersion);
   const [isSharingInvite, setIsSharingInvite] = useState(false);
-  const [isAtIdealWeight, setIsAtIdealWeight] = useState(() => {
+  const [idealWeightBadgeOpen, setIdealWeightBadgeOpen] = useState(false);
+  const [badgeState, setBadgeState] = useState(() => {
     const email = user?.email || user?.Email || null;
     const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
-    if (!email && !uid) return false;
+    if (!email && !uid) return EMPTY_BADGE_STATE;
     const cached = getCachedProfile({ email, userId: uid });
-    return isIdealWeightProfile(cached?.data);
+    return resolveBadgeStateFromProfile(cached?.data, currentWeightKg);
+  });
+  const [profileForBadge, setProfileForBadge] = useState(() => {
+    const email = user?.email || user?.Email || null;
+    const uid = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+    if (!email && !uid) return null;
+    return getCachedProfile({ email, userId: uid })?.data || null;
   });
   const prevProfileKeyRef = useRef(profileKey);
 
@@ -170,7 +219,8 @@ const Header = ({
             setSavedCommunityPosition(String(resolvedPos).trim());
           }
 
-          setIsAtIdealWeight(isIdealWeightProfile(data.data));
+          setProfileForBadge(data.data);
+          setBadgeState(resolveBadgeStateFromProfile(data.data, currentWeightKg));
         }
       } catch (err) {
         console.error("Error fetching user profile for header:", err);
@@ -179,6 +229,12 @@ const Header = ({
     fetchUserProfile();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: profileKey drives force-refresh
   }, [user?.email, user?.Email, user?.id, user?.UserId, user?.userId, profileKey]);
+
+  // Recompute badge when home weight updates without a full profile refetch.
+  useEffect(() => {
+    if (!profileForBadge) return;
+    setBadgeState(resolveBadgeStateFromProfile(profileForBadge, currentWeightKg));
+  }, [currentWeightKg, profileForBadge]);
 
   const phoneNumber = user?.phoneNumber || user?.PhoneNumber || user?.phone;
   const userEmail = user?.email || user?.Email || "";
@@ -293,6 +349,7 @@ const Header = ({
           onShowCreateEvent={onShowCreateEvent}
           onShowPaidFeatures={onShowPaidFeatures}
           onShowMapBusiness={onShowMapBusiness}
+          onShowRepository={onShowRepository}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
           reportsEnabled={reportsEnabled}
@@ -302,7 +359,17 @@ const Header = ({
     );
   }
 
-  const showIdealWeightLogo = isIdealWeight !== undefined ? Boolean(isIdealWeight) : isAtIdealWeight;
+  // App may pass a fresher at-ideal flag; still show progress badge when false.
+  const atIdealWeight = isIdealWeight !== undefined
+    ? Boolean(isIdealWeight)
+    : Boolean(badgeState.showTick);
+  const showIdealWeightBadge = atIdealWeight || Boolean(badgeState.showBadge);
+  const daysLabel = !atIdealWeight ? (badgeState.daysLabel || null) : null;
+  const badgeTitle = atIdealWeight
+    ? 'At Ideal Weight'
+    : (daysLabel
+      ? `About ${daysLabel.replace('d+', ' days')} to Ideal Weight`
+      : 'Working toward Ideal Weight');
 
   return (
     <header className="bg-white shadow-lg border-b-4 border-green-500 safe-top safe-left safe-right">
@@ -418,12 +485,25 @@ const Header = ({
           onShowCreateEvent={onShowCreateEvent}
           onShowPaidFeatures={onShowPaidFeatures}
           onShowMapBusiness={onShowMapBusiness}
+          onShowRepository={onShowRepository}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
           reportsEnabled={reportsEnabled}
           allowedPages={allowedPages}
         />
       </nav>
+
+      <FullscreenProfilePhotoViewer
+        isOpen={idealWeightBadgeOpen}
+        src={idealWeightBadge}
+        alt="Ideal Weight badge"
+        title={badgeTitle}
+        onClose={() => setIdealWeightBadgeOpen(false)}
+        imageWrapperClassName={!atIdealWeight ? 'bg-white' : undefined}
+        imageOverlay={
+          !atIdealWeight ? <IdealWeightTickCover variant="zoom" /> : null
+        }
+      />
     </header>
   );
 };

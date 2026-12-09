@@ -3,10 +3,31 @@
  * The API process runs on this machine, so it cannot use the server disk directly.
  * basic-ftp is loaded only when a MilesWeb FTP account is configured, so API
  * routes keep compiling on the existing R2 / MySQL-base64 path.
+ *
+ * Set MILESWEB_LOCAL_UPLOAD_DIR (e.g. .local-uploads) to store on local disk
+ * instead — needed when laptop→cPanel FTP login works but PASV/EPSV data
+ * ports time out.
  */
+import fsSync from 'fs';
+import fs from 'fs/promises';
+import path from 'path';
 import { Readable, Writable } from 'stream';
 import { isMileswebStorageEnabled, readMileswebConfig } from './config.js';
 import { isAllowedUploadKey } from './objectKey.js';
+
+function localRootDir(config = readMileswebConfig()) {
+  const root = String(config.localUploadDir || '').trim();
+  return root || null;
+}
+
+function localPathForKey(key, config = readMileswebConfig()) {
+  const root = localRootDir(config);
+  if (!root || !isAllowedUploadKey(key)) return null;
+  const absRoot = path.resolve(root);
+  const absFile = path.resolve(absRoot, ...key.split('/'));
+  if (!absFile.startsWith(absRoot + path.sep) && absFile !== absRoot) return null;
+  return absFile;
+}
 
 const existsCache = new Map();
 const inFlightExists = new Map();
@@ -94,13 +115,29 @@ async function withClient(fn, opts = {}) {
           const { Client } = await import('basic-ftp');
           client = new Client(20000);
         }
-        await client.access({
+        const accessOpts = {
           host: config.host,
           port: config.port,
           user: config.user,
           password: config.password,
           secure: config.secure,
-        });
+        };
+        // FTPS with cPanel self-signed certs (see MILESWEB_FTP_TLS_REJECT_UNAUTHORIZED).
+        if (config.secure) {
+          accessOpts.secureOptions = {
+            rejectUnauthorized: Boolean(config.tlsRejectUnauthorized),
+          };
+        }
+        await client.access(accessOpts);
+        // This host answers EPSV (229) even to PASV — force EPSV only.
+        try {
+          const transfer = await import('basic-ftp');
+          if (typeof transfer.enterPassiveModeIPv6 === 'function') {
+            client.prepareTransfer = transfer.enterPassiveModeIPv6;
+          }
+        } catch {
+          /* keep default strategies */
+        }
         return await fn(client, config);
       } catch (err) {
         lastErr = err;
@@ -127,8 +164,61 @@ export function forgetMileswebObject(key) {
   existsCache.delete(key);
 }
 
+/**
+ * Return local disk stat when local storage mode is active and the file exists.
+ * @returns {Promise<{ absFile: string, size: number, mtimeMs: number } | null>}
+ */
+export async function localFileStat(key) {
+  if (!isAllowedUploadKey(key) || !isMileswebStorageEnabled()) return null;
+  const localFile = localPathForKey(key);
+  if (!localFile) return null;
+  try {
+    const st = await fs.stat(localFile);
+    if (!st.isFile() || st.size <= 0) return null;
+    rememberMileswebObject(key);
+    return { absFile: localFile, size: st.size, mtimeMs: st.mtimeMs };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Open a readable stream directly from local disk without buffering into RAM.
+ */
+export function openMileswebReadStream(key, opts = {}) {
+  const localFile = localPathForKey(key);
+  if (!localFile) return null;
+  const streamOpts = {};
+  if (Number.isFinite(opts.start) && opts.start >= 0) streamOpts.start = opts.start;
+  if (Number.isFinite(opts.end) && opts.end >= 0) streamOpts.end = opts.end;
+  return fsSync.createReadStream(localFile, streamOpts);
+}
+
+/**
+ * Build an internal Nginx X-Accel-Redirect path when configured for local storage.
+ */
+export function getNginxAccelRedirectPath(key, env = process.env) {
+  if (!isAllowedUploadKey(key)) return null;
+  const config = readMileswebConfig(env);
+  if (!config.localUploadDir || !config.nginxAccelPrefix) return null;
+  const encoded = key.split('/').map(encodeURIComponent).join('/');
+  return `${config.nginxAccelPrefix}/${encoded}`;
+}
+
 export async function mileswebObjectExists(key, opts = {}) {
   if (!isAllowedUploadKey(key) || !isMileswebStorageEnabled()) return false;
+  const localFile = localPathForKey(key);
+  if (localFile) {
+    try {
+      const st = await fs.stat(localFile);
+      const ok = st.isFile() && st.size > 0;
+      existsCache.set(key, { ok, at: Date.now() });
+      return ok;
+    } catch {
+      existsCache.set(key, { ok: false, at: Date.now() });
+      return false;
+    }
+  }
   const cached = existsCache.get(key);
   if (cached) {
     const maxAge = cached.ok ? HIT_MS : MISS_MS;
@@ -180,6 +270,13 @@ export async function putMileswebObject({ key, body }) {
     throw new Error('Image key must stay inside the MilesWeb upload folders');
   }
   const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const localFile = localPathForKey(key);
+  if (localFile) {
+    await fs.mkdir(path.dirname(localFile), { recursive: true });
+    await fs.writeFile(localFile, bytes);
+    rememberMileswebObject(key);
+    return { key };
+  }
   await withClient(async (client, config) => {
     const full = remotePath(config, key);
     const slash = full.lastIndexOf('/');
@@ -199,8 +296,73 @@ export async function putMileswebObject({ key, body }) {
   return { key };
 }
 
+/**
+ * Move/stream a temporary upload file on disk into storage without loading
+ * the entire file into Node RAM. Uses atomic rename on the same filesystem.
+ */
+export async function putMileswebObjectFromFile({ key, tempFilePath }) {
+  if (!isAllowedUploadKey(key)) {
+    throw new Error('Image key must stay inside the MilesWeb upload folders');
+  }
+  if (!tempFilePath) {
+    throw new Error('tempFilePath is required');
+  }
+  const localFile = localPathForKey(key);
+  if (localFile) {
+    await fs.mkdir(path.dirname(localFile), { recursive: true });
+    try {
+      await fs.rename(tempFilePath, localFile);
+    } catch (err) {
+      if (err?.code === 'EXDEV') {
+        await fs.copyFile(tempFilePath, localFile);
+        await fs.unlink(tempFilePath).catch(() => {});
+      } else {
+        throw err;
+      }
+    }
+    const st = await fs.stat(localFile);
+    if (!st.isFile() || st.size <= 0) {
+      throw new Error('Stored file is empty');
+    }
+    rememberMileswebObject(key);
+    return { key, sizeBytes: st.size };
+  }
+
+  await withClient(async (client, config) => {
+    const full = remotePath(config, key);
+    const slash = full.lastIndexOf('/');
+    const dir = full.slice(0, slash);
+    await client.cd('/');
+    if (dir) await client.ensureDir(dir);
+    await client.cd('/');
+    await client.uploadFrom(fsSync.createReadStream(tempFilePath), full);
+    const size = await client.size(full);
+    if (!(Number(size) > 0)) {
+      throw new Error('MilesWeb upload did not store the file');
+    }
+  });
+  await fs.unlink(tempFilePath).catch(() => {});
+  rememberMileswebObject(key);
+  return { key };
+}
+
 export async function readMileswebObject(key, opts = {}) {
   if (!isAllowedUploadKey(key) || !isMileswebStorageEnabled()) return null;
+  const localFile = localPathForKey(key);
+  if (localFile) {
+    try {
+      const bytes = await fs.readFile(localFile);
+      const maxBytes = Number(opts.maxBytes);
+      const limit = Number.isFinite(maxBytes) && maxBytes > 0
+        ? maxBytes
+        : 8 * 1024 * 1024;
+      if (!bytes.length || bytes.length > limit) return null;
+      rememberMileswebObject(key);
+      return bytes;
+    } catch {
+      return null;
+    }
+  }
   if (!opts.clientFactory && inFlightReads.has(key)) {
     return inFlightReads.get(key);
   }
@@ -224,7 +386,11 @@ export async function readMileswebObject(key, opts = {}) {
             });
             await client.downloadTo(sink, path);
             const bytes = Buffer.concat(chunks);
-            if (!bytes.length || bytes.length > 8 * 1024 * 1024) continue;
+            const maxBytes = Number(opts.maxBytes);
+            const limit = Number.isFinite(maxBytes) && maxBytes > 0
+              ? maxBytes
+              : 8 * 1024 * 1024;
+            if (!bytes.length || bytes.length > limit) continue;
             existsCache.set(key, { ok: true, path, at: Date.now() });
             return bytes;
           } catch (err) {
@@ -250,6 +416,15 @@ export async function readMileswebObject(key, opts = {}) {
 export async function deleteMileswebObject(key) {
   if (!isAllowedUploadKey(key) || !isMileswebStorageEnabled()) return;
   forgetMileswebObject(key);
+  const localFile = localPathForKey(key);
+  if (localFile) {
+    try {
+      await fs.unlink(localFile);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    return;
+  }
   try {
     await withClient(async (client, config) => {
       await client.remove(remotePath(config, key));

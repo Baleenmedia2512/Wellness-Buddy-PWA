@@ -131,6 +131,8 @@ const UserProfilePage = ({
   onProfileUpdate,
   /** null = fail-open; object = Admin Config page-access map */
   allowedPages = null,
+  /** Bumped after Home weight save / profile photo so Current + marathon refresh. */
+  refreshKey = 0,
 }) => {
   const form = useProfileForm({ userId: user?.id || Session.getDbUserId() || null });
   const formRef = useRef(form);
@@ -150,7 +152,6 @@ const UserProfilePage = ({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [avatarVersion, setAvatarVersion] = useState(getAvatarDisplayVersion);
   const [latestWeight, setLatestWeight] = useState(null);
-  const [initialWeight, setInitialWeight] = useState(null);
   const [initialWeightDate, setInitialWeightDate] = useState(null);
   const [marathonWeightComparison, setMarathonWeightComparison] = useState(null);
   const [coachName, setCoachName] = useState('');
@@ -351,12 +352,16 @@ const UserProfilePage = ({
         bodyMetrics: (preserveDraft && currentForm?.bodyMetrics) ? currentForm.bodyMetrics : (data?.bodyMetrics || null),
         recoveredHealthIssues: keepDraftIssues ? draftIssues : serverIssues,
         serverRecoveredHealthIssues: serverIssues,
+        initialWeight: (preserveDraft && currentForm?.initialWeight)
+          ? currentForm.initialWeight
+          : (data?.initialWeight != null ? String(data.initialWeight) : ''),
       };
 
       form.reload(profileData, { preserveDraft });
       gatedBaselineRef.current = gatedSnapshotFromProfile({
         ...profileData,
         phoneNumber: profileData.phone,
+        initialWeight: data?.initialWeight != null ? data.initialWeight : null,
         hasProfileImage: Boolean(
           data?.profileImage
           || data?.avatarUrl
@@ -376,7 +381,6 @@ const UserProfilePage = ({
       setPendingProfileChange(null);
       setProfileChangeOtpMeta(null);
       setLatestWeight(data?.latestWeight ? parseFloat(data.latestWeight) : null);
-      setInitialWeight(data?.initialWeight != null ? parseFloat(data.initialWeight) : null);
       setInitialWeightDate(data?.initialWeightDate || null);
       const comparisonFromServer = data?.marathonWeightComparison || null;
       setMarathonWeightComparison(comparisonFromServer);
@@ -516,6 +520,15 @@ const UserProfilePage = ({
     }
     setIsLoading(false);
   }, [sessionEmail, sessionUserId, loadProfile]);
+
+  // Home weight save bumps refreshKey — re-fetch so Current Weight + marathon Today match.
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+    if (!sessionEmail && !sessionUserId) return;
+    loadProfile({ cacheBust: true, preserveDraft: true }).catch(() => {});
+  }, [refreshKey, sessionEmail, sessionUserId, loadProfile]);
 
   const finishSaveSuccess = useCallback(async ({ data, payload, photoExtras }) => {
     if (payload.bodyFat != null) {
@@ -1309,9 +1322,12 @@ const UserProfilePage = ({
                 <IdealWeightCards
                   height={form.height}
                   latestWeight={latestWeight}
-                  initialWeight={initialWeight}
+                  initialWeight={form.initialWeight}
                   initialWeightDate={initialWeightDate}
                   marathonWeightComparison={marathonWeightComparison}
+                  editableInitialWeight={unifiedSaveOtp}
+                  onInitialWeightChange={form.setInitialWeight}
+                  disabled={isSaving || isUploadingPhoto}
                 />
               </div>
             )}
