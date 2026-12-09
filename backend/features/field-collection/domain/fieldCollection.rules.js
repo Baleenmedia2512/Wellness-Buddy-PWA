@@ -64,6 +64,37 @@ const PHOTO_KEYS = Object.freeze(Object.keys(PHOTO_SLOT_BY_KEY));
 /** Transformation photo slots stay in schema/rules but are hidden from UI & onboarding prompts. */
 export const HIDDEN_FIELD_KEYS = Object.freeze(['photoLeft', 'photoCentre', 'photoRight']);
 
+export const INPUT_OPTIONS = Object.freeze([
+  { value: 'optional', label: 'Optional' },
+  { value: 'immediate', label: 'Immediate' },
+  { value: 'after_1_day', label: 'After 1 Day' },
+  { value: 'after_2_days', label: 'After 2 Days' },
+  { value: 'after_3_days', label: 'After 3 Days' },
+  { value: 'after_1_week', label: 'After 1 Week' },
+  { value: 'after_2_weeks', label: 'After 2 Weeks' },
+  { value: 'after_3_weeks', label: 'After 3 Weeks' },
+  { value: 'after_1_month', label: 'After 1 Month' },
+  { value: 'after_2_months', label: 'After 2 Months' },
+  { value: 'after_3_months', label: 'After 3 Months' },
+  { value: 'after_1_year', label: 'After 1 Year' },
+]);
+
+export const RECURRENCE_OPTIONS = Object.freeze([
+  { value: 'every_1_day', label: 'Every 1 Day' },
+  { value: 'every_2_days', label: 'Every 2 Days' },
+  { value: 'every_3_days', label: 'Every 3 Days' },
+  { value: 'every_1_week', label: 'Every 1 Week' },
+  { value: 'every_2_weeks', label: 'Every 2 Weeks' },
+  { value: 'every_3_weeks', label: 'Every 3 Weeks' },
+  { value: 'every_1_month', label: 'Every 1 Month' },
+  { value: 'every_2_months', label: 'Every 2 Months' },
+  { value: 'every_3_months', label: 'Every 3 Months' },
+  { value: 'every_1_year', label: 'Every 1 Year' },
+]);
+
+const INPUT_OPTION_VALUES = new Set(INPUT_OPTIONS.map((o) => o.value));
+const RECURRENCE_OPTION_VALUES = new Set(RECURRENCE_OPTIONS.map((o) => o.value));
+
 export const FIELD_LABELS = Object.freeze({
   communityPosition: 'Community Position',
   gender: 'Gender',
@@ -186,6 +217,28 @@ export function hasFieldValue(key, values = {}) {
   return false;
 }
 
+function defaultInputForPhase(phase) {
+  if (phase === 'entry') return 'immediate';
+  if (phase === 'scheduled') return 'after_1_day';
+  return 'optional';
+}
+
+function defaultRecurrenceForDays(askEveryDays) {
+  if (askEveryDays === 3) return 'every_3_days';
+  if (askEveryDays === 2) return 'every_2_days';
+  return 'every_1_day';
+}
+
+function normalizeInputOption(raw, fallback) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  return INPUT_OPTION_VALUES.has(value) ? value : fallback;
+}
+
+function normalizeRecurrenceOption(raw, fallback) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  return RECURRENCE_OPTION_VALUES.has(value) ? value : fallback;
+}
+
 export function defaultFieldConfig(key) {
   if (HIDDEN_FIELD_KEYS.includes(key)) {
     return {
@@ -198,6 +251,8 @@ export function defaultFieldConfig(key) {
       maxSkips: 0,
       mustFillWithinDays: null,
       locked: false,
+      input: 'optional',
+      recurrence: 'every_1_day',
     };
   }
   if (PROFILE_INTRO_KEYS.includes(key)) {
@@ -211,6 +266,8 @@ export function defaultFieldConfig(key) {
       maxSkips: 0,
       mustFillWithinDays: null,
       locked: false,
+      input: 'optional',
+      recurrence: 'every_1_day',
     };
   }
   const scheduled = SCHEDULED_DEFAULTS[key];
@@ -225,6 +282,8 @@ export function defaultFieldConfig(key) {
       maxSkips: DEFAULT_MAX_SKIPS,
       mustFillWithinDays: scheduledMustFillDays(scheduled.askEveryDays),
       locked: false,
+      input: defaultInputForPhase('scheduled'),
+      recurrence: defaultRecurrenceForDays(scheduled.askEveryDays),
     };
   }
   return {
@@ -237,6 +296,8 @@ export function defaultFieldConfig(key) {
     maxSkips: 0,
     mustFillWithinDays: null,
     locked: false,
+    input: defaultInputForPhase('entry'),
+    recurrence: 'every_1_day',
   };
 }
 
@@ -295,6 +356,10 @@ export function normalizeFieldPolicy(input) {
       ? row.audience
       : base.audience;
     const positions = normalizePositions(row.positions === undefined ? base.positions : row.positions);
+    const customSchedule = {
+      input: normalizeInputOption(row.input, base.input ?? defaultInputForPhase(phase)),
+      recurrence: normalizeRecurrenceOption(row.recurrence, base.recurrence ?? 'every_1_day'),
+    };
     if (phase === 'entry' || phase === 'profile') {
       return {
         ...base,
@@ -305,6 +370,7 @@ export function normalizeFieldPolicy(input) {
         maxSkips: 0,
         mustFillWithinDays: null,
         locked: false,
+        ...customSchedule,
       };
     }
     const askEveryDays = clampInt(row.askEveryDays, 1, 365, base.askEveryDays ?? 1);
@@ -330,6 +396,7 @@ export function normalizeFieldPolicy(input) {
       maxSkips,
       mustFillWithinDays,
       locked: false,
+      ...customSchedule,
     };
   });
 }
