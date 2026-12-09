@@ -332,12 +332,12 @@ export function FoodRow({
   } = presentation;
   const isWater = activityType === DIARY_FOOD_ACTIVITY.WATER;
   const isAfresh = activityType === DIARY_FOOD_ACTIVITY.AFRESH;
+  const foodItems = Array.isArray(foodData.detailedItems) ? foodData.detailedItems : [];
   const viewerLangId = useViewerFoodLang();
   const displayMealName = (isWater || isAfresh)
     ? mealName
     : (formatBilingualFoodList(foodItems.length > 0 ? foodItems : mealName, viewerLangId) || mealName);
   const showNutritionShare = !isWater && !isAfresh;
-  const foodItems = Array.isArray(foodData.detailedItems) ? foodData.detailedItems : [];
   const shareMealName = foodItems
     .map((item) => String(item?.name || '').trim())
     .filter(Boolean)
