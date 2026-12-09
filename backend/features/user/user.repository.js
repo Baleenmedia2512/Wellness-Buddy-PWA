@@ -1195,3 +1195,27 @@ export async function getUserContextData(userId) {
       .limit(3),
   ]);
 }
+
+/**
+ * Earliest weight record on or after the user's community join date (`YYYY-MM-DD`).
+ */
+export async function getWeightAtCommunityJoin(userId, communityJoinDate) {
+  const uid = Number.parseInt(String(userId), 10);
+  if (!Number.isFinite(uid) || uid < 1 || !communityJoinDate) return null;
+
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from('weight_records_table')
+    .select('Weight, CreatedAt')
+    .eq('UserId', uid)
+    .or('IsDeleted.is.null,IsDeleted.eq.false,IsDeleted.eq.0')
+    .gte('CreatedAt', `${String(communityJoinDate).slice(0, 10)} 00:00:00`)
+    .order('CreatedAt', { ascending: true })
+    .limit(1);
+
+  if (error || !Array.isArray(data) || data.length === 0) return null;
+  const row = data[0];
+  const weightKg = row?.Weight != null ? parseFloat(row.Weight) : null;
+  if (!Number.isFinite(weightKg)) return null;
+  return { weightKg, date: row.CreatedAt || null };
+}

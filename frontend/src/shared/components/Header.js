@@ -411,7 +411,7 @@ const Header = ({
 
         {/* Actions: Ideal Weight badge, WhatsApp invite share & Profile avatar */}
         <div className="flex items-center gap-1 xs:gap-1.5 sm:gap-2.5 flex-shrink-0">
-          {showIdealWeightLogo && (
+          {showIdealWeightBadge && (
             <span
               className="inline-flex items-center justify-center aspect-square h-8 w-8 xs:h-8.5 xs:w-8.5 sm:h-9.5 sm:w-9.5 shrink-0 p-0"
               title="At Ideal Weight"

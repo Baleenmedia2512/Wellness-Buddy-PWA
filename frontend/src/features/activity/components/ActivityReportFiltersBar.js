@@ -174,7 +174,7 @@ export default function ActivityReportFiltersBar({
                   disabled={busy}
                   className={SELECT_CLASS}
                 >
-                  {ACTIVITY_REPORT_teamScopeOptions.map(({ value, label }) => {
+                  {teamScopeOptions.map(({ value, label }) => {
                     const count = teamScopeCounts?.[value] ?? 0;
                     return (
                       <option key={value} value={value}>
