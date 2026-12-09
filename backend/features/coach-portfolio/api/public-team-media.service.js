@@ -15,8 +15,6 @@ import {
 } from '../domain/public-team-media.rules.js';
 import logger from '../../../shared/lib/logger.js';
 
-/** Cache shorter than email signed URL (7d) so visitors refresh links often enough. */
-const TEAM_MEDIA_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 const MEDIA_PROBE_TIMEOUT_MS = 4000;
 
 export function portfolioTeamMediaCacheKey(coachUserId) {
@@ -60,18 +58,14 @@ async function isReachableMediaUrl(url) {
 }
 
 /**
- * Keep What We Do cards only when every present image URL actually loads.
+ * Keep What We Do cards only when the single collage/manual image URL loads.
  * @param {{ whatWeSay: object[], whatWeDo: object[] }} media
  */
 async function filterReachableTeamMedia(media) {
   const whatWeDo = [];
   for (const item of media.whatWeDo || []) {
-    const checks = [];
-    if (item.beforeImageUrl) checks.push(isReachableMediaUrl(item.beforeImageUrl));
-    if (item.afterImageUrl) checks.push(isReachableMediaUrl(item.afterImageUrl));
-    if (!checks.length) continue;
-    const results = await Promise.all(checks);
-    if (results.every(Boolean)) whatWeDo.push(item);
+    if (!item.imageUrl) continue;
+    if (await isReachableMediaUrl(item.imageUrl)) whatWeDo.push(item);
   }
 
   const whatWeSay = [];
@@ -91,13 +85,9 @@ export async function getPublicTeamMediaForCoach(coachUserId) {
   const id = Number(coachUserId);
   if (!Number.isFinite(id) || id <= 0) return emptyPublicTeamMedia();
 
-  const key = portfolioTeamMediaCacheKey(id);
-  const hit = cache.get(key);
-  if (hit && typeof hit === 'object') return hit;
-
   try {
-    // Owner → uplines → full downline. No display-consent gate; only
-    // coach-verified photos/videos are eligible.
+    // Always fetch fresh from DB so deletes/uploads/city/weight edits reflect
+    // immediately even when /api and /coach run in separate Passenger processes.
     const rows = await testimonialsRepo.listForPublicPortfolio(id);
     const candidates = selectPublicTeamMediaCandidates(rows);
     const signed = await signPublicTeamMedia(candidates, {
@@ -120,7 +110,6 @@ export async function getPublicTeamMediaForCoach(coachUserId) {
       doCandidates: candidates.doCandidates.length,
       doReachable: media.whatWeDo.length,
     });
-    cache.set(key, media, TEAM_MEDIA_CACHE_TTL_MS);
     return media;
   } catch (err) {
     logger.warn('[coach-portfolio.public-team-media] failed', {

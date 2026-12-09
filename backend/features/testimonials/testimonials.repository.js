@@ -673,11 +673,72 @@ export async function listForPublicPortfolio(coachId) {
     });
   }
 
-  return [
+  const merged = [
     ...(ownerRow ? [{ ...ownerRow, publicBand: 'owner' }] : []),
     ...uplineRows.map((entry) => entry.row),
     ...downlineRows,
   ];
+  await attachEventYourCityToPortfolioRows(merged);
+  return merged;
+}
+
+/**
+ * Batch Living city (EventYourCity) onto public portfolio rows without widening
+ * reporting hierarchy TEAM_USER_SELECT globally.
+ * @param {Array<{ user?: object }>} rows
+ */
+export async function attachEventYourCityToPortfolioRows(rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
+  const ids = [];
+  for (const row of rows) {
+    const id = Number(row?.user?.UserId || row?.user?.userId);
+    if (Number.isFinite(id) && id > 0) ids.push(id);
+  }
+  const cityByUserId = await fetchEventYourCityByUserIds(ids);
+  for (const row of rows) {
+    if (!row?.user) continue;
+    const id = Number(row.user.UserId || row.user.userId);
+    if (!Number.isFinite(id) || !cityByUserId.has(id)) continue;
+    const city = cityByUserId.get(id);
+    row.user.EventYourCity = city;
+    row.user.eventYourCity = city;
+  }
+}
+
+/**
+ * @param {number[]} userIds
+ * @returns {Promise<Map<number, string|null>>}
+ */
+export async function fetchEventYourCityByUserIds(userIds) {
+  const ids = [...new Set((userIds || []).map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0))];
+  const map = new Map();
+  if (!ids.length) return map;
+
+  const db = getMysqlClient();
+  try {
+    const { data, error } = await db
+      .from('team_table')
+      .select('"UserId", "EventYourCity"')
+      .in('UserId', ids);
+    if (error) {
+      if (/EventYourCity|Unknown column|1054|column/i.test(String(error?.message || error || ''))) {
+        return map;
+      }
+      throw error;
+    }
+    for (const row of (data || [])) {
+      const id = Number(row.UserId);
+      if (!Number.isFinite(id)) continue;
+      const raw = row.EventYourCity;
+      map.set(id, raw == null || String(raw).trim() === '' ? null : String(raw).trim());
+    }
+  } catch (err) {
+    if (/EventYourCity|Unknown column|1054|column/i.test(String(err?.message || err || ''))) {
+      return map;
+    }
+    throw err;
+  }
+  return map;
 }
 
 /**
@@ -692,10 +753,27 @@ export async function loadCoCoachTestimonialRow(userId) {
   const db = getMysqlClient();
   const { data, error } = await db
     .from('team_table')
-    .select('"UserId", "UserName", "PhoneNumber", "Status"')
+    .select('"UserId", "UserName", "PhoneNumber", "Status", "EventYourCity"')
     .eq('"UserId"', id)
     .limit(1);
-  if (error) throw error;
+  if (error) {
+    // Older DBs without EventYourCity — fall back so portfolio still loads.
+    if (!/EventYourCity|Unknown column|1054|column/i.test(String(error?.message || error || ''))) {
+      throw error;
+    }
+    const fallback = await db
+      .from('team_table')
+      .select('"UserId", "UserName", "PhoneNumber", "Status"')
+      .eq('"UserId"', id)
+      .limit(1);
+    if (fallback.error) throw fallback.error;
+    const userFb = Array.isArray(fallback.data) ? fallback.data[0] : null;
+    if (!userFb || !isActiveTeamStatus(userFb.Status)) return null;
+    const [rowFb] = await attachLatestTestimonialRows([{ ...userFb, EventYourCity: null }]);
+    if (!rowFb) return null;
+    await mergeProfileTransformationPhotosIntoRows([rowFb]);
+    return rowFb;
+  }
   const user = Array.isArray(data) ? data[0] : null;
   if (!user || !isActiveTeamStatus(user.Status)) return null;
 

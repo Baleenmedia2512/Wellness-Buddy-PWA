@@ -1,10 +1,10 @@
 /**
  * Map coach (owner + uplines + downline) testimonials → public website media sections.
  * What We Say  = coach-verified health videos
- * What We Do   = coach-verified before/after photos
+ * What We Do   = coach-verified collage_before / manual_before single images
+ *                ranked by |weight change| (loss or gain)
  *
- * No member display-consent gate. Rows arrive ordered owner → uplines → downline,
- * so the owner and uplines are never cut off by the per-section limits.
+ * No member display-consent gate.
  */
 
 export const PUBLIC_MEDIA_BANDS = Object.freeze({
@@ -18,6 +18,9 @@ export const PUBLIC_TEAM_MEDIA_LIMITS = Object.freeze({
   whatWeDo: 12,
 });
 
+/** Collage / manual single-slot before path (excludes classic before_*.jpg pairs). */
+const COLLAGE_OR_MANUAL_BEFORE_RE = /(?:^|\/)(?:collage|manual)_before/i;
+
 function isVerifiedPhoto(row) {
   return String(row?.status || '') === 'verified';
 }
@@ -29,6 +32,53 @@ function isVerifiedHealthVideo(row) {
 
 function isVideoOnlyPlaceholder(path) {
   return typeof path === 'string' && path.endsWith('_video_only_placeholder.jpg');
+}
+
+/**
+ * @param {string|null|undefined} path
+ * @returns {boolean}
+ */
+export function isCollageOrManualBeforePath(path) {
+  return typeof path === 'string' && COLLAGE_OR_MANUAL_BEFORE_RE.test(path.trim());
+}
+
+/**
+ * @param {unknown} beforeWeightKg
+ * @param {unknown} afterWeightKg
+ * @returns {number|null} absolute kg change, or null if either weight missing/invalid
+ */
+export function absWeightChangeKg(beforeWeightKg, afterWeightKg) {
+  if (beforeWeightKg == null || afterWeightKg == null || beforeWeightKg === '' || afterWeightKg === '') {
+    return null;
+  }
+  const before = Number(beforeWeightKg);
+  const after = Number(afterWeightKg);
+  if (!Number.isFinite(before) || !Number.isFinite(after)) return null;
+  return Math.abs(before - after);
+}
+
+function livingCityFromUser(user) {
+  const raw = user?.EventYourCity ?? user?.eventYourCity ?? null;
+  if (raw == null) return '';
+  const trimmed = String(raw).trim();
+  if (!trimmed || /^other\s*city$/i.test(trimmed)) return '';
+  return trimmed;
+}
+
+/**
+ * Rank What We Do by largest |weight change|; missing weights last.
+ * @param {object[]} candidates
+ * @returns {object[]}
+ */
+export function sortWhatWeDoByAbsWeightChange(candidates) {
+  return [...(candidates || [])].sort((a, b) => {
+    const da = absWeightChangeKg(a.beforeWeightKg, a.afterWeightKg);
+    const db = absWeightChangeKg(b.beforeWeightKg, b.afterWeightKg);
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db - da;
+  });
 }
 
 /**
@@ -48,7 +98,6 @@ export function selectPublicTeamMediaCandidates(rows) {
     const userId = Number(user.UserId || user.userId || t.user_id || t.userId) || null;
     const userName = String(user.UserName || user.userName || 'Member').trim() || 'Member';
     const beforePath = t.before_image_path || t.beforeImagePath || null;
-    const afterPath = t.after_image_path || t.afterImagePath || null;
     const healthPath = t.health_video_path || t.healthVideoPath || null;
 
     if (isVerifiedHealthVideo(t) && healthPath) {
@@ -62,25 +111,25 @@ export function selectPublicTeamMediaCandidates(rows) {
 
     if (
       isVerifiedPhoto(t)
+      && isCollageOrManualBeforePath(beforePath)
       && !isVideoOnlyPlaceholder(beforePath)
-      && (beforePath || afterPath)
     ) {
       doCandidates.push({
         userId,
         band,
-        memberName: userName,
-        beforeImagePath: beforePath,
-        afterImagePath: afterPath,
+        livingCity: livingCityFromUser(user),
+        imagePath: beforePath,
         beforeWeightKg: t.before_weight_kg ?? t.beforeWeightKg ?? null,
         afterWeightKg: t.after_weight_kg ?? t.afterWeightKg ?? null,
-        durationText: t.duration_text || t.durationText || '',
       });
     }
   }
 
+  const rankedDo = sortWhatWeDoByAbsWeightChange(doCandidates);
+
   return {
     sayCandidates: sayCandidates.slice(0, PUBLIC_TEAM_MEDIA_LIMITS.whatWeSay),
-    doCandidates: doCandidates.slice(0, PUBLIC_TEAM_MEDIA_LIMITS.whatWeDo),
+    doCandidates: rankedDo.slice(0, PUBLIC_TEAM_MEDIA_LIMITS.whatWeDo),
   };
 }
 
@@ -106,20 +155,15 @@ export async function signPublicTeamMedia(candidates, signers) {
 
   const whatWeDo = [];
   for (const item of candidates.doCandidates || []) {
-    const [beforeImageUrl, afterImageUrl] = await Promise.all([
-      item.beforeImagePath ? signers.signImage(item.beforeImagePath) : Promise.resolve(null),
-      item.afterImagePath ? signers.signImage(item.afterImagePath) : Promise.resolve(null),
-    ]);
-    if (!beforeImageUrl && !afterImageUrl) continue;
+    const imageUrl = item.imagePath ? await signers.signImage(item.imagePath) : null;
+    if (!imageUrl) continue;
     whatWeDo.push({
       userId: item.userId,
       band: item.band || PUBLIC_MEDIA_BANDS.downline,
-      memberName: item.memberName,
-      beforeImageUrl,
-      afterImageUrl,
+      livingCity: item.livingCity || '',
+      imageUrl,
       beforeWeightKg: item.beforeWeightKg,
       afterWeightKg: item.afterWeightKg,
-      durationText: item.durationText || '',
     });
   }
 

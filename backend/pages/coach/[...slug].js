@@ -252,11 +252,12 @@ export async function getServerSideProps({ params, req }) {
   let teamMedia = emptyPublicTeamMedia();
   try {
     teamMedia = await getPublicTeamMediaForCoach(row.userId);
-    // Coach + uplines stay in front; downline is shuffled per request (SSR-stable for hydration).
+    // What We Say: coach + uplines first; downline shuffled per request.
+    // What We Do: keep API order (|weight change| desc — collage/manual only).
     teamMedia = {
       ...teamMedia,
       whatWeSay: orderPublicMedia(teamMedia.whatWeSay),
-      whatWeDo: orderPublicMedia(teamMedia.whatWeDo),
+      whatWeDo: Array.isArray(teamMedia.whatWeDo) ? teamMedia.whatWeDo : [],
     };
   } catch {
     teamMedia = emptyPublicTeamMedia();
@@ -559,6 +560,7 @@ export default function CoachPortfolioPage({
     publicRatingProp && publicRatingProp.count > 0 ? publicRatingProp : null,
   );
   const [myRating, setMyRating] = useState(0);
+  const [hasRated, setHasRated] = useState(false);
   const [ratingBusy, setRatingBusy] = useState(false);
   const [ratingNote, setRatingNote] = useState('');
   const [lightboxIndex, setLightboxIndex] = useState(null);
@@ -605,9 +607,27 @@ export default function CoachPortfolioPage({
       .trim();
     return [locality, city].filter(Boolean).join(', ') || city || placeShort || null;
   })();
+  const ratingStorageKey = `wv_coach_rated:${String(publicSlug || page?.slug || '').trim().toLowerCase()}`;
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(ratingStorageKey);
+      if (saved) {
+        setHasRated(true);
+        const n = Number(saved);
+        if (Number.isFinite(n) && n >= 1 && n <= 5) setMyRating(n);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }, [ratingStorageKey]);
+
   const submitPublicRating = async (stars) => {
     const slug = String(publicSlug || page?.slug || '').trim();
     if (!slug || ratingBusy) return;
+    if (hasRated) {
+      setRatingNote('Already rated');
+      return;
+    }
     setRatingBusy(true);
     setRatingNote('');
     setMyRating(stars);
@@ -618,11 +638,19 @@ export default function CoachPortfolioPage({
         body: JSON.stringify({ publicSlug: slug, rating: stars }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        setHasRated(true);
+        try { window.localStorage.setItem(ratingStorageKey, String(stars)); } catch { /* ignore */ }
+        setRatingNote(json?.message || 'Already rated');
+        return;
+      }
       if (!res.ok || !json?.ok) {
         throw new Error(json?.message || 'Could not save rating');
       }
       const summary = json?.data?.summary || null;
       if (summary && summary.count > 0) setHeroRating(summary);
+      setHasRated(true);
+      try { window.localStorage.setItem(ratingStorageKey, String(stars)); } catch { /* ignore */ }
       setRatingNote('Thanks for your rating');
     } catch (err) {
       setRatingNote(err?.message || 'Could not save rating');
@@ -640,7 +668,8 @@ export default function CoachPortfolioPage({
   const hasTransformations = Array.isArray(page.transformations) && page.transformations.length > 0;
   const whatWeSay = Array.isArray(teamMedia?.whatWeSay) ? teamMedia.whatWeSay : [];
   const whatWeDo = Array.isArray(teamMedia?.whatWeDo) ? teamMedia.whatWeDo : [];
-  const hasWhatWeSay = whatWeSay.length > 0;
+  // Temporarily hidden — restore to `whatWeSay.length > 0` to re-enable What We Say.
+  const hasWhatWeSay = false;
   const hasWhatWeDo = whatWeDo.length > 0;
   // Always coach profile name in hero (even when a centre is linked).
   const bizTitle = buildCoachVisibleHeading(page);
@@ -1582,7 +1611,7 @@ export default function CoachPortfolioPage({
                 <div className="section-head center">
                   <p className="do-kicker">Transformations</p>
                   <h2>What We Do</h2>
-                  <p className="panel-sub do-sub">Real results from our community — before &amp; after</p>
+                  <p className="panel-sub do-sub">Real results from our community</p>
                 </div>
                 <MediaCarousel
                   items={whatWeDo}
@@ -1592,44 +1621,26 @@ export default function CoachPortfolioPage({
                   label="transformations"
                   renderItem={(item, idx) => (
                     <article
-                      key={`do-${item.userId}-${item.beforeImageUrl || item.afterImageUrl}-${idx}`}
+                      key={`do-${item.userId}-${item.imageUrl}-${idx}`}
                       className="do-transform-card"
                     >
-                      <div className="do-transform-pair">
-                        {item.beforeImageUrl ? (
-                          <figure className="do-shot">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={item.beforeImageUrl}
-                              alt={`${item.memberName || 'Member'} before${placeAlt ? ` — ${placeAlt}` : ''}`}
-                              loading="lazy"
-                            />
-                            <span className="do-shot-badge">Before</span>
-                          </figure>
-                        ) : null}
-                        {item.beforeImageUrl && item.afterImageUrl ? (
-                          <span className="do-pair-arrow" aria-hidden="true">→</span>
-                        ) : null}
-                        {item.afterImageUrl ? (
-                          <figure className="do-shot do-shot-after">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={item.afterImageUrl}
-                              alt={`${item.memberName || 'Member'} after${placeAlt ? ` — ${placeAlt}` : ''}`}
-                              loading="lazy"
-                            />
-                            <span className="do-shot-badge do-shot-badge-after">After</span>
-                          </figure>
-                        ) : null}
-                      </div>
-                      <div className="do-transform-meta">
-                        <div className="do-transform-who">
-                          {item.memberName ? <p className="do-transform-name">{item.memberName}</p> : null}
-                          {item.durationText ? (
-                            <span className="do-transform-duration">{item.durationText}</span>
-                          ) : null}
+                      {item.imageUrl ? (
+                        <figure className="do-shot do-shot-single">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.imageUrl}
+                            alt={`Transformation${item.livingCity ? ` — ${item.livingCity}` : ''}${placeAlt ? ` — ${placeAlt}` : ''}`}
+                            loading="lazy"
+                          />
+                        </figure>
+                      ) : null}
+                      {item.livingCity && !/^other\s*city$/i.test(String(item.livingCity).trim()) ? (
+                        <div className="do-transform-meta">
+                          <div className="do-transform-who">
+                            <p className="do-transform-city">{`From ${item.livingCity}`}</p>
+                          </div>
                         </div>
-                      </div>
+                      ) : null}
                     </article>
                   )}
                 />
@@ -2610,8 +2621,9 @@ img { max-width: 100%; }
   font-size: clamp(28px, 6vw, 42px);
   font-weight: 600;
   font-style: italic;
+  text-transform: uppercase;
   line-height: 1.08;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
   color: var(--forest-deep);
   text-wrap: balance;
 }
@@ -3480,31 +3492,8 @@ img { max-width: 100%; }
   padding: 12px 12px 14px;
   box-shadow: 0 14px 34px rgba(20, 54, 40, 0.08);
   min-width: 0;
-}
-.do-transform-pair {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  align-items: stretch;
-}
-.do-pair-arrow {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  z-index: 2;
-  transform: translate(-50%, -50%);
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  background: var(--botanical);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  font-weight: 700;
-  box-shadow: 0 8px 18px rgba(27, 77, 62, 0.28);
-  pointer-events: none;
+  display: flex;
+  flex-direction: column;
 }
 .do-shot {
   position: relative;
@@ -3513,32 +3502,18 @@ img { max-width: 100%; }
   overflow: hidden;
   background: rgba(45, 106, 79, 0.06);
 }
-.do-shot-after {
-  box-shadow: inset 0 0 0 2px rgba(45, 106, 79, 0.18);
-}
-.do-shot img {
+.do-shot-single {
   width: 100%;
-  aspect-ratio: 3 / 4;
-  object-fit: cover;
-  object-position: center top;
+  height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.do-shot-single img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
-}
-.do-shot-badge {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #fff;
-  background: rgba(26, 42, 34, 0.72);
-  backdrop-filter: blur(6px);
-}
-.do-shot-badge-after {
-  background: rgba(45, 106, 79, 0.88);
 }
 .do-transform-meta {
   margin-top: 12px;
@@ -3547,26 +3522,17 @@ img { max-width: 100%; }
 .do-transform-who {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-.do-transform-name {
+.do-transform-city {
   margin: 0;
   font-weight: 700;
   color: var(--forest-deep);
   font-size: 14px;
-}
-.do-transform-duration {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(45, 106, 79, 0.1);
-  color: var(--botanical);
-  font-size: 11px;
-  font-weight: 700;
   letter-spacing: 0.02em;
+  text-align: center;
 }
 
 .ratings-section {
@@ -4293,8 +4259,8 @@ img { max-width: 100%; }
   .say-video { max-height: 250px; object-fit: contain; }
   .say-video-card { padding: 8px; }
   .do-transform-card { padding: 10px 10px 12px; }
-  /* 4:5 (not square) so heads/feet are not chopped; top-anchored keeps faces. */
-  .do-shot img { aspect-ratio: 4 / 5; }
+  /* Uniform height across all cards; object-fit: contain avoids cropping. */
+  .do-shot-single { height: 380px; }
 }
 
 @media (min-width: 980px) {
