@@ -12,58 +12,12 @@ function formatDisplayTime(hhmmss) {
   return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
 }
 
-const COUNTRY_CODES = [
-  { code: 'IN', dial: '+91', label: '🇮🇳 +91' },
-  { code: 'US', dial: '+1', label: '🇺🇸 +1' },
-  { code: 'GB', dial: '+44', label: '🇬🇧 +44' },
-  { code: 'AE', dial: '+971', label: '🇦🇪 +971' },
-  { code: 'SA', dial: '+966', label: '🇸🇦 +966' },
-  { code: 'SG', dial: '+65', label: '🇸🇬 +65' },
-  { code: 'MY', dial: '+60', label: '🇲🇾 +60' },
-  { code: 'AU', dial: '+61', label: '🇦🇺 +61' },
-  { code: 'NZ', dial: '+64', label: '🇳🇿 +64' },
-  { code: 'QA', dial: '+974', label: '🇶🇦 +974' },
-  { code: 'KW', dial: '+965', label: '🇰🇼 +965' },
-  { code: 'OM', dial: '+968', label: '🇴🇲 +968' },
-  { code: 'BH', dial: '+973', label: '🇧🇭 +973' },
-  { code: 'LK', dial: '+94', label: '🇱🇰 +94' },
-  { code: 'NP', dial: '+977', label: '🇳🇵 +977' },
-  { code: 'BD', dial: '+880', label: '🇧🇩 +880' },
-  { code: 'PK', dial: '+92', label: '🇵🇰 +92' },
-  { code: 'DE', dial: '+49', label: '🇩🇪 +49' },
-  { code: 'FR', dial: '+33', label: '🇫🇷 +33' },
-  { code: 'IT', dial: '+39', label: '🇮🇹 +39' },
-  { code: 'ES', dial: '+34', label: '🇪🇸 +34' },
-  { code: 'NL', dial: '+31', label: '🇳🇱 +31' },
-  { code: 'CH', dial: '+41', label: '🇨🇭 +41' },
-  { code: 'JP', dial: '+81', label: '🇯🇵 +81' },
-  { code: 'KR', dial: '+82', label: '🇰🇷 +82' },
-  { code: 'CN', dial: '+86', label: '🇨🇳 +86' },
-  { code: 'HK', dial: '+852', label: '🇭🇰 +852' },
-  { code: 'ID', dial: '+62', label: '🇮🇩 +62' },
-  { code: 'TH', dial: '+66', label: '🇹🇭 +66' },
-  { code: 'PH', dial: '+63', label: '🇵🇭 +63' },
-  { code: 'VN', dial: '+84', label: '🇻🇳 +84' },
-  { code: 'ZA', dial: '+27', label: '🇿🇦 +27' },
-  { code: 'NG', dial: '+234', label: '🇳🇬 +234' },
-  { code: 'KE', dial: '+254', label: '🇰🇪 +254' },
-  { code: 'BR', dial: '+55', label: '🇧🇷 +55' },
-  { code: 'MX', dial: '+52', label: '🇲🇽 +52' },
-];
-
 function normalizePhoneInput(value) {
   return String(value || '').replace(/\D/g, '').slice(0, 15);
 }
 
-function normalizeDialInput(value) {
-  const digits = String(value || '').replace(/\D/g, '').slice(0, 4);
-  return digits ? `+${digits}` : '+';
-}
-
 export default function ClubAttendancePage() {
   const [name, setName] = useState('');
-  const [countrySelect, setCountrySelect] = useState('+91');
-  const [customDial, setCustomDial] = useState('+');
   const [phone, setPhone] = useState('');
   const [sponsorQuery, setSponsorQuery] = useState('');
   const [sponsorOptions, setSponsorOptions] = useState([]);
@@ -160,27 +114,21 @@ export default function ClubAttendancePage() {
     setError('');
 
     const cleanName = name.trim();
-    const effectiveDial = countrySelect === 'OTHER' ? customDial.trim() : countrySelect;
     const digits = phone.replace(/\D/g, '');
-    const fullDigitsCount = effectiveDial.replace(/\D/g, '').length + digits.length;
     if (cleanName.length < 2) {
       setError('Please enter your name (at least 2 characters).');
       return;
     }
-    if (!/^\+\d{1,4}$/.test(effectiveDial)) {
-      setError('Please enter a valid country code (for example +91).');
-      return;
-    }
-    if (digits.length < 5 || fullDigitsCount < 6 || fullDigitsCount > 15) {
+    if (digits.length < 5 || digits.length + 2 > 15) {
       setError('Please enter a valid mobile number.');
       return;
     }
     if (!selectedSponsor?.userId) {
-      setError('Please search and select your sponsor.');
+      setError('Please search and select who invited you.');
       return;
     }
 
-    const fullPhone = `${effectiveDial}${digits}`;
+    const fullPhone = `+91${digits}`;
     setSubmitting(true);
     try {
       const res = await fetch('/api/activity/qr-attendance', {
@@ -307,53 +255,20 @@ export default function ClubAttendancePage() {
                   Mobile Number <span className="req">*</span>
                 </label>
                 <div className="phoneGroup">
-                  <div className="countrySelectWrap">
-                    <select
-                      aria-label="Country code"
-                      value={countrySelect}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setCountrySelect(val);
-                        if (val === 'OTHER' && !/^\+\d+$/.test(customDial)) {
-                          setCustomDial('+');
-                        }
-                      }}
-                      className="countrySelect"
-                    >
-                      {COUNTRY_CODES.map((c) => (
-                        <option key={`${c.code}-${c.dial}`} value={c.dial}>
-                          {c.label}
-                        </option>
-                      ))}
-                      <option value="OTHER">🌐 +</option>
-                    </select>
+                  <div className="countryBadge" aria-label="India +91">
                     <svg
-                      className="countryChevron"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
+                      className="indiaFlag"
+                      viewBox="0 0 24 16"
                       aria-hidden="true"
                     >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2.2}
-                        d="M19 9l-7 7-7-7"
-                      />
+                      <rect width="24" height="5.33" y="0" fill="#FF9933" />
+                      <rect width="24" height="5.34" y="5.33" fill="#FFFFFF" />
+                      <rect width="24" height="5.33" y="10.67" fill="#138808" />
+                      <circle cx="12" cy="8" r="1.9" fill="none" stroke="#000080" strokeWidth="0.7" />
+                      <circle cx="12" cy="8" r="0.4" fill="#000080" />
                     </svg>
+                    <span>+91</span>
                   </div>
-                  {countrySelect === 'OTHER' && (
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      aria-label="Custom country code"
-                      value={customDial}
-                      onChange={(e) => setCustomDial(normalizeDialInput(e.target.value))}
-                      placeholder="+Code"
-                      maxLength={5}
-                      className="customDialInput"
-                    />
-                  )}
                   <input
                     id="att-phone"
                     type="tel"
@@ -371,11 +286,8 @@ export default function ClubAttendancePage() {
 
               <div className="field" ref={dropdownRef}>
                 <label htmlFor="att-sponsor" className="label">
-                  Select Sponsor <span className="req">*</span>
+                  Invited By <span className="req">*</span>
                 </label>
-                <p className="fieldHint">
-                  Search by name, email, phone number, or Herbalife ID
-                </p>
                 {selectedSponsor ? (
                   <div className="selectedSponsorCard">
                     <div className="sponsorAvatar sponsorAvatarActive">
@@ -428,7 +340,7 @@ export default function ClubAttendancePage() {
                         onFocus={() => {
                           if (sponsorOptions.length > 0) setShowSuggestions(true);
                         }}
-                        placeholder="Name, email, phone, or Herbalife ID"
+                        placeholder="Name, email, phone, or Community ID"
                         autoComplete="off"
                         className="input searchInput"
                       />
@@ -591,47 +503,25 @@ export default function ClubAttendancePage() {
           border-color: #16a34a;
           box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
         }
-        .countrySelectWrap {
-          position: relative;
+        .countryBadge {
           display: flex;
           align-items: center;
+          gap: 6px;
           flex-shrink: 0;
           border-right: 1px solid #e2e8f0;
           background: #f8fafc;
-        }
-        .countrySelect {
-          appearance: none;
-          -webkit-appearance: none;
-          width: 82px;
-          border: none;
-          background: transparent;
-          padding: 12px 20px 12px 10px;
+          padding: 0 12px;
           font-size: 14px;
           font-weight: 600;
           color: #111827;
-          outline: none;
-          cursor: pointer;
+          user-select: none;
         }
-        .countryChevron {
-          position: absolute;
-          right: 6px;
-          width: 13px;
-          height: 13px;
-          color: #6b7280;
-          pointer-events: none;
-        }
-        .customDialInput {
-          width: 68px;
+        .indiaFlag {
+          width: 20px;
+          height: 14px;
+          border-radius: 2px;
+          box-shadow: 0 0 0 0.5px rgba(15, 23, 42, 0.15);
           flex-shrink: 0;
-          border: none;
-          border-right: 1px solid #e2e8f0;
-          background: #ffffff;
-          padding: 12px 8px;
-          font-size: 15px;
-          font-weight: 600;
-          color: #111827;
-          text-align: center;
-          outline: none;
         }
         .phoneInput {
           flex: 1;

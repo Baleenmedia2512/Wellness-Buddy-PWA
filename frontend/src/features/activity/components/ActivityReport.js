@@ -132,8 +132,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [tableFilters, setTableFilters] = useState(() => emptyActivityReportTableFilterValues());
   const [availableFilters, setAvailableFilters] = useState(() => emptyActivityReportFilterOptions());
-  const [sortColumn, setSortColumn] = useState('date');
-  const [sortDirection, setSortDirection] = useState('desc');
+  const [sortColumn, setSortColumn] = useState('time');
+  const [sortDirection, setSortDirection] = useState('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState(() => emptyPagination());
   const itemsPerPage = DEFAULT_PAGE_SIZE;
@@ -1387,7 +1387,12 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     >
                       Entry Date {sortColumn === 'date' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
-                    <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Entry Time</th>
+                    <th
+                      className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
+                      onClick={() => handleSort('time')}
+                    >
+                      Entry Time {sortColumn === 'time' && (sortDirection === 'asc' ? '↑' : '↓')}
+                    </th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Coach</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Phone</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">City</th>
