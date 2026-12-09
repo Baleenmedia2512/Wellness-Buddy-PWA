@@ -11,12 +11,10 @@ function statusLabel(entry) {
     || entry.item?.name
     || entry.canonicalName;
   if (entry.added && entry.item) {
-    return `Selected · ${localized}${entry.canonicalName && entry.canonicalName !== localized ? ` (${entry.canonicalName})` : ''}`;
+    return `Selected · ${localized}`;
   }
   if (entry.status === 'matched' && entry.item) {
-    return entry.canonicalName && entry.canonicalName !== localized
-      ? `${localized} · ${entry.canonicalName}`
-      : localized;
+    return localized;
   }
   if (entry.status === 'ambiguous') return 'Pick a match';
   if (entry.status === 'unmatched') {
@@ -152,9 +150,6 @@ export default function VoiceFoodReviewPanel({
                       className="w-full text-left rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-sm text-gray-800 hover:border-green-400 hover:bg-green-50"
                     >
                       {cand.displayName || cand.name}
-                      {cand.name && cand.displayName && cand.displayName !== cand.name ? (
-                        <span className="text-xs text-gray-400 ml-1">· {cand.name}</span>
-                      ) : null}
                       {cand.calories != null ? (
                         <span className="text-xs text-gray-400 ml-1">· {cand.calories} kcal</span>
                       ) : null}

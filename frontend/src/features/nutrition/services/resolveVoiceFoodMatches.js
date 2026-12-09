@@ -6,7 +6,7 @@
 import { dedupeSearchBuckets } from '../domain/nutritionFields';
 import { classifyVoiceFoodMatch } from '../domain/matchVoiceFoodCandidates';
 import {
-  getLocalizedFoodName,
+  formatBilingualFoodName,
   lookupFoodTranslationExact,
   resolveToCanonicalFoodName,
 } from '../domain/foodTranslations';
@@ -197,15 +197,20 @@ function classifyWithCanonical(spokenName, searchQuery, hits) {
 }
 
 /**
- * Attach localized display label for UI (nutrition still from English item).
+ * Attach bilingual display label for UI (nutrition still from English item).
  * @param {object|null} item
  * @param {string} langId
  */
-function withDisplayName(item, langId) {
+function withDisplayName(item, langId, foodId = null) {
   if (!item) return null;
-  const displayName = getLocalizedFoodName(item.name, langId);
+  const resolvedId = foodId || item.foodId || null;
+  const displayName = formatBilingualFoodName(
+    { foodId: resolvedId, canonicalName: item.name, name: item.name },
+    langId,
+  );
   return {
     ...item,
+    foodId: resolvedId,
     displayName,
     canonicalName: item.name,
   };
@@ -269,7 +274,10 @@ export async function resolveVoiceFoodMatches(params) {
           return {
             id,
             spokenName: spoken.name,
-            displayName: getLocalizedFoodName(resolved.canonicalName, langId),
+            displayName: formatBilingualFoodName(
+              { foodId: resolved.foodId, canonicalName: resolved.canonicalName },
+              langId,
+            ),
             foodId: resolved.foodId,
             canonicalName: resolved.canonicalName,
             quantity: spoken.quantity ?? null,
@@ -281,13 +289,16 @@ export async function resolveVoiceFoodMatches(params) {
           };
         }
 
-        const item = withDisplayName(classified.item, langId);
+        const item = withDisplayName(classified.item, langId, resolved.foodId);
         const candidates = (classified.candidates || []).map((c) => withDisplayName(c, langId));
         return {
           id,
           spokenName: spoken.name,
           displayName: item?.displayName
-            || getLocalizedFoodName(resolved.canonicalName || spoken.name, langId),
+            || formatBilingualFoodName(
+              { foodId: resolved.foodId, canonicalName: resolved.canonicalName || spoken.name },
+              langId,
+            ),
           foodId: resolved.foodId || item?.profileId || null,
           canonicalName: item?.canonicalName || resolved.canonicalName || spoken.name,
           quantity: spoken.quantity ?? null,
@@ -301,7 +312,10 @@ export async function resolveVoiceFoodMatches(params) {
         return {
           id,
           spokenName: spoken.name,
-          displayName: getLocalizedFoodName(spoken.name, langId),
+          displayName: formatBilingualFoodName(
+            { foodId: resolved.foodId, canonicalName: resolved.canonicalName || spoken.name },
+            langId,
+          ),
           foodId: resolved.foodId,
           canonicalName: resolved.canonicalName || spoken.name,
           quantity: spoken.quantity ?? null,

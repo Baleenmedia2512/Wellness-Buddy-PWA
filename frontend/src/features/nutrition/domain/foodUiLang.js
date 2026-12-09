@@ -20,6 +20,7 @@ export const FOOD_UI_LANGS = Object.freeze([
 const STORAGE_KEY = 'wv:food-ui-lang';
 /** Legacy voice-only key — migrate once. */
 const LEGACY_VOICE_KEY = 'wv:voice-speech-lang';
+export const FOOD_UI_LANG_CHANGE_EVENT = 'wv:food-ui-lang-change';
 
 /**
  * @param {string|null|undefined} id
@@ -57,6 +58,13 @@ export function storeFoodUiLangId(id) {
     localStorage.setItem(LEGACY_VOICE_KEY, lang.id === 'ta' ? 'ta' : 'en');
   } catch {
     /* quota / private mode */
+  }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try {
+      window.dispatchEvent(new CustomEvent(FOOD_UI_LANG_CHANGE_EVENT, { detail: lang.id }));
+    } catch {
+      /* ignore */
+    }
   }
 }
 
