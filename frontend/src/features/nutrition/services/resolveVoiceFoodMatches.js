@@ -7,11 +7,145 @@ import { dedupeSearchBuckets } from '../domain/nutritionFields';
 import { classifyVoiceFoodMatch } from '../domain/matchVoiceFoodCandidates';
 import {
   getLocalizedFoodName,
+  lookupFoodTranslationExact,
   resolveToCanonicalFoodName,
 } from '../domain/foodTranslations';
 import { filterRegularFoodSearchItems } from '../domain/foodSuggestionRank';
 import { toFoodSearchItem } from './foodCorrection/correctionApi';
 import { parseVoiceFoodItems } from '../domain/parseVoiceFoodNames';
+import { normalizeVoiceAsrFoodText } from '../domain/voiceAsrNormalize';
+
+/**
+ * Canonical name for one spoken phrase.
+ * Multi-word phrases use exact catalog lookup only — substring matching would
+ * collapse "dal ghee half boiled egg" onto just "Dal".
+ * @param {string} name
+ */
+function resolveSpokenCanonical(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return resolveToCanonicalFoodName(name);
+  const normalized = normalizeVoiceAsrFoodText(String(name).trim());
+  const entry = lookupFoodTranslationExact(normalized)
+    || lookupFoodTranslationExact(String(name).trim());
+  if (entry) {
+    return {
+      foodId: entry.foodId,
+      canonicalName: entry.canonicalName,
+      searchQuery: entry.canonicalName,
+      matchedTranslation: true,
+    };
+  }
+  return {
+    foodId: null,
+    canonicalName: normalized || String(name).trim(),
+    searchQuery: normalized || String(name).trim(),
+    matchedTranslation: false,
+  };
+}
+
+/** Longest sub-phrase tried when splitting a run of foods with no separators. */
+const MAX_SPLIT_WINDOW_WORDS = 4;
+/** Hard cap on extra DB searches per spoken phrase (keeps mobile responsive). */
+const MAX_SPLIT_SEARCHES = 24;
+
+/**
+ * Strict match for one word window (no loose substring matching).
+ * @param {string} text
+ * @param {{ apiBaseUrl: string, userId: string|number, catalogMode: boolean, signal?: AbortSignal }} ctx
+ */
+async function matchSpokenWindow(text, ctx) {
+  const exact = lookupFoodTranslationExact(text);
+  const query = exact?.canonicalName || text;
+  const hits = await searchExistingFoods(ctx.apiBaseUrl, ctx.userId, query, {
+    catalogMode: ctx.catalogMode,
+    signal: ctx.signal,
+  });
+  return classifyVoiceFoodMatch(query, hits);
+}
+
+/**
+ * Split an unmatched multi-word phrase ("dal ghee half boiled egg") into foods.
+ * Greedy left-to-right: longest window that matches a DB food wins.
+ * Unknown words are kept together as one pending (unmatched) row.
+ * Returns null when nothing matched, so the caller keeps the original row.
+ *
+ * @param {{ name: string }} spoken
+ * @param {string} baseId
+ * @param {{ apiBaseUrl: string, userId: string|number, catalogMode: boolean, signal?: AbortSignal, langId: string }} ctx
+ * @returns {Promise<object[]|null>}
+ */
+async function splitUnmatchedPhrase(spoken, baseId, ctx) {
+  const words = String(spoken?.name || '').split(/\s+/).filter(Boolean);
+  if (words.length < 2) return null;
+
+  const rows = [];
+  let pending = [];
+  let seq = 0;
+  let searches = 0;
+  let anyMatched = false;
+
+  const flushPending = () => {
+    if (pending.length === 0) return;
+    const text = pending.join(' ');
+    seq += 1;
+    rows.push({
+      id: `${baseId}-s${seq}`,
+      spokenName: text,
+      displayName: text,
+      foodId: null,
+      canonicalName: text,
+      quantity: null,
+      measureHint: null,
+      status: 'unmatched',
+      item: null,
+      candidates: [],
+    });
+    pending = [];
+  };
+
+  let i = 0;
+  while (i < words.length) {
+    let took = null;
+    for (
+      let len = Math.min(MAX_SPLIT_WINDOW_WORDS, words.length - i);
+      len >= 1 && !took && searches < MAX_SPLIT_SEARCHES;
+      len -= 1
+    ) {
+      const text = words.slice(i, i + len).join(' ');
+      searches += 1;
+      const cls = await matchSpokenWindow(text, ctx);
+      // Single generic words ("half") must not auto-pick; multi-word may be ambiguous.
+      const ok = cls.status === 'matched' || (len > 1 && cls.status === 'ambiguous');
+      if (ok) took = { len, text, cls };
+    }
+
+    if (took) {
+      flushPending();
+      anyMatched = true;
+      const item = withDisplayName(took.cls.item, ctx.langId);
+      seq += 1;
+      rows.push({
+        id: `${baseId}-s${seq}`,
+        spokenName: took.text,
+        displayName: item?.displayName || took.text,
+        foodId: item?.profileId || null,
+        canonicalName: item?.canonicalName || took.text,
+        quantity: null,
+        measureHint: null,
+        status: took.cls.status,
+        item,
+        candidates: (took.cls.candidates || []).map((c) => withDisplayName(c, ctx.langId)),
+      });
+      i += took.len;
+    } else {
+      pending.push(words[i]);
+      i += 1;
+    }
+  }
+  flushPending();
+
+  return anyMatched ? rows : null;
+}
 
 /**
  * @param {string} apiBaseUrl
@@ -103,10 +237,9 @@ export async function resolveVoiceFoodMatches(params) {
     ? rawItems
     : parseVoiceFoodItems(transcript);
 
-  const results = await Promise.all(
-    spokenItems.map(async (spoken, index) => {
+  const resolveOne = async (spoken, index) => {
       const id = `voice-${index}-${normalizeId(spoken.name)}`;
-      const resolved = resolveToCanonicalFoodName(spoken.name);
+      const resolved = resolveSpokenCanonical(spoken.name);
       const searchQuery = resolved.searchQuery || spoken.name;
       try {
         const hits = await searchExistingFoods(
@@ -179,10 +312,25 @@ export async function resolveVoiceFoodMatches(params) {
           error: err?.message || 'Search failed',
         };
       }
+  };
+
+  const ctx = { apiBaseUrl, userId, catalogMode, signal, langId };
+  const perItem = await Promise.all(
+    spokenItems.map(async (spoken, index) => {
+      const single = await resolveOne(spoken, index);
+      const words = String(spoken?.name || '').split(/\s+/).filter(Boolean);
+      const translated = resolveSpokenCanonical(spoken.name).matchedTranslation;
+      // Only long, unmatched, non-catalog phrases get split (e.g. no-comma speech).
+      if (single.status !== 'unmatched' || translated || words.length < 2) {
+        return [single];
+      }
+      const baseId = `voice-${index}-${normalizeId(spoken.name)}`;
+      const parts = await splitUnmatchedPhrase(spoken, baseId, ctx);
+      return parts ?? [single];
     }),
   );
 
-  return results;
+  return perItem.flat();
 }
 
 function normalizeId(name) {

@@ -403,4 +403,16 @@ export function resolveToCanonicalFoodName(spokenOrTyped) {
   };
 }
 
+/**
+ * Exact catalog lookup only (no substring match). Used when splitting long
+ * spoken phrases so "dal ghee" never collapses onto "Dal".
+ * @param {string} text
+ * @returns {FoodTranslationEntry|null}
+ */
+export function lookupFoodTranslationExact(text) {
+  const key = normalizeTranslationKey(text);
+  if (!key) return null;
+  return getFoodTranslationReverseIndex().get(key) || null;
+}
+
 export default FOOD_TRANSLATION_CATALOG;
