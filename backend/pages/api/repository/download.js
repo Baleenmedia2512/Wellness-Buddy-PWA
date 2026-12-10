@@ -25,7 +25,7 @@ export default async function handler(req, res) {
       .slice(0, 180);
     const contentType = prepared.contentType || 'application/octet-stream';
     const wantsInline = String(req.query.inline || '') === '1'
-      && /^(image\/|video\/|application\/pdf$|text\/(plain|csv)$)/i.test(contentType);
+      && /^(image\/|video\/|audio\/|application\/pdf$|text\/(plain|csv)$)/i.test(contentType);
     const dispositionType = wantsInline ? 'inline' : 'attachment';
     const contentDisposition = `${dispositionType}; filename="${safeName}"`;
 

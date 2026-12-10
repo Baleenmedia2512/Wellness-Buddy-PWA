@@ -1,3 +1,8 @@
+import {
+  ATTACHMENT_CATEGORIES,
+  detectAttachmentType,
+} from '../../../shared/utils/fileAttachmentMeta.js';
+
 export const REPOSITORY_FLAG = 'ff.repository';
 
 /** Match backend ACCESS_PRESETS — every catalog level as “& above”. */
@@ -55,22 +60,34 @@ export function formatShortDate(value) {
   });
 }
 
-const IMAGE_PREVIEW_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp']);
-const VIDEO_PREVIEW_EXTS = new Set(['mp4', 'mov', 'webm', 'm4v']);
-
 /**
  * Determine whether a file can be previewed inline inside the Repository modal.
  * @param {string|null|undefined} ext
- * @returns {'image'|'video'|'pdf'|'text'|null}
+ * @param {string|null|undefined} [mimeType]
+ * @returns {'image'|'video'|'audio'|'pdf'|'text'|'sheet'|'document'|'presentation'|null}
  */
-export function previewKindForExtension(ext) {
-  const e = String(ext || '').trim().toLowerCase();
-  if (IMAGE_PREVIEW_EXTS.has(e)) return 'image';
-  if (VIDEO_PREVIEW_EXTS.has(e)) return 'video';
-  if (e === 'pdf') return 'pdf';
-  if (e === 'txt') return 'text';
-  if (e === 'csv' || e === 'xlsx') return 'sheet';
-  return null;
+export function previewKindForExtension(ext, mimeType = '') {
+  const info = detectAttachmentType({ extension: ext, mimeType });
+  switch (info.category) {
+    case ATTACHMENT_CATEGORIES.IMAGE:
+      return 'image';
+    case ATTACHMENT_CATEGORIES.VIDEO:
+      return 'video';
+    case ATTACHMENT_CATEGORIES.AUDIO:
+      return 'audio';
+    case ATTACHMENT_CATEGORIES.PDF:
+      return 'pdf';
+    case ATTACHMENT_CATEGORIES.TEXT:
+      return 'text';
+    case ATTACHMENT_CATEGORIES.SPREADSHEET:
+      return info.extension === 'xls' ? null : 'sheet';
+    case ATTACHMENT_CATEGORIES.DOCUMENT:
+      return info.extension === 'docx' ? 'document' : null;
+    case ATTACHMENT_CATEGORIES.PRESENTATION:
+      return info.extension === 'pptx' ? 'presentation' : null;
+    default:
+      return null;
+  }
 }
 
 /**

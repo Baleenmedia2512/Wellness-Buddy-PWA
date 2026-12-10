@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, X } from 'lucide-react';
+import {
+  extractOoxmlPreview,
+  parseCsvPreviewRows,
+} from '../../../shared/utils/filePreviewCache';
 import { formatBytes, previewKindForExtension } from '../domain/repository.rules';
 import { fetchRepositoryPreview, repositoryStreamUrl } from '../services/repositoryApi';
 
@@ -7,59 +11,7 @@ const MAX_PREVIEW_ROWS = 500;
 const MAX_PDF_PAGES = 40;
 
 function parseCsvRows(rawText) {
-  const text = String(rawText || '').replace(/^\uFEFF/, '');
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          cell += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cell += ch;
-      }
-      continue;
-    }
-
-    if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ',') {
-      row.push(cell);
-      cell = '';
-    } else if (ch === '\r') {
-      if (text[i + 1] === '\n') i += 1;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-      if (rows.length > MAX_PREVIEW_ROWS) break;
-    } else if (ch === '\n') {
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-      if (rows.length > MAX_PREVIEW_ROWS) break;
-    } else {
-      cell += ch;
-    }
-  }
-
-  if ((cell.length > 0 || row.length > 0) && rows.length <= MAX_PREVIEW_ROWS) {
-    row.push(cell);
-    rows.push(row);
-  }
-
-  const truncated = rows.length > MAX_PREVIEW_ROWS;
-  const trimmed = truncated ? rows.slice(0, MAX_PREVIEW_ROWS) : rows;
-  return [{ name: 'CSV', rows: trimmed, truncated }];
+  return parseCsvPreviewRows(rawText, MAX_PREVIEW_ROWS);
 }
 
 function formatCellValue(value) {
@@ -277,17 +229,19 @@ export default function RepositoryPreviewModal({
   const [objectUrl, setObjectUrl] = useState('');
   const [pdfBuffer, setPdfBuffer] = useState(null);
   const [textContent, setTextContent] = useState('');
+  const [officePreview, setOfficePreview] = useState(null);
   const [sheets, setSheets] = useState([]);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
 
-  const kind = file ? previewKindForExtension(file.extension) : null;
+  const kind = file ? previewKindForExtension(file.extension, file.mimeType) : null;
   const ext = String(file?.extension || '').toLowerCase();
 
   useEffect(() => {
-    if (!file || !userId || !kind || kind === 'video') {
+    if (!file || !userId || !kind || kind === 'video' || kind === 'audio') {
       setObjectUrl('');
       setPdfBuffer(null);
       setTextContent('');
+      setOfficePreview(null);
       setSheets([]);
       setActiveSheetIdx(0);
       setError('');
@@ -302,6 +256,7 @@ export default function RepositoryPreviewModal({
     setObjectUrl('');
     setPdfBuffer(null);
     setTextContent('');
+    setOfficePreview(null);
     setSheets([]);
     setActiveSheetIdx(0);
 
@@ -319,6 +274,9 @@ export default function RepositoryPreviewModal({
           setPdfBuffer(res?.arrayBuffer || null);
         } else if (kind === 'text') {
           setTextContent(res?.textContent || '');
+        } else if ((kind === 'document' || kind === 'presentation') && res?.arrayBuffer) {
+          const parsed = await extractOoxmlPreview(res.arrayBuffer, kind);
+          if (!cancelled) setOfficePreview(parsed);
         } else if (kind === 'sheet') {
           if (ext === 'csv') {
             setSheets(parseCsvRows(res?.textContent || ''));
@@ -343,7 +301,11 @@ export default function RepositoryPreviewModal({
 
   if (!file) return null;
 
-  const videoUrl = kind === 'video' ? repositoryStreamUrl({ userId, fileId: file.id, inline: true }) : '';
+  const streamUrl = (kind === 'video' || kind === 'audio')
+    ? repositoryStreamUrl({ userId, fileId: file.id, inline: true })
+    : '';
+  const videoUrl = kind === 'video' ? streamUrl : '';
+  const audioUrl = kind === 'audio' ? streamUrl : '';
   const currentSheet = sheets[activeSheetIdx] || null;
   const maxCols = currentSheet
     ? Math.max(1, ...currentSheet.rows.map((r) => r.length))
@@ -430,6 +392,31 @@ export default function RepositoryPreviewModal({
               playsInline
               className="max-h-[72vh] w-full rounded-lg bg-black"
             />
+          ) : kind === 'audio' && audioUrl ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <audio src={audioUrl} controls autoPlay className="w-full" />
+            </div>
+          ) : (kind === 'document' || kind === 'presentation') ? (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+              {officePreview?.thumbnailUrl ? (
+                <img
+                  src={officePreview.thumbnailUrl}
+                  alt={file.originalFileName}
+                  className="max-h-[55vh] w-full rounded-lg border border-slate-100 object-contain"
+                />
+              ) : null}
+              {officePreview?.snippetLines?.length ? (
+                <div className="space-y-1.5 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                  {officePreview.snippetLines.map((line, idx) => (
+                    <p key={idx}>{line}</p>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-center text-sm text-slate-500">
+                  Full formatting preview is not available for .{file.extension} files. Use Download to open.
+                </p>
+              )}
+            </div>
           ) : kind === 'pdf' && pdfBuffer ? (
             <PdfCanvasViewer
               arrayBuffer={pdfBuffer}

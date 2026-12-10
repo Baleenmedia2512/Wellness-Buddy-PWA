@@ -7,6 +7,7 @@ import {
   buildRepositoryListSignature,
   hasRepositoryListChanged,
   mergeUploadedRepositoryFile,
+  previewKindForExtension,
   removeDeletedRepositoryFile,
 } from '../repository.rules.js';
 
@@ -63,5 +64,16 @@ describe('repository real-time sync helpers', () => {
     const items = [{ id: 5 }, { id: 9 }];
     assert.deepEqual(removeDeletedRepositoryFile(items, 5), [{ id: 9 }]);
     assert.deepEqual(removeDeletedRepositoryFile(null, 5), []);
+  });
+
+  it('maps preview kinds with MIME priority and safe extension fallback', () => {
+    assert.equal(previewKindForExtension('pdf'), 'pdf');
+    assert.equal(previewKindForExtension('gif'), 'image');
+    assert.equal(previewKindForExtension('mp3'), 'audio');
+    assert.equal(previewKindForExtension('docx'), 'document');
+    assert.equal(previewKindForExtension('pptx'), 'presentation');
+    assert.equal(previewKindForExtension('xlsx'), 'sheet');
+    assert.equal(previewKindForExtension('apk'), null);
+    assert.equal(previewKindForExtension('jpg', 'application/x-executable'), null);
   });
 });

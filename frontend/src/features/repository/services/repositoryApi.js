@@ -146,10 +146,16 @@ export async function fetchRepositoryPreview({ userId, fileId, kind, extension }
     throw err;
   }
   const ext = String(extension || '').toLowerCase();
-  if (kind === 'text' || (kind === 'sheet' && ext === 'csv')) {
+  const isSheet = kind === 'sheet' || kind === 'spreadsheet';
+  if (kind === 'text' || (isSheet && ext === 'csv')) {
     return { textContent: await response.text(), objectUrl: null, arrayBuffer: null };
   }
-  if (kind === 'pdf' || (kind === 'sheet' && ext === 'xlsx')) {
+  if (
+    kind === 'pdf'
+    || kind === 'document'
+    || kind === 'presentation'
+    || (isSheet && ext === 'xlsx')
+  ) {
     return { arrayBuffer: await response.arrayBuffer(), objectUrl: null, textContent: '' };
   }
   const blob = await response.blob();

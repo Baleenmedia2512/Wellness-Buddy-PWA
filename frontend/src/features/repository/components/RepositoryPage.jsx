@@ -1,10 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FileText,
-  FileSpreadsheet,
-  FileImage,
-  Film,
-  File,
   Plus,
   RefreshCw,
   Search,
@@ -14,6 +9,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { isFlagEnabled } from '../../../config/featureFlags';
+import FileAttachmentPreview from '../../../shared/components/FileAttachmentPreview';
+import FullscreenProfilePhotoViewer from '../../../shared/components/FullscreenProfilePhotoViewer';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { setVisibilityAwareInterval } from '../../../shared/utils/visibilityAwareInterval';
 import {
@@ -31,19 +28,12 @@ import {
   downloadRepositoryFile,
   fetchRepositoryList,
   fetchRepositoryMeta,
+  fetchRepositoryPreview,
+  repositoryStreamUrl,
   uploadRepositoryFile,
 } from '../services/repositoryApi';
 import RepositoryUploadSheet from './RepositoryUploadSheet';
 import RepositoryPreviewModal from './RepositoryPreviewModal';
-
-function iconForExtension(ext) {
-  const e = String(ext || '').toLowerCase();
-  if (['pdf', 'doc', 'docx', 'txt', 'ppt', 'pptx'].includes(e)) return FileText;
-  if (['xls', 'xlsx', 'csv'].includes(e)) return FileSpreadsheet;
-  if (['jpg', 'jpeg', 'png', 'webp'].includes(e)) return FileImage;
-  if (['mp4', 'mov', 'webm', 'm4v'].includes(e)) return Film;
-  return File;
-}
 
 const REPO_SYNC_CHANNEL = 'wv-repository-sync';
 const REPO_REALTIME_POLL_MS = 8000;
@@ -72,6 +62,7 @@ export default function RepositoryPage({ userId }) {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [previewFile, setPreviewFile] = useState(null);
+  const [lightboxImage, setLightboxImage] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const [downloadNotice, setDownloadNotice] = useState(null);
   const [syncNotice, setSyncNotice] = useState('');
@@ -403,77 +394,109 @@ export default function RepositoryPage({ userId }) {
           No files yet.
         </p>
       ) : (
-        <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="space-y-3">
           {files.map((file) => {
-            const Icon = iconForExtension(file.extension);
-            const canPreview = Boolean(previewKindForExtension(file.extension));
+            const canPreview = Boolean(previewKindForExtension(file.extension, file.mimeType));
+            const subtitle = `${formatShortDate(file.createdAt)} · ${file.ownerName || `User ${file.ownerUserId}`}`;
+            const streamUrl = repositoryStreamUrl({ userId, fileId: file.id, inline: true });
+
+            const handleOpenAttachment = (targetFile, meta) => {
+              if (meta?.category === 'image') {
+                setLightboxImage({
+                  file: targetFile,
+                  src: meta.resolvedImageUrl || streamUrl,
+                });
+                return;
+              }
+              if (canPreview) {
+                setPreviewFile(targetFile);
+                return;
+              }
+              handleDownload(targetFile);
+            };
+
             return (
-              <li key={file.id} className="px-3 py-3">
-                <div
-                  className={`flex items-start gap-3 ${canPreview ? 'cursor-pointer' : ''}`}
-                  onClick={canPreview ? () => setPreviewFile(file) : undefined}
-                >
-                  <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-900">
-                      {file.originalFileName}
-                    </p>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">
-                      {file.description || 'No description'}
-                    </p>
-                    <p className="mt-1 text-[11px] text-slate-400">
-                      {formatShortDate(file.createdAt)}
-                      {' · '}
-                      {file.ownerName || `User ${file.ownerUserId}`}
-                      {' · '}
-                      {formatBytes(file.fileSizeBytes)}
-                      {' · '}
-                      .{file.extension}
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2 pl-[3.25rem]">
-                  {canPreview ? (
+              <FileAttachmentPreview
+                key={file.id}
+                file={file}
+                cacheKey={`repo-${userId}-${file.id}-${file.fileSizeBytes || 0}`}
+                streamUrl={streamUrl}
+                metaSubtitle={subtitle}
+                fetchPreviewBytes={(meta) =>
+                  fetchRepositoryPreview({
+                    userId,
+                    fileId: file.id,
+                    kind: meta.category === 'spreadsheet' ? 'sheet' : meta.category,
+                    extension: meta.extension,
+                  })
+                }
+                onOpen={handleOpenAttachment}
+                onDownload={handleDownload}
+                actions={
+                  <>
+                    {canPreview ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAttachment(file, {
+                          category: previewKindForExtension(file.extension, file.mimeType),
+                        })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        View
+                      </button>
+                    ) : null}
                     <button
                       type="button"
-                      onClick={() => setPreviewFile(file)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      disabled={downloadingId === file.id}
+                      onClick={() => handleDownload(file)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
                     >
-                      <Eye className="h-3.5 w-3.5" />
-                      View
+                      {downloadingId === file.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      {downloadingId === file.id ? 'Downloading…' : 'Download'}
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={downloadingId === file.id}
-                    onClick={() => handleDownload(file)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
-                  >
-                    {downloadingId === file.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    {downloadingId === file.id ? 'Downloading…' : 'Download'}
-                  </button>
-                  {file.canDelete ? (
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(file)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Delete
-                    </button>
-                  ) : null}
-                </div>
-              </li>
+                    {file.canDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(file)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    ) : null}
+                  </>
+                }
+              />
             );
           })}
-        </ul>
+        </div>
       )}
+
+      <FullscreenProfilePhotoViewer
+        isOpen={Boolean(lightboxImage)}
+        src={lightboxImage?.src || ''}
+        alt={lightboxImage?.file?.originalFileName || 'Image attachment'}
+        title={lightboxImage?.file?.originalFileName || 'Image preview'}
+        onClose={() => setLightboxImage(null)}
+        imageOverlay={
+          lightboxImage?.file ? (
+            <button
+              type="button"
+              disabled={downloadingId === lightboxImage.file.id}
+              onClick={() => handleDownload(lightboxImage.file)}
+              className="fixed bottom-6 right-5 inline-flex items-center gap-1.5 rounded-full bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white shadow-lg hover:bg-teal-800 disabled:opacity-60"
+            >
+              <Download className="h-4 w-4" />
+              {downloadingId === lightboxImage.file.id ? 'Downloading…' : 'Download'}
+            </button>
+          ) : null
+        }
+      />
 
       <RepositoryUploadSheet
         open={sheetOpen}
