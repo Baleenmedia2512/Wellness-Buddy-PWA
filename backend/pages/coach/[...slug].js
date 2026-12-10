@@ -1301,15 +1301,11 @@ export default function CoachPortfolioPage({
             <div className="hero-brand" aria-label="Center listing">
               {bizTitle ? (
                 <div className="biz-listing-title-row">
-                  <span className="biz-leaf-mark" aria-hidden="true">
-                    <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
-                      <path d="M16 28c-1.2-6.5-4.8-11.2-10.5-14.2C9.8 8.2 14 6.4 18.5 6.2 17.2 11.8 17 18.5 16 28z" fill="#2d6a4f" />
-                      <path d="M16 28c1-7.2 5.2-12.4 12-15.2-3.8-4.2-8.4-6-13.2-6.2C15.4 13.2 15.6 20 16 28z" fill="#3d8f68" />
-                      <path d="M16 28V8.5" stroke="#1b4d3e" strokeWidth="1.4" strokeLinecap="round" />
-                    </svg>
-                  </span>
                   <p className="biz-listing-name">{bizTitle}</p>
                 </div>
+              ) : null}
+              {aboutKicker ? (
+                <p className="biz-listing-kicker">{aboutKicker}</p>
               ) : null}
               {(heroRating || heroPlace) ? (
                 <div className="biz-listing-meta-row">
@@ -1414,7 +1410,6 @@ export default function CoachPortfolioPage({
             </div>
 
             <div className="hero-copy">
-              <p className="hero-role-line">{heroRoleLabel}</p>
               <h1 className="hero-tagline">
                 <span className="hero-h1-main">Your Journey to a Healthier &amp; Happier You</span>
                 <span className="hero-h1-script">Starts Here</span>
@@ -1490,7 +1485,6 @@ export default function CoachPortfolioPage({
                           </div>
                         </div>
                         <div className="about-intro">
-                          <p className="lined-kicker"><span>{aboutKicker}</span></p>
                           <h2>Hi, I’m {page.displayName || page.fullName || heroName}</h2>
                         </div>
                         <p className="about-text">{aboutText}</p>
@@ -1644,6 +1638,15 @@ export default function CoachPortfolioPage({
                     </article>
                   )}
                 />
+                <aside className="do-disclaimer" aria-label="Disclaimer">
+                  <p className="do-disclaimer-title">DISCLAIMER</p>
+                  <p>
+                    The before-and-after photographs &amp; testimony videos displayed on this website are shared with the explicit consent and authorization of the individuals concerned. All images are used for illustrative, educational, and promotional purposes only. Any unauthorized reproduction, distribution, or use of these photographs is strictly prohibited.
+                  </p>
+                  <p>
+                    Individual results and experiences may vary. The photographs represent personal outcomes and should not be interpreted as a guarantee or assurance that others will achieve similar results.
+                  </p>
+                </aside>
               </div>
             </section>
           ) : null}
@@ -1780,7 +1783,7 @@ export default function CoachPortfolioPage({
                     </a>
                   ) : null}
                   {social.linkedin ? (
-                    <a href={social.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="social-ico" title="LinkedIn">
+                    <a href={social.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="social-ico social-ico-linkedin" title="LinkedIn">
                       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.5 8.5H3.7V21h2.8V8.5zM5.1 3A1.6 1.6 0 1 0 5.1 6.2 1.6 1.6 0 0 0 5.1 3zM20.3 21h-2.8v-6.1c0-1.7-.7-2.3-1.7-2.3s-1.9.8-1.9 2.4V21H11V8.5h2.7v1.5c.5-.9 1.7-1.8 3.5-1.8 2.4 0 3.1 1.4 3.1 4.1V21z" /></svg>
                     </a>
                   ) : null}
@@ -2620,12 +2623,32 @@ img { max-width: 100%; }
   font-family: var(--serif);
   font-size: clamp(28px, 6vw, 42px);
   font-weight: 600;
-  font-style: italic;
+  font-style: normal;
   text-transform: uppercase;
   line-height: 1.08;
   letter-spacing: 0.02em;
   color: var(--forest-deep);
   text-wrap: balance;
+}
+.biz-listing-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 12px;
+  font-family: var(--serif);
+  font-size: clamp(16px, 2.8vw, 20px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--forest-deep);
+  line-height: 1.3;
+}
+.biz-listing-kicker::before,
+.biz-listing-kicker::after {
+  content: "–";
+  font-family: var(--serif);
+  font-size: 0.95em;
+  font-weight: 500;
+  color: var(--botanical);
 }
 .biz-listing-meta-row {
   display: flex;
@@ -3471,6 +3494,25 @@ img { max-width: 100%; }
     radial-gradient(ellipse 45% 35% at 88% 75%, rgba(196, 165, 116, 0.14), transparent 72%);
 }
 .what-we-do-inner { position: relative; z-index: 1; }
+.do-disclaimer {
+  max-width: 46rem;
+  margin: 28px auto 0;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(45, 106, 79, 0.18);
+  text-align: center;
+  color: var(--forest-deep);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.do-disclaimer p { margin: 0 0 8px; }
+.do-disclaimer p:last-child { margin-bottom: 0; }
+.do-disclaimer-title {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #8a6d2f;
+}
 .do-kicker {
   margin: 0 0 8px;
   font-size: 12px;
@@ -3830,6 +3872,11 @@ img { max-width: 100%; }
   color: #fff;
 }
 .social-ico svg { display: block; }
+.social-ico-linkedin {
+  background: #0a66c2;
+  border-color: #0a66c2;
+  color: #fff;
+}
 .footer-muted { opacity: 0.7; font-size: 14px; }
 
 .float-actions {
@@ -4387,6 +4434,7 @@ img { max-width: 100%; }
     margin-left: auto;
     margin-right: auto;
   }
+  .biz-listing-kicker { justify-content: center; text-align: center; }
   .biz-listing-meta-row { gap: 6px 8px; justify-content: center; }
   .biz-listing-review-inline {
     margin: 0;
@@ -4395,7 +4443,7 @@ img { max-width: 100%; }
     font-family: var(--serif);
     font-size: clamp(30px, 8.2vw, 38px);
     font-weight: 600;
-    font-style: italic;
+    font-style: normal;
     letter-spacing: -0.01em;
     color: var(--forest-deep);
     line-height: 1.08;
