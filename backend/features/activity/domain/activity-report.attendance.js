@@ -205,8 +205,12 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
     if (!resolved) return;
 
     const key = `u:${uid}|${resolved.date}`;
+    const hasClub = Boolean(clubName || nutritionCenterId != null);
     const existing = earliestByUserDay.get(key);
-    if (!existing || resolved.instantMs < existing.instantMs) {
+    const shouldReplace = !existing
+      || (hasClub && !existing.hasClub)
+      || (hasClub === existing.hasClub && resolved.instantMs < existing.instantMs);
+    if (shouldReplace) {
       earliestByUserDay.set(key, {
         userId: uid,
         date: resolved.date,
@@ -216,6 +220,7 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
         village: village || null,
         clubName: clubName || null,
         nutritionCenterId: nutritionCenterId ?? null,
+        hasClub,
         isQr: false,
         sponsorUserId: null,
         qrName: null,
@@ -275,7 +280,11 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
       ? `u:${matchedId}|${resolved.date}`
       : `qr:${phoneKey || r?.Id || resolved.instantMs}|${resolved.date}`;
     const existing = earliestByUserDay.get(key);
-    if (!existing || resolved.instantMs < existing.instantMs) {
+    const hasClub = Boolean(r?.ClubName);
+    const shouldReplace = !existing
+      || (hasClub && !existing.hasClub)
+      || (hasClub === existing.hasClub && resolved.instantMs < existing.instantMs);
+    if (shouldReplace) {
       earliestByUserDay.set(key, {
         userId: hasMatched ? matchedId : null,
         date: resolved.date,
@@ -285,6 +294,7 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
         village: r?.Village || null,
         clubName: r?.ClubName || null,
         nutritionCenterId: null,
+        hasClub,
         isQr: true,
         sponsorUserId: Number.isFinite(sponsorId) ? sponsorId : null,
         qrName: r?.Name || null,

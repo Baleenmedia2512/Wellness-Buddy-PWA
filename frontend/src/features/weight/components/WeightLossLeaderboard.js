@@ -416,13 +416,16 @@ const WeightLossLeaderboard = forwardRef(({
   useEffect(() => {
     cachedDataUrlRef.current = null;
     const target = shareCardRef.current || cardRef.current;
-    if (!isTile || !target || !hasEntered) return undefined;
+    const isRangeLoading = !isTodayFilter && rangeStatus === 'loading';
+    if (!isTile || !target || !hasEntered || tileRows.length === 0 || isRangeLoading) {
+      return undefined;
+    }
     let cancelled = false;
+    let rafId = null;
     const currentShareHeight = getShareCardHeight(tileRows.length);
-    const timer = setTimeout(() => {
+    const startPrecapture = () => {
       precaptureShareImage(target, {
-        scale: 2,
-        quality: 0.95,
+        quality: 0.92,
         targetWidth: 768,
         targetHeight: currentShareHeight,
         width: 768,
@@ -432,12 +435,19 @@ const WeightLossLeaderboard = forwardRef(({
           cachedDataUrlRef.current = dataUrl;
         }
       });
-    }, 600);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => startPrecapture());
+    } else {
+      startPrecapture();
+    }
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      if (rafId != null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
     };
-  }, [isTile, leaderboardData, rangeData, filterPreset, hasEntered, tileRows.length]);
+  }, [isTile, isTodayFilter, rangeStatus, leaderboardData, rangeData, filterPreset, hasEntered, tileRows.length]);
 
   // Don't render if no data or loading failed
   if (!isVisible || leaderboardData.length === 0) {
@@ -446,7 +456,8 @@ const WeightLossLeaderboard = forwardRef(({
 
   const handleShareCard = async () => {
     const target = shareCardRef.current || cardRef.current;
-    if (isSharing || !target) return;
+    const isRangeLoading = !isTodayFilter && rangeStatus === 'loading';
+    if (isSharing || isRangeLoading || !target || tileRows.length === 0) return;
     setIsSharing(true);
     try {
       const modeSuffix = isTodayFilter
@@ -458,8 +469,7 @@ const WeightLossLeaderboard = forwardRef(({
         title: `Top ${topN} Weight Loss`,
         text: `Top ${topN} Weight Loss - Wellness Valley`,
         fileName,
-        scale: 2,
-        quality: 0.95,
+        quality: 0.92,
         targetWidth: 768,
         targetHeight: currentShareHeight,
         width: 768,
@@ -470,12 +480,28 @@ const WeightLossLeaderboard = forwardRef(({
       if (cached) {
         const ok = await shareCachedDataUrl(cached, shareOpts);
         if (ok) return;
+        cachedDataUrlRef.current = null;
       }
 
-      await captureAndShare(target, shareOpts);
+      try {
+        await captureAndShare(target, shareOpts);
+      } catch (offscreenErr) {
+        if (cardRef.current && cardRef.current !== target) {
+          await captureAndShare(cardRef.current, {
+            title: shareOpts.title,
+            text: shareOpts.text,
+            fileName: shareOpts.fileName,
+          });
+          return;
+        }
+        throw offscreenErr;
+      }
     } catch (err) {
       if (!err?.message?.toLowerCase().includes('cancel')) {
         console.error('Share failed:', err);
+        if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+          window.alert('Could not generate the share image. Please try again.');
+        }
       }
     } finally {
       setIsSharing(false);

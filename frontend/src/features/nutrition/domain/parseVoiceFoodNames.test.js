@@ -142,3 +142,10 @@ describe('parseVoiceFoodItems', () => {
     ]);
   });
 });
+
+describe('pudina thuvaiyal spelling variants', () => {
+  test('normalizes podina / tovil spellings', () => {
+    expect(parseVoiceFoodNames('podina tovil')).toEqual(['pudina thuvaiyal']);
+    expect(parseVoiceFoodNames('pudina thovial')).toEqual(['pudina thuvaiyal']);
+  });
+});

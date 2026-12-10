@@ -3,7 +3,10 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatWellnessScoreWhatsAppNoticeLines } from '../wellnessScoreShareCaption.js';
+import {
+  formatWellnessScoreWhatsAppNoticeLines,
+  advanceWellnessScoreBaseline,
+} from '../wellnessScoreShareCaption.js';
 
 describe('formatWellnessScoreWhatsAppNoticeLines', () => {
   it('formats earned / possible', () => {
@@ -17,5 +20,79 @@ describe('formatWellnessScoreWhatsAppNoticeLines', () => {
     assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines(null, 900), []);
     assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines(450, 0), []);
     assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines('x', 900), []);
+  });
+
+  it('shows an up arrow with points when the score increased', () => {
+    assert.deepEqual(
+      formatWellnessScoreWhatsAppNoticeLines(592, 1000, 40),
+      ['*Wellness Score*', '592 / 1000 ⬆️ 40'],
+    );
+  });
+
+  it('shows a down arrow with points when the score decreased', () => {
+    assert.deepEqual(
+      formatWellnessScoreWhatsAppNoticeLines(552, 1000, -20),
+      ['*Wellness Score*', '552 / 1000 ⬇️ 20'],
+    );
+  });
+
+  it('shows no arrow when unchanged, missing, or invalid', () => {
+    const plain = ['*Wellness Score*', '592 / 1000'];
+    assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines(592, 1000, 0), plain);
+    assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines(592, 1000, null), plain);
+    assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines(592, 1000, undefined), plain);
+    assert.deepEqual(formatWellnessScoreWhatsAppNoticeLines(592, 1000, 'x'), plain);
+  });
+});
+
+describe('advanceWellnessScoreBaseline', () => {
+  const DAY = '2026-12-03';
+
+  it('first post of the day has nothing to compare', () => {
+    const { state, delta } = advanceWellnessScoreBaseline(null, DAY, 552);
+    assert.equal(delta, null);
+    assert.deepEqual(state, { ymd: DAY, last: 552, prev: null });
+  });
+
+  it('next post with a higher score reports the increase', () => {
+    const first = advanceWellnessScoreBaseline(null, DAY, 552);
+    const second = advanceWellnessScoreBaseline(first.state, DAY, 592);
+    assert.equal(second.delta, 40);
+    assert.deepEqual(second.state, { ymd: DAY, last: 592, prev: 552 });
+  });
+
+  it('next post with a lower score reports the decrease', () => {
+    const first = advanceWellnessScoreBaseline(null, DAY, 600);
+    const second = advanceWellnessScoreBaseline(first.state, DAY, 580);
+    assert.equal(second.delta, -20);
+  });
+
+  it('rebuilding the caption for the same post keeps the same comparison', () => {
+    const first = advanceWellnessScoreBaseline(null, DAY, 552);
+    const second = advanceWellnessScoreBaseline(first.state, DAY, 592);
+    const rebuilt = advanceWellnessScoreBaseline(second.state, DAY, 592);
+    assert.equal(rebuilt.delta, 40);
+    assert.deepEqual(rebuilt.state, second.state);
+  });
+
+  it('a new IST day starts fresh: no arrow on the first post', () => {
+    const yesterday = { ymd: '2026-12-02', last: 900, prev: 800 };
+    const { state, delta } = advanceWellnessScoreBaseline(yesterday, DAY, 100);
+    assert.equal(delta, null);
+    assert.deepEqual(state, { ymd: DAY, last: 100, prev: null });
+  });
+
+  it('rounds the earned score so the arrow matches the displayed numbers', () => {
+    const first = advanceWellnessScoreBaseline(null, DAY, 551.6);
+    const second = advanceWellnessScoreBaseline(first.state, DAY, 591.4);
+    assert.equal(second.delta, 39);
+  });
+
+  it('ignores a missing or invalid score and keeps the stored state', () => {
+    const stored = { ymd: DAY, last: 552, prev: null };
+    assert.deepEqual(advanceWellnessScoreBaseline(stored, DAY, null), { state: stored, delta: null });
+    assert.deepEqual(advanceWellnessScoreBaseline(stored, DAY, 'x'), { state: stored, delta: null });
+    assert.deepEqual(advanceWellnessScoreBaseline(null, DAY, undefined), { state: null, delta: null });
+    assert.deepEqual(advanceWellnessScoreBaseline(stored, '', 600), { state: stored, delta: null });
   });
 });

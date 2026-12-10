@@ -79,11 +79,13 @@ describe('coach-portfolio public-page.rules', () => {
     assert.equal(faqs.length, 4);
     assert.equal(faqs[0].waCta, true);
     assert.match(faqs[0].a, /Click here to say hi/i);
-    assert.equal(faqs[1].a, 'Coaching is both in person and remote.');
+    assert.equal(faqs[1].a, 'No, Coaching is both Offline and Online Available.');
+    assert.equal(faqs[2].q, 'Do I need any special diet plan on day one before I start?');
     assert.equal(faqs[2].a, 'No.');
-    assert.equal(faqs[3].q, 'Where is my centre?');
-    assert.match(faqs[3].a, /Our centre is at Avaniyapuram, Madurai/i);
-    assert.match(faqs[3].a, /Use Map for Exact Location/i);
+    assert.equal(faqs[3].q, 'Where is the centre?');
+    assert.match(faqs[3].a, /The centre is at Avaniyapuram, Madurai/i);
+    assert.match(faqs[3].a, /Click here for exact location/i);
+    assert.equal(faqs[3].mapCta, true);
     assert.ok(!faqs.some((f) => /check in/i.test(f.q)));
     const ld = buildCoachPageJsonLd({
       fullName: 'Avinash',
