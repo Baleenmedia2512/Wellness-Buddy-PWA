@@ -22,7 +22,6 @@ function collageRow(id, opts = {}) {
     afterWeightKg = null,
     video_status = 'none',
     health_video_path = null,
-<<<<<<< Updated upstream
     website_display_consent_at = '2026-11-09T10:00:00Z',
     website_display_consent_revoked_at = null,
     portfolioLiked = true,
@@ -30,11 +29,6 @@ function collageRow(id, opts = {}) {
   return {
     publicBand,
     portfolioLiked,
-=======
-  } = opts;
-  return {
-    publicBand,
->>>>>>> Stashed changes
     user: { UserId: id, UserName: name, EventYourCity: city || null },
     testimonial: {
       status,
@@ -44,11 +38,8 @@ function collageRow(id, opts = {}) {
       before_weight_kg: beforeWeightKg,
       after_weight_kg: afterWeightKg,
       health_video_path,
-<<<<<<< Updated upstream
       website_display_consent_at,
       website_display_consent_revoked_at,
-=======
->>>>>>> Stashed changes
     },
   };
 }
@@ -65,10 +56,7 @@ describe('public-team-media.rules', () => {
   it('maps verified health videos to What We Say; What We Do only collage/manual', () => {
     const { sayCandidates, doCandidates } = selectPublicTeamMediaCandidates([
       {
-<<<<<<< Updated upstream
         portfolioLiked: true,
-=======
->>>>>>> Stashed changes
         user: { UserId: 1, UserName: 'Priya', EventYourCity: 'Chennai' },
         testimonial: {
           status: 'verified',
@@ -94,10 +82,7 @@ describe('public-team-media.rules', () => {
         },
       },
       {
-<<<<<<< Updated upstream
         portfolioLiked: true,
-=======
->>>>>>> Stashed changes
         user: { UserId: 3, UserName: 'Anitha', EventYourCity: 'Madurai' },
         testimonial: {
           status: 'verified',
@@ -106,21 +91,6 @@ describe('public-team-media.rules', () => {
           after_image_path: '3/manual_after_3.jpg',
           before_weight_kg: 90,
           after_weight_kg: 85,
-<<<<<<< Updated upstream
-=======
-          health_video_path: null,
-        },
-      },
-      {
-        user: { UserId: 4, UserName: 'Legacy' },
-        testimonial: {
-          status: 'verified',
-          video_status: 'none',
-          before_image_path: '4/before.jpg',
-          after_image_path: '4/after.jpg',
-          before_weight_kg: 100,
-          after_weight_kg: 80,
->>>>>>> Stashed changes
           health_video_path: null,
           website_display_consent_at: '2026-11-09T10:00:00Z',
         },
@@ -152,14 +122,9 @@ describe('public-team-media.rules', () => {
     assert.equal(doCandidates[1].imagePath, '3/manual_before_3.jpg');
   });
 
-<<<<<<< Updated upstream
   it('requires website display consent and coach portfolio like; excludes unconsented, revoked, or unliked', () => {
     const verified = (id, city, consent, revoked = false, portfolioLiked = true) => ({
       portfolioLiked,
-=======
-  it('does not require website display consent; verified collage rows show with or without consent_at', () => {
-    const verified = (id, city, consent) => ({
->>>>>>> Stashed changes
       user: { UserId: id, UserName: `U${id}`, EventYourCity: city },
       testimonial: {
         status: 'verified',
@@ -173,19 +138,12 @@ describe('public-team-media.rules', () => {
       },
     });
     const { doCandidates } = selectPublicTeamMediaCandidates([
-<<<<<<< Updated upstream
       verified(1, 'ConsentedLikedCity', true, false, true),
       verified(2, 'NoConsentCity', false, false, true),
       verified(3, 'RevokedCity', true, true, true),
       verified(4, 'NotLikedCity', true, false, false),
     ]);
     assert.deepEqual(doCandidates.map((d) => d.livingCity), ['ConsentedLikedCity']);
-=======
-      verified(1, 'ConsentedCity', true),
-      verified(2, 'NoConsentCity', false),
-    ]);
-    assert.deepEqual(doCandidates.map((d) => d.livingCity), ['NoConsentCity', 'ConsentedCity']);
->>>>>>> Stashed changes
   });
 
   it('ranks by abs weight change then applies What We Do limit', () => {
@@ -218,7 +176,6 @@ describe('public-team-media.rules', () => {
       { userId: 3, beforeWeightKg: 90, afterWeightKg: 80 },
     ]);
     assert.deepEqual(sorted.map((d) => d.userId), [3, 1, 2]);
-<<<<<<< Updated upstream
   });
 
   it('treats OTHER CITY as blank livingCity', () => {
@@ -228,8 +185,6 @@ describe('public-team-media.rules', () => {
       collageRow(3, { city: 'CHENNAI', beforeWeightKg: 72, afterWeightKg: 70 }),
     ]);
     assert.deepEqual(doCandidates.map((d) => d.livingCity), ['', '', 'CHENNAI']);
-=======
->>>>>>> Stashed changes
   });
 
   it('skips unverified rows for owner and uplines too', () => {
