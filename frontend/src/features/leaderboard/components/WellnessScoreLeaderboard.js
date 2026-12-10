@@ -33,10 +33,8 @@ import {
   isPlaceholderUserName,
 } from '../../user/domain/profileCompleteness';
 import {
-  getDailyWellnessScoreCached,
   subscribeDailyWellnessScoreSeed,
 } from '../../wellness-score-sheet/services/dailyWellnessScoreCache';
-import { formatWellnessScoreWhatsAppNoticeLines } from '../../wellness-score-sheet/domain/wellnessScoreShareCaption';
 import { withMarathonWhatsAppNotice } from '../../marathon';
 import { LEADERBOARD_CONFIG } from '../../../config/leaderboardConfig.js';
 import { useRaceLeaderboardRealtime } from '../hooks/useRaceLeaderboardRealtime.js';
@@ -46,6 +44,9 @@ import {
   LB_MAX_WINDOW_DAYS,
   resolveLbDateFilter,
 } from '../domain/leaderboardDateFilter.js';
+import useActivityReportLeaderboardLabels from '../hooks/useActivityReportLeaderboardLabels.js';
+import LeaderboardLabelFilter from './LeaderboardLabelFilter.js';
+import { ACTIVITY_REPORT_NO_LABEL_VALUE } from '../../activity/domain/activityReportLabels.rules.js';
 
 const CACHE_TTL = 15 * 1000;
 // Keep a short poll even when Realtime is configured — subscribe can fail
@@ -95,35 +96,6 @@ function displayLeaderboardName(entry, viewerUserId, viewerName) {
   return stored || 'Unknown';
 }
 
-/**
- * Viewer's own wellness score for WhatsApp caption (not Top N branding).
- * Prefers the active leaderboard row; falls back to today's cached daily score.
- * @returns {string}
- */
-function buildViewerWellnessScoreShareSuffix({
-  userId,
-  rows = [],
-  dateYmd = null,
-} = {}) {
-  const viewerId = userId != null && userId !== '' ? Number(userId) : NaN;
-  const fromBoard = Number.isFinite(viewerId)
-    ? rows.find((row) => Number(row?.userId) === viewerId)
-    : null;
-
-  let earned = fromBoard?.totalEarned;
-  let possible = fromBoard?.totalPossible;
-  if (earned == null || possible == null) {
-    const cached = getDailyWellnessScoreCached(userId, dateYmd);
-    if (cached) {
-      earned = cached.totalEarned;
-      possible = cached.totalPossible;
-    }
-  }
-
-  const lines = formatWellnessScoreWhatsAppNoticeLines(earned, possible);
-  return lines.length > 0 ? lines.join('\n') : '*Wellness Score*';
-}
-
 const cacheKeyFor = (userId) => `${CACHE_KEY_PREFIX}${userId || 'anon'}`;
 
 const stripAvatars = (data) =>
@@ -157,7 +129,15 @@ const writeCache = (userId, data) => {
  * Top wellness scores for today (IST).
  * @param {'strip'|'tile'} variant - strip = auto-scroll headline (legacy); tile = static card list
  */
-const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, viewerName, email, variant = 'strip' }, ref) => {
+const WellnessScoreLeaderboard = forwardRef(({
+  apiBaseUrl,
+  topN = 10,
+  userId,
+  viewerName,
+  email,
+  variant = 'strip',
+  userRole = null,
+}, ref) => {
   const [leaderboardData, setLeaderboardData] = useState(() => readCache(userId) ?? []);
   const [isVisible, setIsVisible] = useState(() => (readCache(userId)?.length ?? 0) > 0);
   const [hasEntered, setHasEntered] = useState(() => (readCache(userId)?.length ?? 0) > 0);
@@ -178,6 +158,16 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
   const [customStartDate, setCustomStartDate] = useState(null);
   const [customEndDate, setCustomEndDate] = useState(null);
   const [rangeError, setRangeError] = useState(null);
+  const [selectedLabelId, setSelectedLabelId] = useState(ACTIVITY_REPORT_NO_LABEL_VALUE);
+  const {
+    showFilter: showLabelFilter,
+    options: labelOptions,
+    noLabelValue,
+  } = useActivityReportLeaderboardLabels({
+    userId,
+    role: userRole,
+    enabled: isTile,
+  });
   const filterRef = useRef({
     preset: LB_DATE_PRESETS.TODAY,
     days: 1,
@@ -201,9 +191,10 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
       ? dateYmd
       : null;
     const isTodayBoard = windowDays === 1 && !endYmd;
+    const labelKey = selectedLabelId || 'none';
     const flightKey = endYmd
-      ? `d${windowDays}:${endYmd}`
-      : `d${windowDays}:today`;
+      ? `d${windowDays}:${endYmd}:l${labelKey}`
+      : `d${windowDays}:today:l${labelKey}`;
     const emailTrim = String(email || '').trim();
     if ((userId == null || userId === '') && !emailTrim) {
       if (isTodayBoard) {
@@ -225,6 +216,7 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
       if (endYmd) params.set('date', endYmd);
       if (userId != null && userId !== '') params.set('userId', String(userId));
       if (emailTrim) params.set('email', emailTrim);
+      if (selectedLabelId) params.set('labelId', String(selectedLabelId));
       const response = await fetch(
         `${apiBaseUrl}/api/leaderboard/get-wellness-score-leaderboard?${params}`,
         {
@@ -271,7 +263,7 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
     } finally {
       fetchInFlightRef.current[flightKey] = false;
     }
-  }, [apiBaseUrl, topN, userId, email]);
+  }, [apiBaseUrl, topN, userId, email, selectedLabelId]);
 
   const applyFilter = useCallback((resolved) => {
     if (!resolved?.ok) return;
@@ -363,21 +355,21 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
 
   useEffect(() => {
     const cached = readCache(userId);
-    if (cached?.length) {
+    if (cached?.length && !selectedLabelId) {
       setLeaderboardData(cached);
       setIsVisible(true);
     }
-    fetchLeaderboard(1);
+    refreshBoards();
     const retryEmpty = setTimeout(() => {
       if (userId == null || userId === '') return;
-      if (!readCache(userId)?.length) fetchLeaderboard(1);
+      if (!selectedLabelId && !readCache(userId)?.length) fetchLeaderboard(1);
     }, 1600);
     const stopInterval = setVisibilityAwareInterval(refreshBoards, POLL_MS);
     return () => {
       clearTimeout(retryEmpty);
       stopInterval();
     };
-  }, [fetchLeaderboard, refreshBoards, userId]);
+  }, [fetchLeaderboard, refreshBoards, userId, selectedLabelId]);
 
   useEffect(() => {
     return subscribeDailyWellnessScoreSeed(() => {
@@ -461,19 +453,14 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
         id: userId,
         userName: viewerName,
       };
-      const scoreSuffix = buildViewerWellnessScoreShareSuffix({
-        userId,
-        rows: tileRows,
-        dateYmd: filterMeta?.endYmd || filterMeta?.dateYmd || null,
-      });
       const shareOpts = {
         title: 'Wellness Score',
         text: withMarathonWhatsAppNotice(
-          composeBrandedShareCaption(scoreSuffix, {
+          composeBrandedShareCaption(null, {
             savedUserName: viewerName,
             user: shareUser,
           }),
-          { user: shareUser },
+          { user: shareUser, includeWellnessScore: false },
         ),
         fileName,
         quality: 0.92,
@@ -840,6 +827,17 @@ const WellnessScoreLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, vi
               <span className="truncate max-w-[6.5rem]">{buttonLabel}</span>
             </button>
           </header>
+
+          {showLabelFilter && (
+            <LeaderboardLabelFilter
+              options={labelOptions}
+              value={selectedLabelId}
+              tone="violet"
+              onChange={(next) => {
+                setSelectedLabelId(next || noLabelValue);
+              }}
+            />
+          )}
 
           {showFilterPanel && (
             <div

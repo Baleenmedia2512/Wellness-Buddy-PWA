@@ -1,7 +1,7 @@
 /**
  * Marathon weight progress — orchestration (profile + share read path).
  */
-import { todayInTimezone } from '../../../shared/lib/datetime/index.js';
+import { todayInTimezone, timestampToCalendarYmd } from '../../../shared/lib/datetime/index.js';
 import * as weightRepo from '../../weight/weight.repository.js';
 import {
   getMarathonCalendarState,
@@ -56,6 +56,18 @@ export async function resolveMarathonWeightProgress({
     rows.forEach((row, day) => {
       weightsByDay[day] = row?.Weight ?? null;
     });
+
+    // Keep "Today (Day N)" aligned with overall Current Weight when the latest
+    // log falls on the active marathon calendar day (avoids older same-day rows).
+    if (state.marathonDay != null && dayYmds[state.marathonDay]) {
+      const latestRow = await weightRepo.findPreviousEntry(userId);
+      if (latestRow?.CreatedAt && isValidMarathonWeightKg(latestRow.Weight)) {
+        const latestYmd = timestampToCalendarYmd(latestRow.CreatedAt, timezoneIana);
+        if (latestYmd === dayYmds[state.marathonDay]) {
+          weightsByDay[state.marathonDay] = latestRow.Weight;
+        }
+      }
+    }
 
     if (currentWeightOverride != null && isValidMarathonWeightKg(currentWeightOverride)) {
       weightsByDay[state.marathonDay] = currentWeightOverride;

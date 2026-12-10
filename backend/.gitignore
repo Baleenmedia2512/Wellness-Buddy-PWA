@@ -1,3 +1,4 @@
 .vercel
 backups/
 data/testimonial-files/
+.local-uploads/

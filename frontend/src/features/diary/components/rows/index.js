@@ -20,6 +20,8 @@ import { createPortal, flushSync } from 'react-dom';
 import { Smartphone, GraduationCap, HelpCircle, Share2, ArrowUp, ArrowDown, Star } from 'lucide-react';
 import { useSwipeToDelete } from '../../../../shared/hooks/useSwipeToDelete';
 import { parseAnalysisData, getMealCategory } from '../../../nutrition/services/nutritionDashboard/analysisHelpers';
+import { formatBilingualFoodList } from '../../../nutrition/domain/foodTranslations';
+import useViewerFoodLang from '../../../nutrition/hooks/useViewerFoodLang';
 import { captureAndShare, composeBrandedShareCaption } from '../../../../shared/utils/shareUtils';
 import {
   ensureMarathonWeightComparisonForShare,
@@ -45,7 +47,13 @@ import {
   inlineDiaryShareImages,
 } from '../../utils/diaryThumbUrl';
 import { shareDiaryMealPhoto } from '../../utils/shareDiaryMealPhoto';
-import { activityPhotoTemplate, handleActivityPhotoError } from '../../../../shared/assets/activityPhotoTemplates';
+import {
+  activityPhotoTemplate,
+  handleActivityPhotoError,
+  isRetryableActivityImageUrl,
+  appendImageRetryParam,
+  computeActivityImageRetryDelayMs,
+} from '../../../../shared/assets/activityPhotoTemplates';
 
 /** Red up / green down arrow for weight delta (SVG — avoids blue emoji squares). */
 function WeightDeltaArrow({ direction, className = '' }) {
@@ -117,22 +125,65 @@ function Thumb({
     && (imageUrlFormat === 'raw' || imageUrlFormat === 'data' || String(imageUrl).startsWith('http'))
     ? imageUrl
     : null;
-  const src = resolvedUrl || template;
-  const showPlaceholder = !src && hasImage;
+
+  const [retryState, setRetryState] = useState({ url: resolvedUrl, attempt: 0, retrying: false, exhausted: false });
+  const retryTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    setRetryState({ url: resolvedUrl, attempt: 0, retrying: false, exhausted: false });
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [resolvedUrl]);
+
+  const activeState = retryState.url === resolvedUrl
+    ? retryState
+    : { url: resolvedUrl, attempt: 0, retrying: false, exhausted: false };
+
+  const handleImgError = () => {
+    if (retryTimerRef.current) return;
+    if (resolvedUrl && isRetryableActivityImageUrl(resolvedUrl)) {
+      const delayMs = computeActivityImageRetryDelayMs(activeState.attempt);
+      if (delayMs != null) {
+        const nextAttempt = activeState.attempt + 1;
+        setRetryState({ url: resolvedUrl, attempt: activeState.attempt, retrying: true, exhausted: false });
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null;
+          setRetryState({ url: resolvedUrl, attempt: nextAttempt, retrying: false, exhausted: false });
+        }, delayMs);
+        return;
+      }
+    }
+    setRetryState({ url: resolvedUrl, attempt: activeState.attempt, retrying: false, exhausted: true });
+  };
+
+  const remoteSrc = resolvedUrl && !activeState.exhausted
+    ? appendImageRetryParam(resolvedUrl, activeState.attempt)
+    : null;
+  const src = remoteSrc || template;
+  const showPlaceholder = activeState.retrying || (!src && hasImage);
 
   return (
     <div className="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden shrink-0">
-      {src ? (
+      {showPlaceholder ? (
+        <span className="w-full h-full bg-gray-200 animate-pulse" aria-hidden="true" />
+      ) : src ? (
         <img
+          key={`${src}:${activeState.attempt}:${activeState.exhausted ? 'fallback' : 'live'}`}
           src={src}
           alt=""
           className="w-full h-full object-cover"
           loading="lazy"
           decoding="async"
-          onError={(e) => handleActivityPhotoError(e, kind)}
+          onError={activeState.exhausted ? undefined : handleImgError}
         />
-      ) : showPlaceholder ? (
-        <span className="w-full h-full bg-gray-200 animate-pulse" aria-hidden="true" />
       ) : (
         <span aria-hidden="true">{fallback}</span>
       )}
@@ -281,8 +332,12 @@ export function FoodRow({
   } = presentation;
   const isWater = activityType === DIARY_FOOD_ACTIVITY.WATER;
   const isAfresh = activityType === DIARY_FOOD_ACTIVITY.AFRESH;
-  const showNutritionShare = !isWater && !isAfresh;
   const foodItems = Array.isArray(foodData.detailedItems) ? foodData.detailedItems : [];
+  const viewerLangId = useViewerFoodLang();
+  const displayMealName = (isWater || isAfresh)
+    ? mealName
+    : (formatBilingualFoodList(foodItems.length > 0 ? foodItems : mealName, viewerLangId) || mealName);
+  const showNutritionShare = !isWater && !isAfresh;
   const shareMealName = foodItems
     .map((item) => String(item?.name || '').trim())
     .filter(Boolean)
@@ -422,7 +477,7 @@ export function FoodRow({
         <Thumb {...thumb} fallback={thumbFallback} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <h4 className="font-semibold text-gray-900 truncate">{mealName}</h4>
+            <h4 className="font-semibold text-gray-900 truncate">{displayMealName}</h4>
             {showMealBadge && meal && (
               <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${meal.cls}`}>
                 {meal.label}

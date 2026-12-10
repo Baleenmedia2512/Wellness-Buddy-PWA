@@ -23,6 +23,29 @@ model activity_report_hidden_users_table {
   @@unique([ViewerUserId, HiddenUserId], map: "activity_report_hidden_users_viewer_hidden_unique")
 }
 
+/// Coach/co-coach named member groups for Activity Report filtering (not global user flags).
+model activity_report_labels_table {
+  Id         BigInt   @id @default(autoincrement())
+  PartnerKey String   @db.VarChar(64)
+  Name       String   @db.VarChar(80)
+  CreatedBy  BigInt
+  UpdatedBy  BigInt
+  CreatedAt  DateTime @default(now())
+  UpdatedAt  DateTime @default(now())
+
+  @@unique([PartnerKey, Name], map: "uq_activity_report_labels_partner_name")
+  @@index([PartnerKey], map: "idx_activity_report_labels_partner")
+}
+
+model activity_report_label_members_table {
+  LabelId   BigInt
+  UserId    BigInt
+  CreatedAt DateTime @default(now())
+
+  @@id([LabelId, UserId])
+  @@index([UserId], map: "idx_activity_report_label_members_user")
+}
+
 model activity_time_windows_table {
   Id                Int       @id @default(autoincrement())
   ActivityType      String    @db.VarChar(50)
@@ -813,6 +836,7 @@ model team_table {
   Role                                                                                        String?                                 @db.VarChar(50)
   DietType                                                                                    String?                                 @db.VarChar(100)
   Height                                                                                      Decimal?                                @db.Decimal(10, 2)
+  InitialWeightKg                                                                             Decimal?                                @db.Decimal(10, 2)
   TeamId                                                                                      String?                                 @db.VarChar(100)
   UplineCoachId                                                                               Int?
   SetupSkipped                                                                                Boolean?                                @default(false)
@@ -1124,4 +1148,21 @@ model event_registrations_table {
   @@index([RegistrantUserId], map: "idx_event_reg_user")
   @@index([EventId, RegistrantUserId], map: "idx_event_reg_event_user")
   @@index([EventId, EntryCode], map: "idx_event_reg_event_entry")
+}
+
+model qr_attendance_logs_table {
+  Id              BigInt   @id @default(autoincrement())
+  Name            String   @db.VarChar(255)
+  Phone           String   @db.VarChar(32)
+  NormalizedPhone String   @db.VarChar(20)
+  SponsorUserId   BigInt
+  MatchedUserId   BigInt?
+  ClubName        String?  @db.VarChar(255)
+  City            String?  @db.VarChar(255)
+  Village         String?  @db.VarChar(255)
+  CreatedAt       DateTime @default(now())
+
+  @@index([SponsorUserId, CreatedAt], map: "idx_qr_att_sponsor_created")
+  @@index([MatchedUserId, CreatedAt], map: "idx_qr_att_matched_created")
+  @@index([NormalizedPhone, CreatedAt], map: "idx_qr_att_phone_created")
 }

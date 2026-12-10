@@ -18,6 +18,7 @@ import {
   centreRegisterNeedsCoachApproval,
 } from './domain/centreApproval.rules.js';
 import { requestApproval, recordLegacyApprovalDecision } from '../approvals/approval.service.js';
+import { findLatestRequest } from '../approvals/approval.repository.js';
 import { throwApprovalDispatchError } from '../approvals/domain/approvalDispatchError.rules.js';
 import { APPROVAL_TYPE_CENTRE_REGISTRATION } from '../approvals/workflows/operational.workflow.js';
 
@@ -46,6 +47,26 @@ async function resolveCoachApprover(user) {
   }
   const name = String(coach.UserName || '').replace(/[\r\n]/g, ' ').trim() || 'your coach';
   return { userId: coach.UserId, email, name };
+}
+
+export async function checkCentreCoachApprovalStatus({ userId }) {
+  const uid = requireUserId(userId);
+  const latest = await findLatestRequest({
+    approvalType: APPROVAL_TYPE_CENTRE_REGISTRATION,
+    requesterUserId: uid,
+  });
+  const status = String(latest?.status ?? latest?.Status ?? '').toLowerCase();
+  return {
+    httpStatus: 200,
+    body: {
+      success: true,
+      data: {
+        status: status || 'none',
+        approved: status === 'approved',
+        rejected: status === 'rejected',
+      },
+    },
+  };
 }
 
 export async function requestCentreCoachApproval({ userId }) {

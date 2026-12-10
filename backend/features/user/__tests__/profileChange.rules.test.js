@@ -206,4 +206,56 @@ describe('profileChange.rules', () => {
     });
     assert.equal(change.needsOtp, false);
   });
+
+  it('gates initial weight changes and first fills like other locked fields', () => {
+    const unchanged = classifyProfileGatedChanges({
+      existing: { initialWeight: 80 },
+      incoming: { initialWeight: 80.005 },
+      requireOtpForFirstFill: true,
+    });
+    assert.equal(unchanged.needsOtp, false);
+
+    const change = classifyProfileGatedChanges({
+      existing: { initialWeight: 80 },
+      incoming: { initialWeight: 75 },
+    });
+    assert.equal(change.needsOtp, true);
+    assert.deepEqual(change.changedKeys, ['initialWeight']);
+
+    const firstFree = classifyProfileGatedChanges({
+      existing: { initialWeight: null },
+      incoming: { initialWeight: 72.5 },
+    });
+    assert.equal(firstFree.needsOtp, false);
+    assert.equal(firstFree.firstFills.initialWeight, 72.5);
+
+    const firstOtp = classifyProfileGatedChanges({
+      existing: { initialWeight: null },
+      incoming: { initialWeight: 72.5 },
+      requireOtpForFirstFill: true,
+    });
+    assert.equal(firstOtp.needsOtp, true);
+    assert.deepEqual(firstOtp.changedKeys, ['initialWeight']);
+  });
+
+  it('formats initial weight in coach email detail rows', () => {
+    const rows = buildProfileChangeEmailDetailRows({
+      changes: { initialWeight: 75 },
+      existing: { initialWeight: 80 },
+      changedKeys: ['initialWeight'],
+    });
+    assert.deepEqual(rows, [
+      { label: 'Current Initial weight', value: '80 kg' },
+      { label: 'New Initial weight', value: '75 kg' },
+    ]);
+  });
+
+  it('strips initialWeight from update input when deferred to OTP', () => {
+    const stripped = stripGatedChangesFromInput({
+      initialWeight: 75,
+      name: 'Keep me',
+    }, ['initialWeight']);
+    assert.equal(stripped.initialWeight, undefined);
+    assert.equal(stripped.name, 'Keep me');
+  });
 });

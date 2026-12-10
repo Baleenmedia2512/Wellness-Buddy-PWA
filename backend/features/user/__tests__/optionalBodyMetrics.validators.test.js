@@ -23,6 +23,16 @@ describe('validateUpdateProfile optional body metrics', () => {
     assert.equal(parsed.chestCm, undefined);
     assert.equal(parsed.waistCm, undefined);
     assert.equal(parsed.hipCm, undefined);
+    assert.equal(parsed.initialWeight, undefined);
+  });
+
+  it('accepts optional initialWeight and rejects out of range', () => {
+    const parsed = validateUpdateProfile({ ...baseBody, initialWeight: 72.5 });
+    assert.equal(parsed.initialWeight, 72.5);
+    assert.throws(
+      () => validateUpdateProfile({ ...baseBody, initialWeight: 19 }),
+      (err) => err instanceof ValidationError && err.status === 400,
+    );
   });
 
   it('accepts optional metrics when provided', () => {

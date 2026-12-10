@@ -5,11 +5,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
+  collectAttendanceFirstPostsPerMemberPerDay,
   missingActivityUserIds,
   normalizeActivityReportAttendance,
   buildNotPostedSummaryCounts,
   resolveActivityReportTableUserIds,
 } from '../domain/activity-report.attendance.js';
+import { validateActivityReport } from '../activity-report.validators.js';
+import { IANA_IST } from '../../../shared/lib/datetime/index.js';
 
 describe('normalizeActivityReportAttendance', () => {
   it('defaults missing and unknown values to posted (legacy)', () => {
@@ -111,10 +114,11 @@ describe('buildNotPostedSummaryCounts', () => {
   it('counts scope members who did not post each category', () => {
     assert.deepEqual(
       buildNotPostedSummaryCounts(
-        { weight: 1, education: 1, breakfast: 3, lunch: 0, dinner: 2, water: 3, calories: 0 },
+        { attendance: 3, weight: 1, education: 1, breakfast: 3, lunch: 0, dinner: 2, water: 3, calories: 0 },
         [10, 20, 30],
       ),
       {
+        attendance: 0,
         weight: 2,
         education: 2,
         breakfast: 0,
@@ -130,6 +134,7 @@ describe('buildNotPostedSummaryCounts', () => {
     assert.deepEqual(
       buildNotPostedSummaryCounts({ education: 1 }, []),
       {
+        attendance: 0,
         weight: 0,
         education: 0,
         breakfast: 0,
@@ -146,5 +151,92 @@ describe('buildNotPostedSummaryCounts', () => {
       buildNotPostedSummaryCounts({ education: 5 }, ['1', 1, 2]).education,
       0,
     );
+  });
+});
+
+describe('collectAttendanceFirstPostsPerMemberPerDay', () => {
+  it('keeps the earliest post across the 7 categories per member per day', () => {
+    const rows = collectAttendanceFirstPostsPerMemberPerDay({
+      weightRecords: [{ UserId: 1, CreatedAt: '2026-12-08 06:10:00', City: 'Chennai', Village: 'Adyar' }],
+      educationRecords: [{ UserId: '1', CreatedAt: '2026-12-08T07:40:00.000Z' }],
+      breakfastRecords: [{ UserID: '1', CreatedAt: '2026-12-08 07:15:00' }],
+      waterRecords: [{ UserID: '2', CreatedAt: '2026-12-08 08:30:00', CenterName: 'Fit Club' }],
+      watchRecords: [{ UserId: '2', CreatedAt: '2026-12-08 06:45:00', Topic: 'Calories Burned: 120 kcal' }],
+      timezoneIana: IANA_IST,
+    });
+
+    assert.equal(rows.length, 2);
+    const byUser = new Map(rows.map((r) => [r.userId, r]));
+    assert.equal(byUser.get(1).date, '2026-12-08');
+    assert.equal(byUser.get(1).time, '06:10:00');
+    assert.equal(byUser.get(1).city, 'Chennai');
+    assert.equal(byUser.get(2).date, '2026-12-08');
+    assert.equal(byUser.get(2).time, '06:45:00');
+  });
+
+  it('compares food early-morning UTC timestamps against IST wall-clock weight/education accurately', () => {
+    // Food CreatedAt '02:00:00' is real UTC → 07:30:00 IST. Weight '07:10:00' is IST wall → earlier!
+    const rows = collectAttendanceFirstPostsPerMemberPerDay({
+      breakfastRecords: [{ UserID: '5', CreatedAt: '2026-12-08 02:00:00' }],
+      weightRecords: [{ UserId: 5, CreatedAt: '2026-12-08 07:10:00' }],
+      timezoneIana: IANA_IST,
+    });
+
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].time, '07:10:00');
+  });
+
+  it('emits one earliest-post row per member per day on multi-day ranges, newest first', () => {
+    const rows = collectAttendanceFirstPostsPerMemberPerDay({
+      educationRecords: [
+        { UserId: '7', CreatedAt: '2026-12-07 09:00:00' },
+        { UserId: '7', CreatedAt: '2026-12-08 10:15:00' },
+      ],
+      lunchRecords: [
+        { UserID: '7', CreatedAt: '2026-12-07 13:00:00' },
+      ],
+      weightRecords: [
+        { UserId: 7, CreatedAt: '2026-12-08 07:05:00' },
+      ],
+      timezoneIana: IANA_IST,
+    });
+
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].date, '2026-12-08');
+    assert.equal(rows[0].time, '07:05:00');
+    assert.equal(rows[1].date, '2026-12-07');
+    assert.equal(rows[1].time, '09:00:00');
+  });
+
+  it('uses Education club in Active when earliest post was Remote, without changing Entry Time', () => {
+    const rows = collectAttendanceFirstPostsPerMemberPerDay({
+      weightRecords: [{ UserId: 10, CreatedAt: '2026-12-09 06:05:00', CenterName: null }],
+      educationRecords: [{ UserId: '10', CreatedAt: '2026-12-09 07:30:00', center_name: 'RS02E02', nutrition_center_id: 5 }],
+      timezoneIana: IANA_IST,
+    });
+
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].time, '06:05:00');
+    assert.equal(rows[0].clubName, 'RS02E02');
+    assert.equal(rows[0].nutritionCenterId, 5);
+  });
+});
+
+describe('validateActivityReport attendance category', () => {
+  it('accepts attendance for activityType and bootstrap detailActivity', () => {
+    const detail = validateActivityReport({
+      userId: '1',
+      activityType: 'attendance',
+      dateRange: 'today',
+    });
+    assert.equal(detail.activityType, 'attendance');
+
+    const boot = validateActivityReport({
+      userId: '1',
+      activityType: 'bootstrap',
+      detailActivity: 'attendance',
+      dateRange: 'today',
+    });
+    assert.equal(boot.detailActivity, 'attendance');
   });
 });

@@ -35,6 +35,9 @@ import {
   LB_MAX_WINDOW_DAYS,
   resolveLbDateFilter,
 } from '../../leaderboard/domain/leaderboardDateFilter.js';
+import useActivityReportLeaderboardLabels from '../../leaderboard/hooks/useActivityReportLeaderboardLabels.js';
+import LeaderboardLabelFilter from '../../leaderboard/components/LeaderboardLabelFilter.js';
+import { ACTIVITY_REPORT_NO_LABEL_VALUE } from '../../activity/domain/activityReportLabels.rules.js';
 
 const WEIGHT_FILTER_LABELS = Object.freeze({
   todaySubtitle: 'Today vs Yesterday',
@@ -109,7 +112,14 @@ const writeWeightLBCache = (userId, data) => {
  *
  * @param {'strip'|'tile'} variant - strip = auto-scroll headline (legacy); tile = static card list
  */
-const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email, variant = 'strip' }, ref) => {
+const WeightLossLeaderboard = forwardRef(({
+  apiBaseUrl,
+  topN = 10,
+  userId,
+  email,
+  variant = 'strip',
+  userRole = null,
+}, ref) => {
   const [leaderboardData, setLeaderboardData] = useState(() => readWeightLBCache(userId) ?? []);
   const [isVisible, setIsVisible] = useState(() => (readWeightLBCache(userId)?.length ?? 0) > 0);
   const [hasEntered, setHasEntered] = useState(() => (readWeightLBCache(userId)?.length ?? 0) > 0);
@@ -118,6 +128,16 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
   const isTile = variant === 'tile';
   const cardRef = useRef(null);
   const shareCardRef = useRef(null);
+  const [selectedLabelId, setSelectedLabelId] = useState(ACTIVITY_REPORT_NO_LABEL_VALUE);
+  const {
+    showFilter: showLabelFilter,
+    options: labelOptions,
+    noLabelValue,
+  } = useActivityReportLeaderboardLabels({
+    userId,
+    role: userRole,
+    enabled: isTile,
+  });
   const cachedDataUrlRef = useRef(null);
   const [isSharing, setIsSharing] = useState(false);
   const todayFilter = resolveWeightFilter(LB_DATE_PRESETS.TODAY);
@@ -152,7 +172,10 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
       ? dateYmd
       : null;
     const isTodayBoard = windowDays === 1 && !endYmd;
-    const flightKey = endYmd ? `d${windowDays}:${endYmd}` : `d${windowDays}:today`;
+    const labelKey = selectedLabelId || 'none';
+    const flightKey = endYmd
+      ? `d${windowDays}:${endYmd}:l${labelKey}`
+      : `d${windowDays}:today:l${labelKey}`;
     const emailTrim = String(email || '').trim();
     if ((userId == null || userId === '') && !emailTrim) {
       if (isTodayBoard) {
@@ -174,6 +197,7 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
       if (endYmd) params.set('date', endYmd);
       if (userId != null && userId !== '') params.set('userId', String(userId));
       if (emailTrim) params.set('email', emailTrim);
+      if (selectedLabelId) params.set('labelId', String(selectedLabelId));
       const response = await fetch(
         `${apiBaseUrl}/api/leaderboard/get-global-leaderboard?${params}`,
         {
@@ -231,7 +255,7 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
     } finally {
       fetchInFlightRef.current[flightKey] = false;
     }
-  }, [apiBaseUrl, topN, userId, email]);
+  }, [apiBaseUrl, topN, userId, email, selectedLabelId]);
 
   const applyFilter = useCallback((resolved) => {
     if (!resolved?.ok) return;
@@ -348,13 +372,13 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
   // Instant paint from SWR cache; Realtime pings + slower poll backup
   useEffect(() => {
     const cached = readWeightLBCache(userId);
-    if (cached?.length) {
+    if (cached?.length && !selectedLabelId) {
       setLeaderboardData(cached);
       setIsVisible(true);
     }
-    fetchLeaderboard(1);
+    refreshBoards();
     return setVisibilityAwareInterval(refreshBoards, POLL_MS);
-  }, [fetchLeaderboard, refreshBoards, userId]);
+  }, [fetchLeaderboard, refreshBoards, userId, selectedLabelId]);
 
   // Smooth fade-in when the strip becomes visible
   useEffect(() => {
@@ -818,6 +842,17 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
               <span className="truncate max-w-[6.5rem]">{buttonLabel}</span>
             </button>
           </header>
+
+          {showLabelFilter && (
+            <LeaderboardLabelFilter
+              options={labelOptions}
+              value={selectedLabelId}
+              tone="emerald"
+              onChange={(next) => {
+                setSelectedLabelId(next || noLabelValue);
+              }}
+            />
+          )}
 
           {showFilterPanel && (
             <div

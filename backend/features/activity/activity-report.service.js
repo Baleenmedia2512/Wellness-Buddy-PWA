@@ -4,10 +4,13 @@
  */
 import { ValidationError } from '../../shared/lib/ValidationError.js';
 import * as repo from './activity-report.repository.js';
+import * as qrRepo from './qr-attendance.repository.js';
+import { filterQrAttendanceRowsForScope } from './domain/qr-attendance.rules.js';
 import { resolveActivityReportUserIds } from './domain/activity-report.scope.js';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
   buildNotPostedSummaryCounts,
+  collectAttendanceFirstPostsPerMemberPerDay,
   isNotAttendedActivityReport,
   resolveActivityReportTableUserIds,
 } from './domain/activity-report.attendance.js';
@@ -47,11 +50,16 @@ import {
   mergePriorWeightRows,
   resolvePreviousWeightKg,
 } from './domain/activity-report.weight.js';
+import { isEnabled } from '../../shared/lib/feature-flags.js';
 import * as hiddenRepo from './activity-report-hidden.repository.js';
 import {
   activityReportHiddenCacheToken,
   excludeHiddenActivityReportUserIds,
 } from './domain/activity-report.hidden-users.js';
+import {
+  applyActivityReportLabelFilter,
+  resolveActivityReportLabelMemberIdsForViewer,
+} from './activity-report-labels.service.js';
 
 function emptyPagination(page = 1, limit = ACTIVITY_REPORT_DEFAULT_PAGE_SIZE) {
   return buildActivityReportPaginationMeta(0, page, limit);
@@ -124,8 +132,50 @@ function ownerTz(timezoneByUserId, userId, fallback) {
   return resolveTimezoneFromMap(timezoneByUserId, userId, fallback);
 }
 
+async function loadScopedQrAttendanceRecords({
+  userIds,
+  scopeUserIds,
+  viewerUserId,
+  teamScope,
+  labelId = null,
+  hiddenIds = [],
+  startDate,
+  endDate,
+  timezoneIana,
+}) {
+  const baseIds = Array.isArray(userIds)
+    ? userIds
+    : (Array.isArray(scopeUserIds) ? scopeUserIds : []);
+  const viewerNum = Number(viewerUserId);
+  const scopeIds = [...new Set([
+    ...baseIds.map(Number).filter(Number.isFinite),
+    ...(Number.isFinite(viewerNum) ? [viewerNum] : []),
+  ])];
+  if (scopeIds.length === 0) return [];
+  const raw = await qrRepo.fetchQrAttendanceRecords({
+    sponsorUserIds: teamScope === 'mine' ? [] : scopeIds,
+    matchedUserIds: teamScope === 'mine' ? [viewerUserId] : [],
+    startDate,
+    endDate,
+    timezoneIana,
+  });
+  const scoped = filterQrAttendanceRowsForScope(raw, {
+    teamScope,
+    viewerUserId,
+    scopeUserIds: scopeIds,
+  });
+  const hiddenSet = new Set((hiddenIds || []).map(Number).filter(Number.isFinite));
+  const scopeSet = new Set(scopeIds.map(Number).filter(Number.isFinite));
+  return scoped.filter((row) => {
+    const matchedId = row?.MatchedUserId != null ? Number(row.MatchedUserId) : null;
+    if (matchedId != null && hiddenSet.has(matchedId)) return false;
+    if (labelId && (matchedId == null || !scopeSet.has(matchedId))) return false;
+    return true;
+  });
+}
+
 function buildSummaryCounts({
-  weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, timeWindows, timezoneIana, timezoneByUserId,
+  weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, qrAttendanceRecords = [], timeWindows, timezoneIana, timezoneByUserId,
 }) {
   const breakfast = new Set();
   const lunch = new Set();
@@ -170,7 +220,8 @@ function buildSummaryCounts({
 
   const exerciseUsers = new Set();
   for (const record of stepRecords || []) {
-    if (record.UserId != null) exerciseUsers.add(record.UserId);
+    const uid = parseInt(record.UserId, 10);
+    if (Number.isFinite(uid)) exerciseUsers.add(uid);
   }
   for (const record of watchRecords || []) {
     const uid = parseInt(record.UserId, 10);
@@ -179,15 +230,62 @@ function buildSummaryCounts({
     }
   }
 
+  const weightUsers = new Set(
+    (weightRecords || [])
+      .map((r) => parseInt(r.UserId, 10))
+      .filter(Number.isFinite),
+  );
+  const educationUsers = new Set(
+    (educationRecords || [])
+      .map((r) => parseInt(r.UserId, 10))
+      .filter(Number.isFinite),
+  );
+  const attendanceUsers = new Set([
+    ...weightUsers,
+    ...educationUsers,
+    ...breakfast,
+    ...lunch,
+    ...dinner,
+    ...waterUsers,
+    ...exerciseUsers,
+  ]);
+  const qrGuestKeys = new Set();
+  for (const r of qrAttendanceRecords || []) {
+    const matchedId = parseInt(r?.MatchedUserId, 10);
+    if (Number.isFinite(matchedId) && matchedId > 0) {
+      attendanceUsers.add(matchedId);
+    } else {
+      const guestKey = String(r?.NormalizedPhone || r?.Phone || r?.Id || '').trim();
+      if (guestKey) qrGuestKeys.add(guestKey);
+    }
+  }
+
   return {
-    weight: new Set(weightRecords.map((r) => r.UserId)).size,
-    education: new Set(educationRecords.map((r) => parseInt(r.UserId, 10))).size,
+    attendance: attendanceUsers.size + qrGuestKeys.size,
+    weight: weightUsers.size,
+    education: educationUsers.size,
     breakfast: breakfast.size,
     lunch: lunch.size,
     dinner: dinner.size,
     water: waterUsers.size,
     calories: exerciseUsers.size,
+    _attendanceExistingUsers: attendanceUsers,
   };
+}
+
+function buildSummaryAndNotPosted(summaryInput, scopeUserIds) {
+  const raw = buildSummaryCounts(summaryInput);
+  const { _attendanceExistingUsers, ...summary } = raw;
+  const scopeSet = new Set((scopeUserIds || []).map(Number).filter(Number.isFinite));
+  let postedInScopeCount = 0;
+  for (const uid of _attendanceExistingUsers || []) {
+    if (scopeSet.has(Number(uid))) postedInScopeCount += 1;
+  }
+  const notPostedSummary = buildNotPostedSummaryCounts(
+    { ...summary, attendance: postedInScopeCount },
+    scopeUserIds,
+  );
+  return { summary, notPostedSummary };
 }
 
 function buildMemberSummaryList(userIds, memberMap, educationRecords, timezoneIana, timezoneByUserId) {
@@ -269,13 +367,14 @@ function needsFoodAnalysisData(activityType) {
   return activityType === 'water';
 }
 
-function collectTimezoneUserIds(weightRecords, educationRecords, foodRecords, stepRecords, watchRecords) {
+function collectTimezoneUserIds(weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, qrAttendanceRecords = []) {
   return [...new Set([
     ...(weightRecords || []).map((r) => r.UserId).filter(Boolean),
     ...(educationRecords || []).map((r) => r.UserId).filter(Boolean),
     ...(foodRecords || []).map((r) => r.UserID || r.UserId).filter(Boolean),
     ...(stepRecords || []).map((r) => r.UserId).filter(Boolean),
     ...(watchRecords || []).map((r) => r.UserId).filter(Boolean),
+    ...(qrAttendanceRecords || []).map((r) => r.MatchedUserId || r.SponsorUserId).filter(Boolean),
   ].map(String))];
 }
 
@@ -356,6 +455,7 @@ async function buildPagedActivityRecords({
   foodRecords,
   stepRecords,
   watchRecords,
+  qrAttendanceRecords = [],
   timeWindows,
   paginationOpts,
   attendanceStatus = ACTIVITY_REPORT_ATTENDANCE.POSTED,
@@ -383,7 +483,9 @@ async function buildPagedActivityRecords({
     ? buildNotAttendedDetailRecords(members, memberMap)
     : (await buildDetailRecordsFromBundle({
       activityType,
+      viewerUserId,
       memberMap,
+      memberMeta,
       timezoneIana,
       timezoneByUserId,
       weightRecords,
@@ -391,6 +493,7 @@ async function buildPagedActivityRecords({
       foodRecords,
       stepRecords,
       watchRecords,
+      qrAttendanceRecords,
       timeWindows,
       startDateYmd,
     })).map((row) => ({
@@ -406,7 +509,7 @@ async function buildPagedActivityRecords({
   );
   const visibleRecords = hiddenSet.size === 0
     ? allRecords
-    : allRecords.filter((row) => !hiddenSet.has(Number(row.userId)));
+    : allRecords.filter((row) => row.userId == null || !hiddenSet.has(Number(row.userId)));
 
   const paged = paginateActivityReportRecords(visibleRecords, paginationOpts);
   const availableClubs = collectActivityReportClubNames(visibleRecords);
@@ -429,9 +532,72 @@ async function buildPagedActivityRecords({
   };
 }
 
+function buildAttendanceFirstPosts({
+  weightRecords,
+  educationRecords,
+  foodRecords,
+  stepRecords,
+  watchRecords,
+  qrAttendanceRecords = [],
+  timeWindows,
+  timezoneIana,
+  timezoneByUserId,
+}) {
+  return collectAttendanceFirstPostsPerMemberPerDay({
+    weightRecords,
+    educationRecords,
+    breakfastRecords: repo.filterFoodByMealTime(foodRecords, 'breakfast', timeWindows, timezoneIana, timezoneByUserId),
+    lunchRecords: repo.filterFoodByMealTime(foodRecords, 'lunch', timeWindows, timezoneIana, timezoneByUserId),
+    dinnerRecords: repo.filterFoodByMealTime(foodRecords, 'dinner', timeWindows, timezoneIana, timezoneByUserId),
+    waterRecords: repo.filterWaterRecords(foodRecords),
+    stepRecords,
+    watchRecords: (watchRecords || []).filter((r) => parseWatchKcalFromTopic(r.Topic) > 0),
+    qrAttendanceRecords,
+    timezoneIana,
+    timezoneByUserId,
+  });
+}
+
+async function resolveQrSponsorMeta(sponsorIds, viewerUserId) {
+  const uniqueSponsors = [...new Set((sponsorIds || []).map(Number).filter(Number.isFinite))];
+  if (uniqueSponsors.length === 0) return new Map();
+  const synthetic = uniqueSponsors.map((sid) => ({
+    userId: `qr:${sid}`,
+    coachId: sid,
+    role: 'member',
+  }));
+  const resolvedMap = await resolveSponsorAndIdealCoachForMembers(synthetic, { viewerUserId });
+  const bySponsorId = new Map();
+  for (const sid of uniqueSponsors) {
+    const resolved = resolvedMap.get(`qr:${sid}`);
+    if (resolved) bySponsorId.set(sid, resolved);
+  }
+  return bySponsorId;
+}
+
+async function resolveOutOfTreeExistingUserMeta(userIds) {
+  const uniqueIds = [...new Set((userIds || []).map(Number).filter(Number.isFinite))];
+  if (uniqueIds.length === 0) return new Map();
+  const details = await repo.fetchMemberDetails(uniqueIds);
+  const byId = new Map();
+  await Promise.all((details || []).map(async (member) => {
+    const uid = Number(member.UserId);
+    if (!Number.isFinite(uid)) return;
+    const directChildren = await repo.fetchDirectMemberIds(uid).catch(() => []);
+    byId.set(uid, {
+      name: member.UserName || 'N/A',
+      phone: member.PhoneNumber || 'N/A',
+      memberType: (directChildren || []).length > 0 ? 'sponsor' : 'member',
+    });
+  }));
+  return byId;
+}
+
 async function buildDetailRecordsFromBundle({
   activityType,
+  viewerUserId = null,
   memberMap,
+  memberMeta = null,
   timezoneIana,
   timezoneByUserId,
   weightRecords,
@@ -439,10 +605,113 @@ async function buildDetailRecordsFromBundle({
   foodRecords,
   stepRecords,
   watchRecords,
+  qrAttendanceRecords = [],
   timeWindows,
   startDateYmd = null,
 }) {
   switch (activityType) {
+    case 'attendance': {
+      const firstPosts = buildAttendanceFirstPosts({
+        weightRecords,
+        educationRecords,
+        foodRecords,
+        stepRecords,
+        watchRecords,
+        qrAttendanceRecords,
+        timeWindows,
+        timezoneIana,
+        timezoneByUserId,
+      });
+      const centerIds = [...new Set(
+        firstPosts.filter((r) => !r.clubName && r.nutritionCenterId).map((r) => r.nutritionCenterId),
+      )];
+      const qrSponsorIds = firstPosts
+        .filter((r) => r.isQr && r.sponsorUserId != null)
+        .map((r) => r.sponsorUserId);
+      const outOfTreeUserIds = firstPosts
+        .filter((r) => r.userId != null && !memberMap[r.userId] && !memberMap[String(r.userId)])
+        .map((r) => r.userId);
+
+      const [centerMap, qrSponsorMeta, outOfTreeMeta] = await Promise.all([
+        centerIds.length > 0 ? repo.fetchNutritionCenters(centerIds) : Promise.resolve({}),
+        resolveQrSponsorMeta(qrSponsorIds, viewerUserId),
+        resolveOutOfTreeExistingUserMeta(outOfTreeUserIds),
+      ]);
+
+      return firstPosts.map((record) => {
+        if (record.isQr) {
+          const sponsorResolved = record.sponsorUserId != null
+            ? qrSponsorMeta.get(Number(record.sponsorUserId))
+            : null;
+          const sponsorMeta = record.sponsorUserId != null
+            ? lookupActivityReportMemberMeta(record.sponsorUserId, memberMeta)
+            : { level: null };
+          const fallbackLevel = sponsorMeta.level != null ? sponsorMeta.level + 1 : 1;
+
+          if (record.userId == null) {
+            return {
+              userId: null,
+              memberName: record.qrName || 'N/A',
+              city: record.city || 'N/A',
+              village: 'N/A',
+              phone: formatReportPhone(record.qrPhone),
+              coachName: sponsorResolved?.sponsorName || 'N/A',
+              sponsorName: sponsorResolved?.sponsorName || 'N/A',
+              idealCoachId: sponsorResolved?.idealCoachId || null,
+              idealCoachName: sponsorResolved?.idealCoachName || null,
+              level: fallbackLevel,
+              memberType: 'member',
+              date: record.date,
+              time: record.time,
+              clubName: record.clubName || 'N/A',
+            };
+          }
+
+          const inTree = memberMap[record.userId] || memberMap[String(record.userId)] || null;
+          const outTree = outOfTreeMeta.get(Number(record.userId)) || null;
+          const existingMeta = inTree
+            ? sponsorCoachRowFields(inTree)
+            : {
+                coachName: sponsorResolved?.sponsorName || 'N/A',
+                sponsorName: sponsorResolved?.sponsorName || 'N/A',
+                idealCoachId: sponsorResolved?.idealCoachId || null,
+                idealCoachName: sponsorResolved?.idealCoachName || null,
+                level: fallbackLevel,
+                memberType: outTree?.memberType || 'member',
+              };
+          return {
+            userId: record.userId,
+            memberName: inTree?.name || outTree?.name || record.qrName || 'N/A',
+            city: record.city || inTree?.city || 'N/A',
+            village: record.village || inTree?.village || 'N/A',
+            phone: inTree?.phone || outTree?.phone || record.qrPhone || 'N/A',
+            ...existingMeta,
+            ...(sponsorResolved ? {
+              coachName: sponsorResolved.sponsorName || existingMeta.coachName,
+              sponsorName: sponsorResolved.sponsorName || existingMeta.sponsorName,
+              idealCoachId: sponsorResolved.idealCoachId || existingMeta.idealCoachId,
+              idealCoachName: sponsorResolved.idealCoachName || existingMeta.idealCoachName,
+            } : {}),
+            date: record.date,
+            time: record.time,
+            clubName: record.clubName || 'N/A',
+          };
+        }
+
+        const member = memberMap[record.userId] || memberMap[String(record.userId)] || {};
+        return {
+          userId: record.userId,
+          memberName: member.name || 'N/A',
+          city: record.city || member.city || 'N/A',
+          village: record.village || member.village || 'N/A',
+          phone: member.phone || 'N/A',
+          ...sponsorCoachRowFields(member),
+          date: record.date,
+          time: record.time,
+          clubName: record.clubName || centerMap[record.nutritionCenterId] || 'N/A',
+        };
+      });
+    }
     case 'weight': {
       const dedupedWeight = repo.dedupeFirstLogPerMemberPerDay(
         weightRecords,
@@ -620,11 +889,50 @@ async function buildDetailRecordsFromBundle({
 }
 
 const EMPTY_SUMMARY = {
-  weight: 0, education: 0, breakfast: 0, lunch: 0, dinner: 0, water: 0, calories: 0,
+  attendance: 0, weight: 0, education: 0, breakfast: 0, lunch: 0, dinner: 0, water: 0, calories: 0,
 };
 const EMPTY_STATS = {
   totalMembers: 0, attended: 0, notAttended: 0, topMember: null, avgAttendance: 0,
 };
+
+function formatReportPhone(rawPhone) {
+  const s = String(rawPhone || '').trim();
+  return s ? s.replace(/^\+91(?=\d{10}$)/, '') : 'N/A';
+}
+
+function adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords, viewerUserId) {
+  if (!teamScopeCounts || !Array.isArray(qrAttendanceRecords) || qrAttendanceRecords.length === 0) {
+    return teamScopeCounts;
+  }
+  const directGuests = new Set();
+  const fullGuests = new Set();
+  const viewerNum = Number(viewerUserId);
+
+  for (const r of qrAttendanceRecords) {
+    if (r?.MatchedUserId != null) continue;
+    const key = String(r?.NormalizedPhone || r?.Phone || r?.Id || '').trim();
+    if (!key) continue;
+    fullGuests.add(key);
+    if (Number(r?.SponsorUserId) === viewerNum) {
+      directGuests.add(key);
+    }
+  }
+  if (fullGuests.size === 0) return teamScopeCounts;
+  return {
+    ...teamScopeCounts,
+    direct: (Number(teamScopeCounts.direct) || 0) + directGuests.size,
+    full: (Number(teamScopeCounts.full) || 0) + fullGuests.size,
+  };
+}
+
+function hasAttendanceQrRows(activityType, attendanceStatus, qrAttendanceRecords) {
+  return (
+    activityType === 'attendance'
+    && !isNotAttendedActivityReport(attendanceStatus)
+    && Array.isArray(qrAttendanceRecords)
+    && qrAttendanceRecords.length > 0
+  );
+}
 
 /**
  * User IDs that would appear in the selected detail tab — used to skip
@@ -637,11 +945,28 @@ function collectDetailRecordUserIds({
   foodRecords,
   stepRecords,
   watchRecords,
+  qrAttendanceRecords = [],
   timeWindows,
   timezoneIana,
   timezoneByUserId,
 }) {
   switch (activityType) {
+    case 'attendance':
+      return [...new Set(
+        buildAttendanceFirstPosts({
+          weightRecords,
+          educationRecords,
+          foodRecords,
+          stepRecords,
+          watchRecords,
+          qrAttendanceRecords,
+          timeWindows,
+          timezoneIana,
+          timezoneByUserId,
+        })
+          .map((r) => r.userId)
+          .filter((id) => id != null),
+      )];
     case 'weight':
       return [...new Set(
         repo.dedupeFirstLogPerMemberPerDay(weightRecords, timezoneIana, { timezoneByUserId })
@@ -703,6 +1028,7 @@ function detailRowsCacheKey(input) {
     input.userId,
     input.role,
     input.teamScope,
+    input.labelId || 'none',
     input.dateRange,
     input.startDate || '',
     input.endDate || '',
@@ -723,6 +1049,7 @@ function detailClubsCacheKey(input) {
     input.userId,
     input.role,
     input.teamScope,
+    input.labelId || 'none',
     input.dateRange,
     input.startDate || '',
     input.endDate || '',
@@ -786,6 +1113,7 @@ function bootstrapCacheKey(input) {
     input.userId,
     input.role,
     input.teamScope,
+    input.labelId || 'none',
     input.dateRange,
     input.startDate || '',
     input.endDate || '',
@@ -815,17 +1143,22 @@ export function invalidateActivityReportCachesForViewer(_viewerUserId) {
 }
 
 /**
- * Team scope for the report with globally hidden members tracked.
- * Counts include all members in scope; Posted and Not Posted detail tables exclude hidden members.
+ * Team scope for the report, optional label ∩ filter, and (legacy) hidden members.
+ * When ff.activity-report-labels is ON, global hide filtering is skipped — labels replace that model.
+ * Counts still reflect the team scope size; detail rows use the intersected userIds.
  */
-async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) {
-  const [scope, hiddenIds] = await Promise.all([
+async function resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId = null }) {
+  const labelsEnabled = isEnabled('ff.activity-report-labels');
+  const [scope, labelMemberIds, hiddenIds] = await Promise.all([
     resolveActivityReportUserIds({ userId, role, teamScope }),
-    hiddenRepo.fetchHiddenUserIds(),
+    resolveActivityReportLabelMemberIdsForViewer({ viewerUserId: userId, labelId }),
+    labelsEnabled ? Promise.resolve([]) : hiddenRepo.fetchHiddenUserIds(),
   ]);
+  const userIds = applyActivityReportLabelFilter(scope.userIds, labelMemberIds);
   return {
     ...scope,
-    userIds: scope.userIds,
+    userIds,
+    labelId: labelId || null,
     hiddenIds,
     hiddenCacheToken: activityReportHiddenCacheToken(hiddenIds),
   };
@@ -836,7 +1169,8 @@ async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) 
  * Resolves hierarchy once and fetches all activity tables in parallel.
  */
 export async function getActivityReportBootstrap(params) {
-  const hiddenIds = await hiddenRepo.fetchHiddenUserIds();
+  const labelsEnabled = isEnabled('ff.activity-report-labels');
+  const hiddenIds = labelsEnabled ? [] : await hiddenRepo.fetchHiddenUserIds();
   const hiddenCacheToken = activityReportHiddenCacheToken(hiddenIds);
   const cacheKey = bootstrapCacheKey({ ...params, hiddenCacheToken });
   const cached = bootstrapResultCache.get(cacheKey);
@@ -870,6 +1204,7 @@ async function getActivityReportBootstrapUncached({
   userId,
   role,
   teamScope,
+  labelId = null,
   dateRange,
   startDate: customStart,
   endDate: customEnd,
@@ -895,7 +1230,7 @@ async function getActivityReportBootstrapUncached({
   const perf = createActivityReportPerf('bootstrap');
   const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope] = await Promise.all([
     resolveReportDateRange(userId, dateRange, customStart, customEnd),
-    resolveActivityReportUserIds({ userId, role, teamScope }),
+    resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId }),
   ]);
   perf.mark('scope_and_dates');
 
@@ -917,7 +1252,7 @@ async function getActivityReportBootstrapUncached({
     activityType: detailActivity,
   };
 
-  if (userIds.length === 0) {
+  if (userIds.length === 0 && labelId) {
     const empty = {
       httpStatus: 200,
       body: {
@@ -941,6 +1276,7 @@ async function getActivityReportBootstrapUncached({
 
   // Activity tables in one wave. Summary beverage pills need AnalysisData for legacy
   // water rows whose ProcessedBy column was saved as manual_app.
+  const hasScopeUsers = userIds.length > 0;
   const [
     weightRecords,
     educationRecords,
@@ -948,29 +1284,70 @@ async function getActivityReportBootstrapUncached({
     watchRecords,
     timeWindows,
     foodRecords,
+    qrAttendanceRecords,
   ] = await Promise.all([
-    repo.fetchWeightRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana),
+    hasScopeUsers ? repo.fetchWeightRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers ? repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers ? repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     repo.fetchTimeWindows(),
-    repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
-      includeAnalysisData: true,
+    hasScopeUsers
+      ? repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
+          includeAnalysisData: true,
+        })
+      : Promise.resolve([]),
+    loadScopedQrAttendanceRecords({
+      startDate: startStr,
+      endDate: endStr,
+      timezoneIana,
+      teamScope: resolvedScope,
+      viewerUserId: userId,
+      scopeUserIds: userIds,
+      hiddenIds: resolvedHiddenIds,
+      labelId,
     }),
   ]);
+  if (!hasScopeUsers && qrAttendanceRecords.length === 0) {
+    const empty = {
+      httpStatus: 200,
+      body: {
+        ...baseBody,
+        summary: EMPTY_SUMMARY,
+        notPostedSummary: EMPTY_SUMMARY,
+        members: [],
+        stats: EMPTY_STATS,
+        records: [],
+        pagination: emptyPagination(page, limit),
+      },
+    };
+    perf.done({
+      userCount: 0,
+      recordCount: 0,
+      payloadBytes: approxJsonBytes(empty.body),
+      cache: 'miss',
+    });
+    return empty;
+  }
   // Timezones only for users who actually logged — not the entire full-scope tree.
   const tzUserIds = collectTimezoneUserIds(
-    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords,
+    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, qrAttendanceRecords,
   );
   const timezoneByUserId = tzUserIds.length > 0
     ? await getUserTimezonesIanaMap(tzUserIds)
     : {};
   perf.mark('activity_tables');
 
-  const summary = buildSummaryCounts({
-    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, timeWindows, timezoneIana, timezoneByUserId,
-  });
-  const notPostedSummary = buildNotPostedSummaryCounts(summary, userIds);
+  const { summary, notPostedSummary } = buildSummaryAndNotPosted({
+    weightRecords,
+    educationRecords,
+    foodRecords,
+    stepRecords,
+    watchRecords,
+    qrAttendanceRecords,
+    timeWindows,
+    timezoneIana,
+    timezoneByUserId,
+  }, userIds);
   perf.mark('summary_counts');
 
   let records = [];
@@ -983,6 +1360,7 @@ async function getActivityReportBootstrapUncached({
       foodRecords,
       stepRecords,
       watchRecords,
+      qrAttendanceRecords,
       timeWindows,
       timezoneIana,
       timezoneByUserId,
@@ -993,13 +1371,16 @@ async function getActivityReportBootstrapUncached({
       attendedUserIds,
       resolvedHiddenIds,
     );
+    const hasQrRows = hasAttendanceQrRows(detailActivity, attendanceStatus, qrAttendanceRecords);
 
     // Empty detail tab → skip member fetch + sponsor/ideal-coach chain walks.
-    if (tableUserIds.length > 0) {
-      const members = filterPublicAggregateUsers(
-        await repo.fetchMemberDetails(tableUserIds),
-        { viewerUserId: userId },
-      );
+    if (tableUserIds.length > 0 || hasQrRows) {
+      const members = tableUserIds.length > 0
+        ? filterPublicAggregateUsers(
+            await repo.fetchMemberDetails(tableUserIds),
+            { viewerUserId: userId },
+          )
+        : [];
       const paged = await buildPagedActivityRecords({
         activityType: detailActivity,
         members,
@@ -1012,6 +1393,7 @@ async function getActivityReportBootstrapUncached({
         foodRecords,
         stepRecords,
         watchRecords,
+        qrAttendanceRecords,
         timeWindows,
         paginationOpts,
         attendanceStatus,
@@ -1056,8 +1438,13 @@ async function getActivityReportBootstrapUncached({
     perf.mark('detail_enrichment');
   }
 
+  const effectiveTeamScopeCounts = detailActivity === 'attendance'
+    ? adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords, userId)
+    : teamScopeCounts;
+
   const body = {
     ...baseBody,
+    teamScopeCounts: effectiveTeamScopeCounts,
     summary,
     notPostedSummary,
     members: [],
@@ -1080,16 +1467,18 @@ async function getActivityReportBootstrapUncached({
 /**
  * Get activity counts summary for all activity types
  */
-export async function getActivitySummary({ userId, role, teamScope, dateRange, startDate: customStart, endDate: customEnd }) {
+export async function getActivitySummary({
+  userId, role, teamScope, labelId = null, dateRange, startDate: customStart, endDate: customEnd,
+}) {
   const { timezoneIana, startDate: startStr, endDate: endStr } = await resolveReportDateRange(
     userId, dateRange, customStart, customEnd,
   );
 
   const { userIds, teamScope: resolvedScope, teamScopeCounts } = await resolveVisibleActivityReportUserIds({
-    userId, role, teamScope,
+    userId, role, teamScope, labelId,
   });
   
-  if (userIds.length === 0) {
+  if (userIds.length === 0 && labelId) {
     return {
       httpStatus: 200,
       body: {
@@ -1104,28 +1493,62 @@ export async function getActivitySummary({ userId, role, teamScope, dateRange, s
       },
     };
   }
-  
-  const [weightRecords, educationRecords, stepRecords, watchRecords, foodRecords, timeWindows] = await Promise.all([
-    repo.fetchWeightRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana),
-    repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
-      includeAnalysisData: true,
-    }),
+
+  const hasScopeUsers = userIds.length > 0;
+  const [weightRecords, educationRecords, stepRecords, watchRecords, foodRecords, timeWindows, qrAttendanceRecords] = await Promise.all([
+    hasScopeUsers ? repo.fetchWeightRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers ? repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers ? repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers
+      ? repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
+          includeAnalysisData: true,
+        })
+      : Promise.resolve([]),
     repo.fetchTimeWindows(),
+    loadScopedQrAttendanceRecords({
+      startDate: startStr,
+      endDate: endStr,
+      timezoneIana,
+      teamScope: resolvedScope,
+      viewerUserId: userId,
+      scopeUserIds: userIds,
+      labelId,
+    }),
   ]);
+  if (!hasScopeUsers && qrAttendanceRecords.length === 0) {
+    return {
+      httpStatus: 200,
+      body: {
+        success: true,
+        dateRange,
+        startDate: startStr,
+        endDate: endStr,
+        teamScope: resolvedScope,
+        teamScopeCounts,
+        summary: EMPTY_SUMMARY,
+        notPostedSummary: EMPTY_SUMMARY,
+      },
+    };
+  }
   const tzUserIds = collectTimezoneUserIds(
-    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords,
+    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, qrAttendanceRecords,
   );
   const timezoneByUserId = tzUserIds.length > 0
     ? await getUserTimezonesIanaMap(tzUserIds)
     : {};
 
-  const counts = buildSummaryCounts({
-    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, timeWindows, timezoneIana, timezoneByUserId,
-  });
-  const notPostedSummary = buildNotPostedSummaryCounts(counts, userIds);
+  const { summary: counts, notPostedSummary } = buildSummaryAndNotPosted({
+    weightRecords,
+    educationRecords,
+    foodRecords,
+    stepRecords,
+    watchRecords,
+    qrAttendanceRecords,
+    timeWindows,
+    timezoneIana,
+    timezoneByUserId,
+  }, userIds);
   
   return {
     httpStatus: 200,
@@ -1146,13 +1569,15 @@ export async function getActivitySummary({ userId, role, teamScope, dateRange, s
  * Get per-member education attendance summary for all downline members.
  * Includes members with 0 attendance so coaches can spot who hasn't attended.
  */
-export async function getActivityMemberSummary({ userId, role, teamScope, dateRange, startDate: customStart, endDate: customEnd }) {
+export async function getActivityMemberSummary({
+  userId, role, teamScope, labelId = null, dateRange, startDate: customStart, endDate: customEnd,
+}) {
   const { timezoneIana, startDate: startStr, endDate: endStr } = await resolveReportDateRange(
     userId, dateRange, customStart, customEnd,
   );
 
   const { userIds, teamScope: resolvedScope, teamScopeCounts, memberMeta } = await resolveVisibleActivityReportUserIds({
-    userId, role, teamScope,
+    userId, role, teamScope, labelId,
   });
 
   if (userIds.length === 0) {
@@ -1256,6 +1681,7 @@ export async function getActivityDetails({
   userId,
   role,
   teamScope,
+  labelId = null,
   activityType,
   dateRange,
   startDate: customStart,
@@ -1278,7 +1704,7 @@ export async function getActivityDetails({
   const perf = createActivityReportPerf('details');
   const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope] = await Promise.all([
     resolveReportDateRange(userId, dateRange, customStart, customEnd),
-    resolveVisibleActivityReportUserIds({ userId, role, teamScope }),
+    resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId }),
   ]);
   perf.mark('scope_and_dates');
 
@@ -1287,6 +1713,7 @@ export async function getActivityDetails({
     userId,
     role,
     teamScope: resolvedScope,
+    labelId,
     dateRange,
     startDate: startStr,
     endDate: endStr,
@@ -1302,6 +1729,7 @@ export async function getActivityDetails({
   const clubsCacheKey = detailClubsCacheKey({
     userId,
     role,
+    labelId,
     teamScope: resolvedScope,
     dateRange,
     startDate: startStr,
@@ -1311,7 +1739,7 @@ export async function getActivityDetails({
     hiddenCacheToken,
   });
 
-  if (userIds.length === 0) {
+  if (userIds.length === 0 && (labelId || activityType !== 'attendance' || isNotAttendedActivityReport(attendanceStatus))) {
     const empty = {
       httpStatus: 200,
       body: {
@@ -1369,25 +1797,39 @@ export async function getActivityDetails({
     return { httpStatus: 200, body };
   }
 
-  // Fetch only the activity table for this tab (+ time windows) before member enrichment.
-  const needsFood = ['breakfast', 'lunch', 'dinner', 'water'].includes(activityType);
-  const [weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, timeWindows] = await Promise.all([
-    activityType === 'weight' ? repo.fetchWeightRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
-    activityType === 'education' ? repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
-    needsFood
+  // Fetch only the activity table(s) needed for this tab (+ time windows) before member enrichment.
+  const isAttendance = activityType === 'attendance';
+  const hasScopeUsers = userIds.length > 0;
+  const needsFood = isAttendance || ['breakfast', 'lunch', 'dinner', 'water'].includes(activityType);
+  const [weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, timeWindows, qrAttendanceRecords] = await Promise.all([
+    hasScopeUsers && (isAttendance || activityType === 'weight') ? repo.fetchWeightRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers && (isAttendance || activityType === 'education') ? repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers && needsFood
       ? repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
-          includeAnalysisData: needsFoodAnalysisData(activityType),
+          includeAnalysisData: isAttendance || needsFoodAnalysisData(activityType),
         })
       : Promise.resolve([]),
-    activityType === 'calories' ? repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
-    activityType === 'calories' ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers && (isAttendance || activityType === 'calories') ? repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
+    hasScopeUsers && (isAttendance || activityType === 'calories') ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     repo.fetchTimeWindows(),
+    isAttendance
+      ? loadScopedQrAttendanceRecords({
+          startDate: startStr,
+          endDate: endStr,
+          timezoneIana,
+          teamScope: resolvedScope,
+          viewerUserId: userId,
+          scopeUserIds: userIds,
+          hiddenIds: scope.hiddenIds,
+          labelId,
+        })
+      : Promise.resolve([]),
   ]);
   perf.mark('activity_table');
 
   // Timezones only for users appearing in fetched activity rows (smaller map).
   const tzUserIds = collectTimezoneUserIds(
-    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords,
+    weightRecords, educationRecords, foodRecords, stepRecords, watchRecords, qrAttendanceRecords,
   );
   const timezoneByUserId = tzUserIds.length > 0
     ? await getUserTimezonesIanaMap(tzUserIds)
@@ -1401,6 +1843,7 @@ export async function getActivityDetails({
     foodRecords,
     stepRecords,
     watchRecords,
+    qrAttendanceRecords,
     timeWindows,
     timezoneIana,
     timezoneByUserId,
@@ -1411,8 +1854,9 @@ export async function getActivityDetails({
     attendedUserIds,
     scope.hiddenIds,
   );
+  const hasQrRows = hasAttendanceQrRows(activityType, attendanceStatus, qrAttendanceRecords);
 
-  if (tableUserIds.length === 0) {
+  if (tableUserIds.length === 0 && !hasQrRows) {
     const empty = {
       httpStatus: 200,
       body: {
@@ -1442,10 +1886,12 @@ export async function getActivityDetails({
   }
 
   // Enrich only members who appear in this tab — not the full team.
-  const members = filterPublicAggregateUsers(
-    await repo.fetchMemberDetails(tableUserIds),
-    { viewerUserId: userId },
-  );
+  const members = tableUserIds.length > 0
+    ? filterPublicAggregateUsers(
+        await repo.fetchMemberDetails(tableUserIds),
+        { viewerUserId: userId },
+      )
+    : [];
   perf.mark('member_fetch');
 
   const {
@@ -1466,6 +1912,7 @@ export async function getActivityDetails({
     foodRecords,
     stepRecords,
     watchRecords,
+    qrAttendanceRecords,
     timeWindows,
     paginationOpts,
     attendanceStatus,
@@ -1476,6 +1923,10 @@ export async function getActivityDetails({
   setCachedDetailClubs(clubsCacheKey, availableClubs || [], availableFilters);
   perf.mark('build_and_paginate');
 
+  const effectiveTeamScopeCounts = activityType === 'attendance'
+    ? adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords, userId)
+    : teamScopeCounts;
+
   const body = {
     success: true,
     activityType,
@@ -1483,7 +1934,7 @@ export async function getActivityDetails({
     startDate: startStr,
     endDate: endStr,
     teamScope: resolvedScope,
-    teamScopeCounts,
+    teamScopeCounts: effectiveTeamScopeCounts,
     attendanceStatus,
     records,
     availableClubs: availableClubs || [],

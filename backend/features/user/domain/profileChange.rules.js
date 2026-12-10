@@ -11,6 +11,12 @@
  */
 import { isAtLeastVersion } from '../../app-version/domain/version.rules.js';
 import { isHeightLocked, parseHeightCm, heightsDiffer } from './heightChange.rules.js';
+import {
+  initialWeightsDiffer,
+  isInitialWeightLocked,
+  parseInitialWeightKg,
+  validateInitialWeightKg,
+} from './initialWeight.rules.js';
 import { canonicalizePositionCode, isGuestPositionCode } from './communityPosition.rules.js';
 
 export const PROFILE_CHANGE_OTP_FLAG = 'ff.profile-change-sponsor-otp';
@@ -39,6 +45,7 @@ export const PROFILE_CHANGE_FIELD_LABELS = {
   aboutMe: 'About me',
   qualification: 'Qualification',
   profileImage: 'Profile photo',
+  initialWeight: 'Initial weight',
 };
 
 /**
@@ -150,6 +157,7 @@ function normalizeJoinedOn(value) {
  */
 export function isProfileFieldLocked(key, existingValue) {
   if (key === 'height') return isHeightLocked(existingValue);
+  if (key === 'initialWeight') return isInitialWeightLocked(existingValue);
   if (key === 'eventLevel') {
     return !isProfileFieldEmpty(existingValue) && !isGuestPositionCode(existingValue);
   }
@@ -169,6 +177,7 @@ export function isProfileFieldLocked(key, existingValue) {
  */
 export function profileFieldValuesDiffer(key, existingValue, incomingValue) {
   if (key === 'height') return heightsDiffer(existingValue, incomingValue);
+  if (key === 'initialWeight') return initialWeightsDiffer(existingValue, incomingValue);
   if (key === 'phoneNumber') {
     return normalizePhone(existingValue) !== normalizePhone(incomingValue);
   }
@@ -216,10 +225,17 @@ export function classifyGatedField(key, existingValue, incomingValue) {
 /**
  * Build existing snapshot from a team_table user row (+ optional flags).
  * @param {object} user
- * @param {{ hasProfileImage?: boolean, profileIntro?: object|null }} [extras]
+ * @param {{
+ *   hasProfileImage?: boolean,
+ *   profileIntro?: object|null,
+ *   initialWeight?: unknown,
+ * }} [extras]
  */
 export function existingSnapshotFromUser(user, extras = {}) {
   const intro = extras.profileIntro || {};
+  const initialWeight = extras.initialWeight !== undefined
+    ? extras.initialWeight
+    : (user?.InitialWeightKg ?? null);
   return {
     phoneNumber: user?.PhoneNumber ?? null,
     height: user?.Height ?? null,
@@ -238,6 +254,7 @@ export function existingSnapshotFromUser(user, extras = {}) {
       || !isProfileFieldEmpty(user?.ProfileImage)
       || !isProfileFieldEmpty(user?.AvatarKey)
       || !isProfileFieldEmpty(user?.avatarUrl),
+    initialWeight,
   };
 }
 
@@ -269,6 +286,7 @@ export function extractGatedIncoming(input = {}) {
   if (input.qualification !== undefined) out.qualification = input.qualification;
   else if (intro.qualification !== undefined) out.qualification = intro.qualification;
   if (input.profileImage !== undefined) out.profileImage = input.profileImage;
+  if (input.initialWeight !== undefined) out.initialWeight = input.initialWeight;
   return out;
 }
 
@@ -367,6 +385,12 @@ export function formatProfileChangeFieldValue(key, value) {
   if (key === 'height') {
     const cm = parseHeightCm(value);
     return cm != null ? `${cm} cm` : '';
+  }
+  if (key === 'initialWeight') {
+    const check = validateInitialWeightKg(value);
+    if (check.valid && check.value != null) return `${check.value} kg`;
+    const kg = parseInitialWeightKg(value);
+    return kg != null ? `${kg} kg` : '';
   }
   if (key === 'recoveredHealthIssues') {
     const list = normalizeIssues(value);

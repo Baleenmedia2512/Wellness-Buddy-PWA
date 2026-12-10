@@ -34,12 +34,20 @@ import {
   hideActivityReportUser,
   listActivityReportHiddenUsers,
 } from '../services/activityReportHiddenUsers.api';
+import { listActivityReportLabels } from '../services/activityReportLabels.api';
+import {
+  ACTIVITY_REPORT_NO_LABEL_VALUE,
+} from '../domain/activityReportLabels.rules';
+import { isFlagEnabled } from '../../../config/featureFlags';
 import ActivityReportTableFiltersSheet from './ActivityReportTableFiltersSheet';
 import ActivityReportFiltersBar from './ActivityReportFiltersBar';
+import ActivityReportAttendanceQrModal from './ActivityReportAttendanceQrModal';
 import ActivityReportHiddenUsersModal from './ActivityReportHiddenUsersModal';
 import ActivityReportHideUserMenu from './ActivityReportHideUserMenu';
+import ActivityReportLabelManagerModal from './ActivityReportLabelManagerModal';
 import ActivityReportMemberNameCell from './ActivityReportMemberNameCell';
 import TeamMemberProfileModal from '../../../shared/components/TeamMemberProfileModal';
+import { formatWeightDeltaAmount } from '../../../shared/utils/weightDelta';
 import { computeWeightDiff } from '../../weight/services/weightFormService';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -70,6 +78,7 @@ function emptyPagination(page = 1, pageSize = DEFAULT_PAGE_SIZE) {
 
 // Activity type metadata
 const ACTIVITY_TYPES = [
+  { id: 'attendance', label: 'Active' },
   { id: 'weight', label: 'Weight' },
   { id: 'education', label: 'Education' },
   { id: 'breakfast', label: 'Breakfast' },
@@ -85,17 +94,19 @@ const display = (val) => (!val || val === 'N/A') ? '—' : val;
 /** Green ↓ when weight dropped vs prior log; red ↑ when it rose. */
 function ActivityReportWeightCell({ weight, previousWeight }) {
   const diff = computeWeightDiff(weight, previousWeight);
+  const diffLabel = diff ? formatWeightDeltaAmount(diff.abs) : '';
   return (
     <td className="px-4 py-3 text-sm font-semibold text-blue-600 whitespace-nowrap">
       <span className="inline-flex items-center gap-1">
         <span>{weight}</span>
-        {diff ? (
+        {diff && diffLabel ? (
           <span
-            className={diff.gained ? 'text-red-500' : 'text-green-500'}
-            title={`${diff.gained ? '+' : '−'}${diff.abs.toFixed(2)} kg`}
-            aria-label={diff.gained ? 'Weight increased' : 'Weight reduced'}
+            className={`inline-flex items-center gap-0.5 text-xs font-semibold ${diff.gained ? 'text-red-500' : 'text-green-500'}`}
+            title={`${diff.gained ? '+' : '−'}${diffLabel}`}
+            aria-label={`${diff.gained ? 'Weight increased' : 'Weight reduced'} by ${diffLabel}`}
           >
-            {diff.arrow}
+            <span>{diff.arrow}</span>
+            <span>{diffLabel}</span>
           </span>
         ) : null}
       </span>
@@ -121,8 +132,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [tableFilters, setTableFilters] = useState(() => emptyActivityReportTableFilterValues());
   const [availableFilters, setAvailableFilters] = useState(() => emptyActivityReportFilterOptions());
-  const [sortColumn, setSortColumn] = useState('date');
-  const [sortDirection, setSortDirection] = useState('desc');
+  const [sortColumn, setSortColumn] = useState('time');
+  const [sortDirection, setSortDirection] = useState('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState(() => emptyPagination());
   const itemsPerPage = DEFAULT_PAGE_SIZE;
@@ -133,12 +144,19 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [effectiveRole, setEffectiveRole] = useState(() => mapRoleForApi(userRole));
   const [roleReady, setRoleReady] = useState(() => mapRoleForApi(userRole) !== 'member');
+  const labelsEnabled = isFlagEnabled('ff.activity-report-labels');
   const [teamScope, setTeamScope] = useState(TEAM_SCOPES.DIRECT);
   const [teamScopeCounts, setTeamScopeCounts] = useState(null);
   const [showTeamScope, setShowTeamScope] = useState(false);
+  const [labels, setLabels] = useState([]);
+  const [selectedLabelId, setSelectedLabelId] = useState(ACTIVITY_REPORT_NO_LABEL_VALUE);
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false);
+  const [labelManagerMode, setLabelManagerMode] = useState('create');
+  const [editingLabelId, setEditingLabelId] = useState(null);
   const [attendanceStatus, setAttendanceStatus] = useState(ACTIVITY_REPORT_ATTENDANCE.POSTED);
   const [showReportDatePicker, setShowReportDatePicker] = useState(false);
   const [showTableFiltersSheet, setShowTableFiltersSheet] = useState(false);
+  const [showAttendanceQrModal, setShowAttendanceQrModal] = useState(false);
   const [showHiddenUsersModal, setShowHiddenUsersModal] = useState(false);
   const [hideMenu, setHideMenu] = useState(null);
   const [hideBusy, setHideBusy] = useState(false);
@@ -177,6 +195,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const detailCacheKey = useCallback((activityType, page, search, sort, sortDir, filters, attendance) => (
     [
       teamScope,
+      selectedLabelId || '',
       dateRange,
       customStartDate ? formatDateForApi(customStartDate) : '',
       customEndDate ? formatDateForApi(customEndDate) : '',
@@ -189,7 +208,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       sortDir || 'desc',
       attendance || attendanceStatus,
     ].join('|')
-  ), [teamScope, dateRange, customStartDate, customEndDate, itemsPerPage, attendanceStatus]);
+  ), [teamScope, selectedLabelId, dateRange, customStartDate, customEndDate, itemsPerPage, attendanceStatus]);
 
   // Resolve coach role once before the first report fetch (avoids duplicate bootstrap calls).
   useEffect(() => {
@@ -229,6 +248,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       teamScope,
       attendanceStatus,
     });
+    if (labelsEnabled && selectedLabelId) {
+      params.set('labelId', String(selectedLabelId));
+    }
     Object.entries(extra).forEach(([key, value]) => {
       if (value != null && value !== '') params.set(key, String(value));
     });
@@ -237,7 +259,41 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       params.set('endDate', formatDateForApi(customEndDate));
     }
     return params;
-  }, [user?.id, effectiveRole, dateRange, customStartDate, customEndDate, teamScope, attendanceStatus]);
+  }, [
+    user?.id,
+    effectiveRole,
+    dateRange,
+    customStartDate,
+    customEndDate,
+    teamScope,
+    attendanceStatus,
+    labelsEnabled,
+    selectedLabelId,
+  ]);
+
+  const refreshLabels = useCallback(async () => {
+    if (!labelsEnabled || !user?.id) {
+      setLabels([]);
+      return;
+    }
+    try {
+      const data = await listActivityReportLabels(user.id);
+      setLabels(Array.isArray(data.labels) ? data.labels : []);
+    } catch {
+      setLabels([]);
+    }
+  }, [labelsEnabled, user?.id]);
+
+  useEffect(() => {
+    void refreshLabels();
+  }, [refreshLabels, tabVisitKey]);
+
+  // Labels UI drops Mine — migrate any leftover Mine selection to Direct.
+  useEffect(() => {
+    if (labelsEnabled && teamScope === TEAM_SCOPES.MINE) {
+      setTeamScope(TEAM_SCOPES.DIRECT);
+    }
+  }, [labelsEnabled, teamScope]);
 
   const applyReportMeta = useCallback((data) => {
     if (data.teamScopeCounts) {
@@ -267,8 +323,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
 
   const activeScopeLabel = useMemo(() => {
     const option = TEAM_SCOPE_OPTIONS.find((o) => o.value === teamScope);
-    if (!option) return '';
-    if (teamScope === TEAM_SCOPES.MINE) return option.label;
+    if (!option || teamScope === TEAM_SCOPES.MINE) return '';
     const count = teamScopeCounts?.[teamScope] ?? 0;
     return `${option.label} (${count})`;
   }, [teamScope, teamScopeCounts]);
@@ -394,6 +449,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
 
       const records = enrichActivityReportWeightDeltas(data.records || []);
       const pageMeta = data.pagination || emptyPagination(page);
+      if (data.teamScopeCounts && typeof data.teamScopeCounts === 'object') {
+        setTeamScopeCounts(data.teamScopeCounts);
+      }
       if (data.availableFilters && typeof data.availableFilters === 'object') {
         setAvailableFilters({
           ...emptyActivityReportFilterOptions(),
@@ -551,6 +609,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     roleReady,
     tabVisitKey,
     teamScope,
+    selectedLabelId,
     dateRange,
     customStartDate,
     customEndDate,
@@ -682,6 +741,33 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setError('');
   };
 
+  const handleLabelChange = (value) => {
+    setSelectedLabelId(value || ACTIVITY_REPORT_NO_LABEL_VALUE);
+    setSearchQuery('');
+    setDebouncedSearch('');
+    resetTableColumnFilter();
+    setCurrentPage(1);
+    setDetailRecords([]);
+    setPagination(emptyPagination());
+    setMemberSummaries([]);
+    setMemberStats(null);
+    setError('');
+  };
+
+  const handleLabelSaved = async (label) => {
+    await refreshLabels();
+    if (label?.id) {
+      setSelectedLabelId(String(label.id));
+    }
+  };
+
+  const handleLabelDeleted = async (deletedId) => {
+    await refreshLabels();
+    if (String(selectedLabelId) === String(deletedId)) {
+      setSelectedLabelId(ACTIVITY_REPORT_NO_LABEL_VALUE);
+    }
+  };
+
   const handleDateRangeChange = (range) => {
     setDateRange(range);
     resetTableColumnFilter();
@@ -757,11 +843,11 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setCurrentPage(1);
   };
 
-  const canManageHidden = canManageActivityReportHiddenUsers({
+  const canManageHidden = !labelsEnabled && canManageActivityReportHiddenUsers({
     activityAvailable: true,
   });
 
-  /** Hide User works on both Posted and Not Posted tables. */
+  /** Hide User works on both Posted and Not Posted tables (legacy; off when labels ON). */
   const canHideInactiveUsers = canManageHidden;
 
   const showUnhideButton = canManageHidden && hiddenCount > 0;
@@ -863,8 +949,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       'Level',
       'Club',
       'Sponsor Name',
-      'Reg. Date',
-      'Reg. Time',
+      'Entry Date',
+      'Entry Time',
       'Coach Name',
       'Phone Number',
       'City',
@@ -1111,6 +1197,21 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           teamScope={teamScope}
           teamScopeCounts={teamScopeCounts}
           onTeamScopeChange={handleTeamScopeChange}
+          labelsEnabled={labelsEnabled}
+          labels={labels}
+          selectedLabelId={selectedLabelId}
+          onLabelChange={handleLabelChange}
+          onManageLabels={() => {
+            setLabelManagerMode('create');
+            setEditingLabelId(null);
+            setLabelManagerOpen(true);
+          }}
+          onEditSelectedLabel={() => {
+            if (!selectedLabelId) return;
+            setLabelManagerMode('edit');
+            setEditingLabelId(Number(selectedLabelId));
+            setLabelManagerOpen(true);
+          }}
           selectedActivity={selectedActivity}
           activityTypes={ACTIVITY_TYPES}
           summary={categorySummary}
@@ -1123,8 +1224,14 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           onOpenTableFilters={() => setShowTableFiltersSheet(true)}
           onRemoveTableFilter={handleRemoveTableFilterValue}
           onClearTableFilters={handleClearTableFilters}
+          onOpenAttendanceQr={() => setShowAttendanceQrModal(true)}
           summaryLoading={summaryLoading}
           detailLoading={detailLoading}
+        />
+
+        <ActivityReportAttendanceQrModal
+          isOpen={showAttendanceQrModal}
+          onClose={() => setShowAttendanceQrModal(false)}
         />
 
         <ActivityReportTableFiltersSheet
@@ -1136,21 +1243,37 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
           disabled={detailLoading}
         />
 
-        <ActivityReportHiddenUsersModal
-          isOpen={showHiddenUsersModal}
-          onClose={handleHiddenUsersModalClose}
-          viewerUserId={user?.id}
-          onUnhidden={handleUnhiddenUser}
-        />
+        {labelsEnabled && (
+          <ActivityReportLabelManagerModal
+            open={labelManagerOpen}
+            userId={user?.id}
+            mode={labelManagerMode}
+            labelId={editingLabelId}
+            onClose={() => setLabelManagerOpen(false)}
+            onSaved={handleLabelSaved}
+            onDeleted={handleLabelDeleted}
+          />
+        )}
 
-        <ActivityReportHideUserMenu
-          open={Boolean(hideMenu)}
-          anchor={hideMenu}
-          memberName={hideMenu?.memberName}
-          onHide={() => handleHideUser(hideMenu)}
-          onClose={() => setHideMenu(null)}
-          busy={hideBusy}
-        />
+        {!labelsEnabled && (
+          <ActivityReportHiddenUsersModal
+            isOpen={showHiddenUsersModal}
+            onClose={handleHiddenUsersModalClose}
+            viewerUserId={user?.id}
+            onUnhidden={handleUnhiddenUser}
+          />
+        )}
+
+        {!labelsEnabled && (
+          <ActivityReportHideUserMenu
+            open={Boolean(hideMenu)}
+            anchor={hideMenu}
+            memberName={hideMenu?.memberName}
+            onHide={() => handleHideUser(hideMenu)}
+            onClose={() => setHideMenu(null)}
+            busy={hideBusy}
+          />
+        )}
 
         {error && (
           <div className="mb-3 p-4 bg-red-50 border border-red-200 rounded-lg">
@@ -1261,9 +1384,14 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                       className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('date')}
                     >
-                      Reg. Date {sortColumn === 'date' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      Entry Date {sortColumn === 'date' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
-                    <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Reg. Time</th>
+                    <th
+                      className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
+                      onClick={() => handleSort('time')}
+                    >
+                      Entry Time {sortColumn === 'time' && (sortDirection === 'asc' ? '↑' : '↓')}
+                    </th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Coach</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Phone</th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">City</th>

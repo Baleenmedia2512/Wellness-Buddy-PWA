@@ -477,3 +477,21 @@ registerFlag({
   description: 'Gate coach-website What We Say / What We Do on member checkbox + member email OTP after coach content verify. When OFF: legacy verified + direct downline only.',
   defaultEnabled: true,
 });
+
+registerFlag({
+  name: 'ff.activity-report-labels',
+  owner: '@principal-eng',
+  createdAt: '2026-12-07',
+  removeBy: '2027-06-07',
+  description: 'Activity Report Labels: coach/co-coach named member groups; report people = label ∩ Direct/Full. When ON, skips global Activity Report hide filtering (labels replace that model). Kill switch.',
+  defaultEnabled: true,
+});
+
+registerFlag({
+  name: 'ff.repository',
+  owner: '@principal-eng',
+  createdAt: '2026-12-08',
+  removeBy: '2027-06-08',
+  description: 'Repository nav: admin upload of shared materials (PDF/video/docs) to FTP; team view/download by hierarchy + community position. Upload is admin-only for now (premium coach upload later). Kill switch.',
+  defaultEnabled: true,
+});

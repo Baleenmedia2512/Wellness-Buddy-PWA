@@ -759,6 +759,25 @@ export async function setEventProfilePreferences(userId, prefs = {}) {
 const INTRO_COLUMNS = 'ProfessionalTitle, InstagramUrl, YoutubeUrl, LinkedinUrl, HerbalifeJoinedOn, AboutMe, Qualification, Languages';
 
 /**
+ * Soft-load coach-approved Initial Weight override (column may be missing pre-migration).
+ * @param {number} userId
+ * @returns {Promise<number|null>}
+ */
+export async function getInitialWeightOverrideKg(userId) {
+  try {
+    const row = await findByUserId(userId, '"InitialWeightKg"');
+    const raw = row?.InitialWeightKg;
+    if (raw == null || raw === '') return null;
+    const n = parseFloat(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    if (/InitialWeightKg|Unknown column|1054|column/i.test(msg)) return null;
+    throw err;
+  }
+}
+
+/**
  * Soft-load DateOfBirth (column may be missing pre-migration).
  * @param {number} userId
  * @returns {Promise<string|null>} yyyy-MM-dd or null
@@ -1175,4 +1194,28 @@ export async function getUserContextData(userId) {
       .order('"CreatedAt"', { ascending: false })
       .limit(3),
   ]);
+}
+
+/**
+ * Earliest weight record on or after the user's community join date (`YYYY-MM-DD`).
+ */
+export async function getWeightAtCommunityJoin(userId, communityJoinDate) {
+  const uid = Number.parseInt(String(userId), 10);
+  if (!Number.isFinite(uid) || uid < 1 || !communityJoinDate) return null;
+
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from('weight_records_table')
+    .select('Weight, CreatedAt')
+    .eq('UserId', uid)
+    .or('IsDeleted.is.null,IsDeleted.eq.false,IsDeleted.eq.0')
+    .gte('CreatedAt', `${String(communityJoinDate).slice(0, 10)} 00:00:00`)
+    .order('CreatedAt', { ascending: true })
+    .limit(1);
+
+  if (error || !Array.isArray(data) || data.length === 0) return null;
+  const row = data[0];
+  const weightKg = row?.Weight != null ? parseFloat(row.Weight) : null;
+  if (!Number.isFinite(weightKg)) return null;
+  return { weightKg, date: row.CreatedAt || null };
 }

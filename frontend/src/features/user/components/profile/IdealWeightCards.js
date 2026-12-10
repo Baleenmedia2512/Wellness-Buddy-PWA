@@ -1,4 +1,5 @@
-// Read-only ideal/current weight + phase badge cards.
+// Ideal/current weight + phase badge cards. Initial Weight is editable when
+// unified coach-approval Save is active (gated on Profile Save).
 import React from 'react';
 import { EmojiOrNative } from '../../../../shared/components/icons/EmojiImage';
 import BathroomScaleIcon from '../../../../shared/components/icons/BathroomScaleIcon';
@@ -7,6 +8,11 @@ import {
   isValidMarathonWeightKg,
   resolveMarathonWeightDirection,
 } from '../../../marathon/domain/marathonWeightComparison';
+import {
+  INITIAL_WEIGHT_MAX_KG,
+  INITIAL_WEIGHT_MIN_KG,
+  validateInitialWeightKg,
+} from '../../domain/initialWeight';
 
 /** Same weighing-scale asset as Manual Log (`/scale.png` via BathroomScaleIcon). */
 const WeightScaleIcon = () => (
@@ -83,7 +89,7 @@ function MarathonGapWeightProgress({ comparison }) {
   return <MarathonCrossMarathonWeightProgress comparison={comparison} />;
 }
 
-function MarathonDaysProgress({ comparison }) {
+function MarathonDaysProgress({ comparison, currentWeightKg = null }) {
   if (!comparison || comparison.mode !== 'running' || !Array.isArray(comparison.days)) {
     return null;
   }
@@ -93,14 +99,18 @@ function MarathonDaysProgress({ comparison }) {
 
   const entry = comparison.currentDay ?? comparison.days[dayIndex] ?? null;
   const day0Weight = comparison.day0Weight ?? entry?.day0Weight ?? null;
-  const todayWeight = entry?.dayWeight ?? null;
+  // Prefer profile Current Weight for the active marathon day so Home/profile
+  // stay in sync (calendar-day lookup can lag or pick an older same-day row).
+  const todayWeight = isValidMarathonWeightKg(currentWeightKg)
+    ? Number(currentWeightKg)
+    : (entry?.dayWeight ?? null);
   if (!isValidMarathonWeightKg(day0Weight) && !isValidMarathonWeightKg(todayWeight)) {
     return null;
   }
 
   let direction = entry?.direction ?? null;
   if (isValidMarathonWeightKg(day0Weight) && isValidMarathonWeightKg(todayWeight)) {
-    direction = direction || resolveMarathonWeightDirection(day0Weight, todayWeight);
+    direction = resolveMarathonWeightDirection(day0Weight, todayWeight);
   }
 
   return (
@@ -130,7 +140,7 @@ function MarathonDaysProgress({ comparison }) {
   );
 }
 
-function MarathonWeightProgress({ comparison }) {
+function MarathonWeightProgress({ comparison, currentWeightKg = null }) {
   if (!comparison) return null;
   if (comparison.mode === 'running') {
     const showCrossMarathon = comparison.marathonDay === 0;
@@ -139,7 +149,7 @@ function MarathonWeightProgress({ comparison }) {
         {showCrossMarathon && (
           <MarathonCrossMarathonWeightProgress comparison={comparison} />
         )}
-        <MarathonDaysProgress comparison={comparison} />
+        <MarathonDaysProgress comparison={comparison} currentWeightKg={currentWeightKg} />
       </>
     );
   }
@@ -155,6 +165,9 @@ const IdealWeightCards = ({
   initialWeight,
   initialWeightDate,
   marathonWeightComparison = null,
+  editableInitialWeight = false,
+  onInitialWeightChange = null,
+  disabled = false,
 }) => {
   const current = latestWeight;
 
@@ -163,13 +176,18 @@ const IdealWeightCards = ({
   const m = h / 100;
   const idealMin = parseFloat((19 * m * m).toFixed(2));
   const idealMax = parseFloat((23 * m * m).toFixed(2));
+  const initialInput = initialWeight != null ? String(initialWeight) : '';
   const initial = initialWeight != null && Number.isFinite(Number(initialWeight))
     ? Number(initialWeight)
     : null;
   const initialDateLabel = formatInitialWeightDate(initialWeightDate);
+  const initialCheck = editableInitialWeight && initialInput.trim() !== ''
+    ? validateInitialWeightKg(initialInput)
+    : { valid: true, message: '' };
   const isLoss = current && current > idealMax + 0.5;
   const isGain = current && current < idealMin - 0.5;
   const display = isGain ? `${idealMin.toFixed(2)} kg` : `${idealMax.toFixed(2)} kg`;
+  const showInitialRow = editableInitialWeight || initial != null;
 
   return (
     <>
@@ -177,12 +195,49 @@ const IdealWeightCards = ({
         label="Ideal Weight"
         labelIcon={<WeightScaleIcon />}
         value={display} valueClass="text-blue-700" />
-      {initial != null && (
-        <Row wrapper="bg-slate-50 border border-slate-200 text-slate-600"
-          label="Initial Weight"
-          labelIcon={<WeightScaleIcon />}
-          sub={initialDateLabel || undefined}
-          value={`${initial.toFixed(2)} kg`} valueClass="text-slate-700" />
+      {showInitialRow && (
+        editableInitialWeight ? (
+          <div className="rounded-xl px-4 py-3 bg-slate-50 border border-slate-200 text-slate-600">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <WeightScaleIcon />
+                <div>
+                  <p className="text-xs font-semibold">Initial Weight</p>
+                  {initialDateLabel ? (
+                    <p className="text-xs opacity-70">{initialDateLabel}</p>
+                  ) : (
+                    <p className="text-xs opacity-70">Coach approval required to change</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 flex-shrink-0">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={initialInput}
+                  disabled={disabled}
+                  onChange={(e) => onInitialWeightChange?.(e.target.value)}
+                  placeholder="kg"
+                  min={INITIAL_WEIGHT_MIN_KG}
+                  max={INITIAL_WEIGHT_MAX_KG}
+                  aria-label="Initial weight in kilograms"
+                  className="w-20 px-2 py-1.5 text-base font-bold text-right text-slate-700 bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none disabled:opacity-60"
+                  style={{ fontSize: '16px' }}
+                />
+                <span className="text-sm font-semibold text-slate-600">kg</span>
+              </div>
+            </div>
+            {!initialCheck.valid && initialCheck.message ? (
+              <p className="text-xs text-red-600 mt-2">{initialCheck.message}</p>
+            ) : null}
+          </div>
+        ) : (
+          <Row wrapper="bg-slate-50 border border-slate-200 text-slate-600"
+            label="Initial Weight"
+            labelIcon={<WeightScaleIcon />}
+            sub={initialDateLabel || undefined}
+            value={`${initial.toFixed(2)} kg`} valueClass="text-slate-700" />
+        )
       )}
       {current != null && (
         <Row wrapper="bg-gray-50 border border-gray-200 text-gray-600"
@@ -190,7 +245,10 @@ const IdealWeightCards = ({
           labelIcon={<WeightScaleIcon />}
           value={`${current.toFixed(2)} kg`} valueClass="text-gray-700" />
       )}
-      <MarathonWeightProgress comparison={marathonWeightComparison} />
+      <MarathonWeightProgress
+        comparison={marathonWeightComparison}
+        currentWeightKg={current}
+      />
       {current != null && isLoss && (
         <Row wrapper="bg-red-50 border border-red-200 text-red-600"
           label="Weight Loss Phase"
