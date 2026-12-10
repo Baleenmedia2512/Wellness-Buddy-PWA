@@ -2,19 +2,26 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_FAILED_PIN_ATTEMPTS,
+  PIN_RESET_SESSION_TTL_MS,
   PIN_SETUP_TOKEN_TTL_MS,
   buildPinResetEmail,
+  buildPinResetOtpEmail,
   evaluatePinLockout,
+  generatePinResetOtp,
   generatePinResetToken,
+  hashPinResetOtp,
   hashPinResetToken,
   isValidPin,
   maskEmailAddress,
+  matchesPinResetOtpHash,
   matchesPinResetTokenHash,
   nextLockoutAfterFailure,
   sanitizeWebReturnUrl,
+  signPinResetSessionToken,
   signPinSetupToken,
   toE164PhoneForClient,
   validatePinPair,
+  verifyPinResetSessionToken,
   verifyPinSetupToken,
 } from '../pin.rules.js';
 
@@ -125,5 +132,39 @@ describe('sanitizeWebReturnUrl & email builder', () => {
     assert.equal(toE164PhoneForClient('+919876543210'), '+919876543210');
     assert.equal(toE164PhoneForClient('+14155550199'), '+14155550199');
     assert.equal(toE164PhoneForClient(''), '');
+  });
+
+  it('generates and verifies 4-digit email OTPs and reset session tokens', () => {
+    const env = { PIN_AUTH_TOKEN_SECRET: 'test-reset-secret' };
+    const otp = generatePinResetOtp();
+    assert.match(otp, /^\d{4}$/);
+
+    const resetId = 'abc123def456';
+    const hash = hashPinResetOtp(resetId, otp, env);
+    assert.match(hash, /^[0-9a-f]{64}$/);
+    assert.equal(matchesPinResetOtpHash(hash, resetId, otp, env), true);
+    assert.equal(matchesPinResetOtpHash(hash, resetId, otp === '0000' ? '1111' : '0000', env), false);
+
+    const now = 1_700_000_000_000;
+    const session = signPinResetSessionToken(
+      { resetId, userId: 77, email: 'yasheer@example.com', now },
+      env,
+    );
+    const ok = verifyPinResetSessionToken(session, { now: now + 1000, env });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.resetId, resetId);
+    assert.equal(ok.userId, 77);
+
+    const expired = verifyPinResetSessionToken(session, {
+      now: now + PIN_RESET_SESSION_TTL_MS + 1,
+      env,
+    });
+    assert.equal(expired.ok, false);
+    assert.equal(expired.reason, 'expired');
+
+    const mail = buildPinResetOtpEmail({ otp: '4829', userName: 'Yasheer', expiresMinutes: 10 });
+    assert.ok(mail.subject.includes('4829'));
+    assert.ok(mail.text.includes('4829'));
+    assert.ok(mail.html.includes('4829'));
   });
 });

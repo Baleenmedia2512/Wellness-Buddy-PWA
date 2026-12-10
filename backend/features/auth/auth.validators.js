@@ -4,7 +4,7 @@ import {
   isValidOtpForContactType,
   otpValidationMessageForContactType,
 } from './domain/otp-length.rules.js';
-import { isValidPin, normalizePlatform, validatePinPair } from './domain/pin.rules.js';
+import { isValidPin, isValidPinResetOtp, normalizePlatform, validatePinPair } from './domain/pin.rules.js';
 
 function normalizeRecipient(raw, contactType) {
   const trimmed = raw ? String(raw).trim() : raw;
@@ -122,6 +122,33 @@ export function validateVerifyPinResetToken(input) {
     throw new ValidationError(400, 'Invalid or missing verification link');
   }
   return { token };
+}
+
+export function validateVerifyPinResetOtp(body) {
+  if (!body) throw new ValidationError(400, 'Email and 4-digit verification code are required');
+  const email = normalizeRecipient(body.email, 'email');
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new ValidationError(400, 'Please enter a valid registered email address');
+  }
+  const otp = String(body.otp ?? '').trim();
+  if (!/^\d{4}$/.test(otp)) {
+    throw new ValidationError(400, 'Verification code must be 4 digits');
+  }
+  const resetSessionId = body.resetSessionId != null ? String(body.resetSessionId).trim() : '';
+  return { email, otp, resetSessionId };
+}
+
+export function validateVerifyPinResetOtp(body) {
+  if (!body) throw new ValidationError(400, 'Registered email and 4-digit OTP are required');
+  const email = normalizeRecipient(body.email, 'email');
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new ValidationError(400, 'Please enter a valid registered email address');
+  }
+  const otp = String(body.otp ?? '').trim();
+  if (!isValidPinResetOtp(otp)) {
+    throw new ValidationError(400, 'Please enter the 4-digit verification code sent to your email');
+  }
+  return { email, otp };
 }
 
 export function validateResetPin(body) {

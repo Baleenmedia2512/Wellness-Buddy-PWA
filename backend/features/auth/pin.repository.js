@@ -170,6 +170,83 @@ export async function findPinResetTokenByHash(tokenHash) {
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
+export async function findPinResetTokenById(id) {
+  await ensurePinTables();
+  const prisma = getPrisma();
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT id, user_id, email, token_hash, platform, return_url, expires_at, email_verified_at, used_at, created_at
+       FROM pin_reset_tokens_table
+      WHERE id = ?
+      LIMIT 1`,
+    String(id),
+  );
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+export async function findLatestActivePinResetByEmail(email) {
+  await ensurePinTables();
+  const prisma = getPrisma();
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT id, user_id, email, token_hash, platform, return_url, expires_at, email_verified_at, used_at, created_at
+       FROM pin_reset_tokens_table
+      WHERE LOWER(email) = LOWER(?)
+        AND used_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    String(email).trim(),
+  );
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+export async function invalidatePinResetTokenById(id) {
+  await ensurePinTables();
+  const prisma = getPrisma();
+  await prisma.$executeRawUnsafe(
+    `UPDATE pin_reset_tokens_table
+        SET used_at = ?
+      WHERE id = ?
+        AND used_at IS NULL`,
+    new Date(),
+    String(id),
+  );
+}
+
+export async function findLatestActivePinResetByUserId(userId) {
+  await ensurePinTables();
+  const prisma = getPrisma();
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT id, user_id, email, token_hash, platform, return_url, expires_at, email_verified_at, used_at, created_at
+       FROM pin_reset_tokens_table
+      WHERE user_id = ?
+        AND used_at IS NULL
+        AND email_verified_at IS NULL
+      ORDER BY created_at DESC
+      LIMIT 1`,
+    Number(userId),
+  );
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+export async function promoteVerifiedPinResetToken(id, resetTokenHash, expiresAt) {
+  await ensurePinTables();
+  const prisma = getPrisma();
+  const now = new Date();
+  const affected = await prisma.$executeRawUnsafe(
+    `UPDATE pin_reset_tokens_table
+        SET token_hash = ?,
+            email_verified_at = ?,
+            expires_at = ?
+      WHERE id = ?
+        AND used_at IS NULL
+        AND email_verified_at IS NULL`,
+    String(resetTokenHash),
+    now,
+    expiresAt,
+    String(id),
+  );
+  return Number(affected) > 0;
+}
+
 export async function markPinResetEmailVerified(id) {
   await ensurePinTables();
   const prisma = getPrisma();

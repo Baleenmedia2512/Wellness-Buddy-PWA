@@ -91,8 +91,10 @@ const Login = ({ onSignIn, loading, error, onOtpVerified, forceOtpVerification }
         };
       case 'forgot_pin':
         return {
-          title: 'Reset Your PIN',
-          subtitle: 'Verify your registered email address to reset your PIN',
+          title: auth.forgotSentInfo?.sent ? 'Verify Email Code' : 'Reset Your PIN',
+          subtitle: auth.forgotSentInfo?.sent
+            ? 'Enter the 4-digit code sent to your registered email'
+            : 'Verify your registered email address to reset your PIN',
         };
       case 'reset_pin':
         return {
@@ -184,6 +186,8 @@ const Login = ({ onSignIn, loading, error, onOtpVerified, forceOtpVerification }
           {auth.step === 'forgot_pin' && (
             <ForgotPinStep
               onRequestReset={auth.requestPinReset}
+              onVerifyOtp={auth.verifyResetEmailOtp}
+              onChangeEmail={auth.resetForgotPinEmail}
               onBack={handleBackToPhone}
               loading={auth.loading}
               errorMessage={auth.errorMessage}

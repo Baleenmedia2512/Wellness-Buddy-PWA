@@ -22,21 +22,25 @@ import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import logger from '../../shared/lib/logger.js';
 import { maskPhoneForLog } from './domain/mdt-phone.rules.js';
 import {
-  PIN_RESET_TOKEN_TTL_MS,
-  PIN_RESET_VERIFY_PAGE_PATH,
-  buildPinResetEmail,
+  MAX_FAILED_RESET_OTP_ATTEMPTS,
+  PIN_RESET_OTP_TTL_MS,
+  buildPinResetOtpEmail,
   evaluatePinLockout,
-  generatePinResetToken,
+  generatePinResetOtp,
+  hashPinResetOtp,
   hashPinResetToken,
   maskEmailAddress,
+  matchesPinResetOtpHash,
   nextLockoutAfterFailure,
-  resolvePinResetBackendBaseUrl,
   sanitizeWebReturnUrl,
+  signPinResetSessionToken,
   toE164PhoneForClient,
+  verifyPinResetSessionToken,
   verifyPinSetupToken,
 } from './domain/pin.rules.js';
 
 const BCRYPT_ROUNDS = 10;
+const failedResetOtpAttempts = new Map();
 
 function getSmtpConfigGaps() {
   const gaps = [];
@@ -213,9 +217,9 @@ export async function setPinAfterOtp({ pinSetupToken, pin }) {
 }
 
 /**
- * Send an email verification link to the user's registered email address for PIN reset.
+ * Send a 4-digit OTP to the user's registered email address for in-app PIN reset verification.
  */
-export async function requestPinReset({ email, platform, returnUrl, req }) {
+export async function requestPinReset({ email, platform, returnUrl }) {
   const smtpGaps = getSmtpConfigGaps();
   if (smtpGaps.length > 0) {
     logger.warn('[forgot-pin] SMTP not configured', { missing: smtpGaps });
@@ -239,40 +243,41 @@ export async function requestPinReset({ email, platform, returnUrl, req }) {
     };
   }
 
-  const rawToken = generatePinResetToken();
-  const tokenHash = hashPinResetToken(rawToken);
   const id = crypto.randomBytes(16).toString('hex');
-  const expiresAt = new Date(Date.now() + PIN_RESET_TOKEN_TTL_MS);
+  const otp = generatePinResetOtp();
+  const tokenHash = hashPinResetOtp(id, otp);
+  const expiresAt = new Date(Date.now() + PIN_RESET_OTP_TTL_MS);
   const safeReturnUrl = sanitizeWebReturnUrl(returnUrl);
+  const targetEmail = userInfo.Email || email;
 
   await pinRepo.invalidateActivePinResetTokens(userInfo.UserId);
   await pinRepo.insertPinResetToken({
     id,
     userId: userInfo.UserId,
-    email: userInfo.Email || email,
+    email: targetEmail,
     tokenHash,
     platform,
     returnUrl: safeReturnUrl,
     expiresAt,
   });
 
-  const baseUrl = resolvePinResetBackendBaseUrl(req);
-  const verifyUrl = `${baseUrl}${PIN_RESET_VERIFY_PAGE_PATH}?token=${encodeURIComponent(rawToken)}`;
-  const mail = buildPinResetEmail({
-    verifyUrl,
+  const expiresMinutes = Math.round(PIN_RESET_OTP_TTL_MS / 60000);
+  const mail = buildPinResetOtpEmail({
+    otp,
     userName: userInfo.UserName || '',
-    expiresMinutes: Math.round(PIN_RESET_TOKEN_TTL_MS / 60000),
+    expiresMinutes,
   });
 
   try {
     await sendTransactionalMail({
-      to: userInfo.Email || email,
+      to: targetEmail,
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
     });
   } catch (err) {
-    logger.warn('[forgot-pin] failed to send verification email', {
+    await pinRepo.invalidatePinResetTokenById(id).catch(() => {});
+    logger.warn('[forgot-pin] failed to send verification OTP email', {
       userId: userInfo.UserId,
       message: err?.message,
     });
@@ -280,12 +285,12 @@ export async function requestPinReset({ email, platform, returnUrl, req }) {
       httpStatus: 502,
       body: {
         success: false,
-        message: 'Failed to send verification email. Please try again.',
+        message: 'Failed to send verification code. Please try again.',
       },
     };
   }
 
-  logger.info('[forgot-pin] PIN reset verification email sent', {
+  logger.info('[forgot-pin] PIN reset verification OTP sent', {
     userId: userInfo.UserId,
     platform,
   });
@@ -294,8 +299,109 @@ export async function requestPinReset({ email, platform, returnUrl, req }) {
     httpStatus: 200,
     body: {
       success: true,
-      message: 'Verification link sent to your registered email address.',
-      maskedEmail: maskEmailAddress(userInfo.Email || email),
+      message: 'Verification code sent to your registered email address.',
+      resetSessionId: id,
+      maskedEmail: maskEmailAddress(targetEmail),
+      expiresMinutes,
+    },
+  };
+}
+
+/**
+ * Verify the exact 4-digit OTP sent to the user's registered email in-app.
+ * Once verified, marks `email_verified_at` and returns a signed `resetToken`
+ * so the user can immediately set a new 4-digit PIN inside the app.
+ */
+export async function verifyPinResetOtp({ email, otp, resetSessionId }) {
+  const row = resetSessionId
+    ? await pinRepo.findPinResetTokenById(resetSessionId)
+    : await pinRepo.findLatestActivePinResetByEmail(email);
+
+  if (!row || String(row.email || '').trim().toLowerCase() !== String(email || '').trim().toLowerCase()) {
+    return {
+      httpStatus: 404,
+      body: {
+        success: false,
+        message: 'No active verification code found. Please request a new code.',
+      },
+    };
+  }
+
+  if (row.used_at) {
+    return {
+      httpStatus: 410,
+      body: {
+        success: false,
+        message: 'This verification code has already been used. Please request a new code.',
+      },
+    };
+  }
+
+  const expiresMs = row.expires_at instanceof Date
+    ? row.expires_at.getTime()
+    : Date.parse(String(row.expires_at));
+  if (!Number.isFinite(expiresMs) || Date.now() > expiresMs) {
+    failedResetOtpAttempts.delete(row.id);
+    return {
+      httpStatus: 410,
+      body: {
+        success: false,
+        message: 'This verification code has expired. Please request a new code.',
+      },
+    };
+  }
+
+  const matches = matchesPinResetOtpHash(row.token_hash, row.id, otp);
+  if (!matches) {
+    const attempts = (failedResetOtpAttempts.get(row.id) || 0) + 1;
+    if (attempts >= MAX_FAILED_RESET_OTP_ATTEMPTS) {
+      failedResetOtpAttempts.delete(row.id);
+      await pinRepo.invalidatePinResetTokenById(row.id);
+      return {
+        httpStatus: 429,
+        body: {
+          success: false,
+          code: 'OTP_ATTEMPTS_EXCEEDED',
+          message: 'Too many incorrect codes. Please request a new verification code.',
+        },
+      };
+    }
+    failedResetOtpAttempts.set(row.id, attempts);
+    const remaining = MAX_FAILED_RESET_OTP_ATTEMPTS - attempts;
+    return {
+      httpStatus: 400,
+      body: {
+        success: false,
+        message: `Incorrect verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
+        remainingAttempts: remaining,
+      },
+    };
+  }
+
+  failedResetOtpAttempts.delete(row.id);
+  if (!row.email_verified_at) {
+    await pinRepo.markPinResetEmailVerified(row.id);
+  }
+
+  const resetToken = signPinResetSessionToken({
+    resetId: row.id,
+    userId: row.user_id,
+    email: row.email,
+  });
+  const userInfo = await authRepo.findUserById(row.user_id).catch(() => null);
+
+  logger.info('[verify-pin-reset] email OTP verified for PIN reset', {
+    userId: row.user_id,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      success: true,
+      verified: true,
+      resetToken,
+      maskedEmail: maskEmailAddress(row.email),
+      phone: toE164PhoneForClient(userInfo?.PhoneNumber),
     },
   };
 }
@@ -364,16 +470,26 @@ export async function verifyPinResetEmailLink({ token }) {
 
 /**
  * Save a new 4-digit PIN after email verification has succeeded.
+ * Supports both the in-app OTP-verified `pinResetSessionToken` and legacy link tokens.
  */
 export async function completePinReset({ token, newPin }) {
-  const tokenHash = hashPinResetToken(token);
-  const row = await pinRepo.findPinResetTokenByHash(tokenHash);
+  let row = null;
+  const sessionCheck = verifyPinResetSessionToken(token);
+  if (sessionCheck.ok) {
+    row = await pinRepo.findPinResetTokenById(sessionCheck.resetId);
+    if (row && Number(row.user_id) !== Number(sessionCheck.userId)) {
+      row = null;
+    }
+  } else {
+    const tokenHash = hashPinResetToken(token);
+    row = await pinRepo.findPinResetTokenByHash(tokenHash);
+  }
   if (!row) {
     return {
       httpStatus: 404,
       body: {
         success: false,
-        message: 'This PIN reset link is invalid. Please request a new one.',
+        message: 'Your PIN reset session is invalid. Please request a new verification code.',
       },
     };
   }
@@ -383,7 +499,7 @@ export async function completePinReset({ token, newPin }) {
       httpStatus: 410,
       body: {
         success: false,
-        message: 'This PIN reset link has already been used.',
+        message: 'This PIN reset session has already been used.',
       },
     };
   }
@@ -396,7 +512,7 @@ export async function completePinReset({ token, newPin }) {
       httpStatus: 410,
       body: {
         success: false,
-        message: 'This PIN reset link has expired. Please request a new one.',
+        message: 'Your PIN reset session has expired. Please request a new verification code.',
       },
     };
   }
@@ -406,7 +522,7 @@ export async function completePinReset({ token, newPin }) {
       httpStatus: 403,
       body: {
         success: false,
-        message: 'Email verification is required before resetting your PIN. Please open the link sent to your email.',
+        message: 'Email verification is required before resetting your PIN.',
       },
     };
   }
@@ -417,7 +533,7 @@ export async function completePinReset({ token, newPin }) {
       httpStatus: 410,
       body: {
         success: false,
-        message: 'This PIN reset link is no longer valid. Please request a new one.',
+        message: 'This PIN reset session is no longer valid. Please request a new verification code.',
       },
     };
   }

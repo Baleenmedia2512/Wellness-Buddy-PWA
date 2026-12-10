@@ -11,6 +11,7 @@ import {
   sendOtp as sendOtpApi,
   setPin as setPinApi,
   verifyOtp as verifyOtpApi,
+  verifyPinResetOtp as verifyPinResetOtpApi,
   verifyPinResetToken as verifyPinResetTokenApi,
 } from '../services/authService';
 import {
@@ -150,9 +151,9 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
     };
   }, [openResetPinWithToken]);
 
-  // Verify the email reset token whenever we enter the reset_pin step.
+  // Verify a link-based reset token if entered via deep link / URL (skip when already verified via in-app email OTP).
   useEffect(() => {
-    if (step !== 'reset_pin' || !resetToken) return undefined;
+    if (step !== 'reset_pin' || !resetToken || resetTokenValid) return undefined;
     let cancelled = false;
     setResetTokenVerifying(true);
     setErrorMessage('');
@@ -188,7 +189,7 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
     return () => {
       cancelled = true;
     };
-  }, [step, resetToken]);
+  }, [step, resetToken, resetTokenValid]);
 
   const finalizeSignIn = useCallback(async ({ user, isNewUser, acceptedConsent }) => {
     const acceptedUserId = user?.id || user?.UserId;
@@ -442,28 +443,81 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
     setErrorMessage('');
     setSuccessMessage('');
     setForgotSentInfo(null);
+    setResetToken('');
+    setResetTokenValid(false);
     setStep('forgot_pin');
+  };
+
+  const resetForgotPinEmail = () => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setForgotSentInfo(null);
   };
 
   const requestPinReset = async (registeredEmail) => {
     setLoading(true);
     setErrorMessage('');
     try {
-      const data = await forgotPinApi(registeredEmail, {
+      const cleanEmail = String(registeredEmail || '').trim().toLowerCase();
+      const data = await forgotPinApi(cleanEmail, {
         platform: detectClientPlatform(),
         returnUrl: getWebReturnUrl(),
       });
       if (!data.success) {
-        setErrorMessage(data.message || 'Could not send verification link.');
+        setErrorMessage(data.message || 'Could not send verification code.');
         return false;
       }
       setForgotSentInfo({
         sent: true,
-        maskedEmail: data.maskedEmail || registeredEmail,
+        email: cleanEmail,
+        resetSessionId: data.resetSessionId || '',
+        maskedEmail: data.maskedEmail || cleanEmail,
+        expiresMinutes: data.expiresMinutes || 10,
       });
       return true;
     } catch {
-      setErrorMessage('Failed to send verification email. Please try again.');
+      setErrorMessage('Failed to send verification code. Please try again.');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyResetEmailOtp = async (otpCode) => {
+    const targetEmail = forgotSentInfo?.email || '';
+    if (!targetEmail) {
+      setErrorMessage('Please enter your registered email address first.');
+      setForgotSentInfo(null);
+      return false;
+    }
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const data = await verifyPinResetOtpApi({
+        email: targetEmail,
+        otp: otpCode,
+        resetSessionId: forgotSentInfo?.resetSessionId || '',
+      });
+      if (!data.success || !data.verified || !data.resetToken) {
+        setErrorMessage(data.message || 'Incorrect verification code. Please try again.');
+        return false;
+      }
+      setResetToken(data.resetToken);
+      setResetTokenValid(true);
+      setResetMaskedEmail(data.maskedEmail || forgotSentInfo?.maskedEmail || '');
+      if (data.phone) {
+        const normalized = isValidPhoneE164(data.phone)
+          ? data.phone
+          : normalizePhone(data.phone, countryDial);
+        if (isValidPhoneE164(normalized)) {
+          phoneRecipientRef.current = normalized;
+        }
+      }
+      setForgotSentInfo(null);
+      setStep('reset_pin');
+      return true;
+    } catch {
+      setErrorMessage('Failed to verify code. Please try again.');
       return false;
     } finally {
       setLoading(false);
@@ -536,7 +590,9 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
     verifyOtp,
     saveNewPin,
     openForgotPin,
+    resetForgotPinEmail,
     requestPinReset,
+    verifyResetEmailOtp,
     submitResetPin,
     resetOtpScreen: resetToPhoneScreen,
   };

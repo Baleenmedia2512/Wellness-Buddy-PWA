@@ -99,6 +99,9 @@ export const setPin = (pinSetupToken, pin, confirmPin) =>
 export const forgotPin = (email, { platform = 'web', returnUrl = '' } = {}) =>
   post('/api/auth/forgot-pin', { email, platform, returnUrl });
 
+export const verifyPinResetOtp = ({ email, otp, resetSessionId = '' }) =>
+  post('/api/auth/verify-pin-reset', { email, otp, resetSessionId });
+
 export const verifyPinResetToken = async (token) => {
   const apiBase = getApiBaseUrl();
   const res = await apiFetch(

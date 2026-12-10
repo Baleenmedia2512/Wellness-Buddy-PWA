@@ -8,6 +8,10 @@ export const MAX_FAILED_PIN_ATTEMPTS = 5;
 export const PIN_LOCKOUT_MINUTES = 15;
 export const PIN_SETUP_TOKEN_TTL_MS = 15 * 60 * 1000;
 export const PIN_RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
+export const PIN_RESET_OTP_LENGTH = 4;
+export const PIN_RESET_OTP_TTL_MS = 10 * 60 * 1000;
+export const PIN_RESET_SESSION_TTL_MS = 15 * 60 * 1000;
+export const MAX_FAILED_RESET_OTP_ATTEMPTS = 5;
 export const PIN_RESET_VERIFY_PAGE_PATH = '/auth/verify-pin-reset';
 
 const DEFAULT_DEV_BASE = 'http://localhost:3000';
@@ -139,6 +143,106 @@ export function matchesPinResetTokenHash(expectedHash, rawToken) {
   const actual = hashPinResetToken(rawToken).toLowerCase();
   if (!expected || !actual || expected.length !== actual.length) return false;
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+/**
+ * Generate a 4-digit numeric OTP (1000–9999) for email PIN reset verification.
+ */
+export function generatePinResetOtp() {
+  return String(crypto.randomInt(1000, 10000));
+}
+
+/**
+ * Keyed HMAC-SHA256 hex digest (64 chars) of an email reset OTP bound to `resetId`.
+ */
+export function hashPinResetOtp(resetId, otp, env = process.env) {
+  const id = String(resetId || '').trim();
+  const code = String(otp || '').trim();
+  if (!id || !code) return '';
+  return crypto
+    .createHmac('sha256', pinTokenSecret(env))
+    .update(`pin_reset_otp:${id}:${code}`)
+    .digest('hex');
+}
+
+/**
+ * Constant-time comparison for an email PIN reset OTP.
+ */
+export function matchesPinResetOtpHash(expectedHash, resetId, otp, env = process.env) {
+  const expected = String(expectedHash || '').trim().toLowerCase();
+  const actual = hashPinResetOtp(resetId, otp, env).toLowerCase();
+  if (!expected || !actual || expected.length !== actual.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(actual));
+}
+
+/**
+ * Short-lived HMAC token minted after the user verifies their email OTP in-app,
+ * authorizing POST /api/auth/reset-pin to save a new 4-digit PIN.
+ */
+export function signPinResetSessionToken(
+  { resetId, userId, email, now = Date.now() },
+  env = process.env,
+) {
+  const rid = String(resetId || '').trim();
+  const uid = Number(userId);
+  if (!rid || !Number.isFinite(uid) || uid <= 0) {
+    throw new Error('Valid resetId and userId are required to sign pinResetSessionToken');
+  }
+  const payload = {
+    v: 1,
+    purpose: 'reset_pin',
+    rid,
+    uid,
+    email: String(email || '').trim().toLowerCase(),
+    exp: now + PIN_RESET_SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = signEncoded(encoded, env);
+  return `${encoded}.${sig}`;
+}
+
+/**
+ * Verify and decode a pinResetSessionToken.
+ * @returns {{ ok: true, resetId: string, userId: number, email: string } | { ok: false, reason: string }}
+ */
+export function verifyPinResetSessionToken(token, { now = Date.now(), env = process.env } = {}) {
+  const raw = String(token || '').trim();
+  const dot = raw.indexOf('.');
+  if (dot <= 0 || dot === raw.length - 1) {
+    return { ok: false, reason: 'invalid_format' };
+  }
+  const encoded = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  const expected = signEncoded(encoded, env);
+  if (sig.length !== expected.length) {
+    return { ok: false, reason: 'bad_signature' };
+  }
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return { ok: false, reason: 'bad_signature' };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  } catch {
+    return { ok: false, reason: 'malformed_payload' };
+  }
+  if (
+    parsed?.purpose !== 'reset_pin'
+    || !parsed?.rid
+    || !Number.isFinite(Number(parsed?.uid))
+    || Number(parsed.uid) <= 0
+  ) {
+    return { ok: false, reason: 'invalid_claims' };
+  }
+  if (typeof parsed.exp !== 'number' || now > parsed.exp) {
+    return { ok: false, reason: 'expired' };
+  }
+  return {
+    ok: true,
+    resetId: String(parsed.rid),
+    userId: Number(parsed.uid),
+    email: String(parsed.email || ''),
+  };
 }
 
 /**
@@ -274,6 +378,44 @@ function escapeHtml(value) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/**
+ * Build transactional email with a 4-digit OTP for in-app PIN reset verification.
+ */
+export function buildPinResetOtpEmail({ otp, userName = '', expiresMinutes = 10 } = {}) {
+  const code = String(otp || '').trim();
+  const greeting = userName ? `Hi ${String(userName).trim()},` : 'Hi,';
+  const subject = `${code} is your Wellness Valley PIN reset verification code`;
+  const text = [
+    'Wellness Valley',
+    '',
+    greeting,
+    '',
+    'We received a request to reset your 4-digit login PIN.',
+    'Enter this verification code in the Wellness Valley app to reset your PIN:',
+    '',
+    code,
+    '',
+    `This code expires in ${expiresMinutes} minutes and can only be used once.`,
+    '',
+    'If you did not request a PIN reset, you can safely ignore this email.',
+  ].join('\n');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family:Arial,Helvetica,sans-serif;font-size:16px;color:#111111;line-height:1.5;margin:16px">
+  <p style="font-weight:700;color:#059669;margin-bottom:12px">Wellness Valley</p>
+  <p>${escapeHtml(greeting)}</p>
+  <p>We received a request to reset your 4-digit login PIN. Enter this verification code inside the Wellness Valley app to continue:</p>
+  <p style="font-size:32px;font-weight:700;letter-spacing:8px;margin:20px 0;color:#064e3b">${escapeHtml(code)}</p>
+  <p style="margin-top:16px;font-size:13px;color:#666666">This code expires in ${expiresMinutes} minutes and can only be used once.</p>
+  <p style="margin-top:8px;font-size:13px;color:#666666">If you did not request a PIN reset, you can safely ignore this email.</p>
+</body>
+</html>`;
+
+  return { subject, text, html };
 }
 
 /**
