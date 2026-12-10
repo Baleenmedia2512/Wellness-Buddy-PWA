@@ -205,8 +205,12 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
     if (!resolved) return;
 
     const key = `u:${uid}|${resolved.date}`;
+    const hasClub = Boolean(clubName || nutritionCenterId != null);
     const existing = earliestByUserDay.get(key);
-    if (!existing || resolved.instantMs < existing.instantMs) {
+    const shouldReplace = !existing
+      || (hasClub && !existing.hasClub)
+      || (hasClub === existing.hasClub && resolved.instantMs < existing.instantMs);
+    if (shouldReplace) {
       earliestByUserDay.set(key, {
         userId: uid,
         date: resolved.date,
@@ -216,6 +220,7 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
         village: village || null,
         clubName: clubName || null,
         nutritionCenterId: nutritionCenterId ?? null,
+        hasClub,
         isQr: false,
         sponsorUserId: null,
         qrName: null,
@@ -275,7 +280,11 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
       ? `u:${matchedId}|${resolved.date}`
       : `qr:${phoneKey || r?.Id || resolved.instantMs}|${resolved.date}`;
     const existing = earliestByUserDay.get(key);
-    if (!existing || resolved.instantMs < existing.instantMs) {
+    const hasClub = Boolean(r?.ClubName);
+    const shouldReplace = !existing
+      || (hasClub && !existing.hasClub)
+      || (hasClub === existing.hasClub && resolved.instantMs < existing.instantMs);
+    if (shouldReplace) {
       earliestByUserDay.set(key, {
         userId: hasMatched ? matchedId : null,
         date: resolved.date,
@@ -285,38 +294,12 @@ export function collectAttendanceFirstPostsPerMemberPerDay({
         village: r?.Village || null,
         clubName: r?.ClubName || null,
         nutritionCenterId: null,
+        hasClub,
         isQr: true,
         sponsorUserId: Number.isFinite(sponsorId) ? sponsorId : null,
         qrName: r?.Name || null,
         qrPhone: r?.Phone || null,
       });
-    }
-  }
-
-  /** @type {Map<string, { clubName: string|null, nutritionCenterId: number|string|null }>} */
-  const educationClubByUserDay = new Map();
-  for (const r of educationRecords || []) {
-    const uid = Number.parseInt(r.UserId, 10);
-    if (!Number.isFinite(uid)) continue;
-    if (!r.center_name && !r.nutrition_center_id) continue;
-    const tz = resolveTimezoneFromMap(timezoneByUserId, uid, timezoneIana);
-    const resolved = resolveCandidateTimestamp(r.CreatedAt, tz, false);
-    if (!resolved) continue;
-    const key = `u:${uid}|${resolved.date}`;
-    if (!educationClubByUserDay.has(key)) {
-      educationClubByUserDay.set(key, {
-        clubName: r.center_name || null,
-        nutritionCenterId: r.nutrition_center_id ?? null,
-      });
-    }
-  }
-
-  for (const [key, row] of earliestByUserDay.entries()) {
-    if (row.userId == null) continue;
-    const eduClub = educationClubByUserDay.get(key);
-    if (eduClub) {
-      row.clubName = eduClub.clubName;
-      row.nutritionCenterId = eduClub.nutritionCenterId;
     }
   }
 

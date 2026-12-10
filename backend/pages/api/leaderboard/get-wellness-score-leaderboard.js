@@ -27,6 +27,8 @@ import {
   filterLeaderboardAllowedIdsByLabel,
   parseOptionalLeaderboardLabelId,
 } from '../../../features/leaderboard/domain/leaderboardLabelFilter.js';
+import { cashfreeCheckoutMode } from '../../../features/payments/domain/premium.rules.js';
+import { attachPremiumFlags } from '../../../features/payments/data/premium.repository.js';
 
 const LEADERBOARD_CACHE_TTL_MS = 15 * 1000;
 
@@ -257,9 +259,13 @@ export default async function handler(req, res) {
       };
     });
 
+    const withPremium = await attachPremiumFlags(withSponsors, {
+      mode: cashfreeCheckoutMode(process.env.CASHFREE_ENV || 'sandbox'),
+    });
+
     const payload = {
       success: true,
-      data: withSponsors,
+      data: withPremium,
       topN,
       labelId,
       scoreDate,
@@ -288,12 +294,22 @@ export default async function handler(req, res) {
  * @returns {number}
  */
 function resolveDailyMaxPossible(scores) {
-  let max = 0;
+  // Most common stored total_possible (current config). Do NOT use max(): one
+  // stale row from an old 3500-point config made every member's % wrong.
+  const counts = new Map();
   for (const s of scores || []) {
     const p = Number(s?.total_possible) || 0;
-    if (p > max) max = p;
+    if (p > 0) counts.set(p, (counts.get(p) || 0) + 1);
   }
-  return max > 0 ? max : 1000;
+  let best = 0;
+  let bestCount = 0;
+  for (const [value, count] of counts) {
+    if (count > bestCount || (count === bestCount && value > best)) {
+      best = value;
+      bestCount = count;
+    }
+  }
+  return best > 0 ? best : 1000;
 }
 
 /**
@@ -309,20 +325,22 @@ function candidatesFromSingleDay(activeMap, scores, windowDays = 1) {
   }
 
   const dailyPossible = resolveDailyMaxPossible(scores);
-  const fixedPossible = Math.max(1, Number(windowDays) || 1) * dailyPossible;
 
   const candidates = [];
   for (const [uid, row] of scoreByUser) {
     const user = activeMap.get(uid);
     if (!user) continue;
     const earned = Number(row.total_earned) || 0;
-    const pct = fixedPossible > 0
-      ? Math.round((earned / fixedPossible) * 100)
+    // Each member's own day max (their row's total_possible). Fallback = config total.
+    const rowPossible = Number(row.total_possible) > 0 ? Number(row.total_possible) : dailyPossible;
+    const possible = Math.max(1, Number(windowDays) || 1) * rowPossible;
+    const pct = possible > 0
+      ? Math.round((earned / possible) * 100)
       : (Number(row.percentage) || 0);
     candidates.push(toCandidate(user, {
       wellnessPercentage: pct,
       totalEarned: earned,
-      totalPossible: fixedPossible,
+      totalPossible: possible,
     }));
   }
   return candidates;

@@ -135,7 +135,7 @@ export const APP_VERSION = {
  *   🔒 App Store 5.1.2 — Contacts asked only at BCM save; usage string says not uploaded
  *
  * Version 3.5.7 (Code 88 / iOS build 86) - 2026-11-20 [ANDROID + iOS — not yet released]
- *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open on trial/site credits
+ *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open without Premium
  *   ✨ Public coach page live-syncs profile about/title/photo + club media/location
  *
  * Version 3.5.6 (Code 87 / iOS build 85) - 2026-11-18 [ANDROID + iOS — not yet released]

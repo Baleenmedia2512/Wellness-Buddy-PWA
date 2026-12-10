@@ -9,6 +9,9 @@ import { shortPublicText } from './public-copy.rules.js';
  * @param {{
  *   professionalTitle?: string|null,
  *   aboutMe?: string|null,
+ *   instagram?: string|null,
+ *   youtube?: string|null,
+ *   linkedin?: string|null,
  * }|null} intro
  * @returns {object}
  */
@@ -19,7 +22,21 @@ export function applyLiveProfileToPublicPage(page, intro) {
   if (title) page.title = title;
 
   const about = String(intro.aboutMe || '').trim();
-  if (about) page.background = shortPublicText(about, 360);
+  if (about) {
+    page.background = shortPublicText(about, 360);
+    // Clear stale mirrored uniqueApproach so pickAboutText never concatenates old + new About Me.
+    page.uniqueApproach = '';
+  }
+
+  const instagram = String(intro.instagram || '').trim();
+  const youtube = String(intro.youtube || '').trim();
+  const linkedin = String(intro.linkedin || '').trim();
+  if (instagram || youtube || linkedin) {
+    page.social = { ...(page.social && typeof page.social === 'object' ? page.social : {}) };
+    if (instagram) page.social.instagram = instagram;
+    if (youtube) page.social.youtube = youtube;
+    if (linkedin) page.social.linkedin = linkedin;
+  }
 
   return page;
 }

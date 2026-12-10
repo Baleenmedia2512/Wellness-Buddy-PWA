@@ -252,11 +252,12 @@ export async function getServerSideProps({ params, req }) {
   let teamMedia = emptyPublicTeamMedia();
   try {
     teamMedia = await getPublicTeamMediaForCoach(row.userId);
-    // Random front order per request (SSR-stable for hydration).
+    // What We Say: coach + uplines first; downline shuffled per request.
+    // What We Do: keep API order (|weight change| desc — collage/manual only).
     teamMedia = {
       ...teamMedia,
-      whatWeSay: shuffleCopy(teamMedia.whatWeSay),
-      whatWeDo: shuffleCopy(teamMedia.whatWeDo),
+      whatWeSay: orderPublicMedia(teamMedia.whatWeSay),
+      whatWeDo: Array.isArray(teamMedia.whatWeDo) ? teamMedia.whatWeDo : [],
     };
   } catch {
     teamMedia = emptyPublicTeamMedia();
@@ -372,6 +373,7 @@ export async function getServerSideProps({ params, req }) {
   return {
     props: {
       page,
+      coachUserId: Number(row.userId) || null,
       hasClub,
       teamMedia,
       publicRating,
@@ -445,6 +447,15 @@ function GalleryTile({ tile, shape, onOpenVideo, onOpenPhoto }) {
 }
 
 /** Fisher–Yates copy shuffle for public media front order. */
+/** Owner first, then uplines (as ordered by the service), then shuffled downline. */
+function orderPublicMedia(items) {
+  const list = Array.isArray(items) ? items : [];
+  const owner = list.filter((item) => item?.band === 'owner');
+  const uplines = list.filter((item) => item?.band === 'upline');
+  const downline = list.filter((item) => item?.band !== 'owner' && item?.band !== 'upline');
+  return [...owner, ...uplines, ...shuffleCopy(downline)];
+}
+
 function shuffleCopy(items) {
   const arr = Array.isArray(items) ? [...items] : [];
   for (let i = arr.length - 1; i > 0; i -= 1) {
@@ -456,50 +467,55 @@ function shuffleCopy(items) {
   return arr;
 }
 
-/** Responsive page size for carousels (mobile vs desktop). */
-function useCarouselPageSize(mobileSize = 1, desktopSize = 2) {
-  const [pageSize, setPageSize] = useState(desktopSize);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mq = window.matchMedia('(max-width: 719px)');
-    const apply = () => setPageSize(mq.matches ? mobileSize : desktopSize);
-    apply();
-    if (mq.addEventListener) mq.addEventListener('change', apply);
-    else mq.addListener(apply);
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', apply);
-      else mq.removeListener(apply);
-    };
-  }, [mobileSize, desktopSize]);
-  return pageSize;
-}
+/** Max tiles in the homepage gallery strip (full set opens in the lightbox). */
+const GALLERY_PREVIEW_MAX = 12;
 
 /**
- * Arrow carousel: show `pageSize` items; arrows only when there are more.
+ * Scrollable carousel: every item is rendered in a swipeable (scroll-snap) track.
+ * Items per view (`mobileSize` below 720px, `desktopSize` above) is pure CSS
+ * (`--pv-m` / `--pv-d`), so the layout is correct on first paint and still
+ * swipeable if client JS has not hydrated. Arrows (only when there is more to
+ * scroll at that breakpoint) move one page and wrap around at the ends.
  */
-function MediaCarousel({ items, pageSize, tone = 'light', label, renderItem }) {
-  const [start, setStart] = useState(0);
+function MediaCarousel({
+  items,
+  mobileSize = 1,
+  desktopSize = 2,
+  tone = 'light',
+  label,
+  renderItem,
+}) {
+  const trackRef = useRef(null);
   const total = Array.isArray(items) ? items.length : 0;
-  const size = Math.max(1, Number(pageSize) || 1);
-  const showArrows = total > size;
-  const visible = [];
-  for (let i = 0; i < Math.min(size, total); i += 1) {
-    visible.push(items[(start + i) % total]);
-  }
+  const perViewMobile = Math.max(1, Math.min(Number(mobileSize) || 1, total));
+  const perViewDesktop = Math.max(1, Math.min(Number(desktopSize) || 1, total));
+  const hideArrowsMobile = total <= (Number(mobileSize) || 1);
+  const hideArrowsDesktop = total <= (Number(desktopSize) || 1);
+  const showArrows = !(hideArrowsMobile && hideArrowsDesktop);
 
-  const stepPrev = () => {
-    if (!total) return;
-    setStart((s) => (s - size + total * 20) % total);
+  const scrollPage = (direction) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const maxLeft = el.scrollWidth - el.clientWidth;
+    const atEnd = el.scrollLeft >= maxLeft - 4;
+    const atStart = el.scrollLeft <= 4;
+    if (direction > 0 && atEnd) {
+      el.scrollTo({ left: 0, behavior: 'smooth' });
+    } else if (direction < 0 && atStart) {
+      el.scrollTo({ left: maxLeft, behavior: 'smooth' });
+    } else {
+      el.scrollBy({ left: direction * el.clientWidth, behavior: 'smooth' });
+    }
   };
-  const stepNext = () => {
-    if (!total) return;
-    setStart((s) => (s + size) % total);
-  };
+  const stepPrev = () => scrollPage(-1);
+  const stepNext = () => scrollPage(1);
 
   if (!total) return null;
 
   return (
-    <div className={`media-carousel media-carousel-${tone}${showArrows ? '' : ' no-arrows'}`}>
+    <div
+      className={`media-carousel media-carousel-${tone}${hideArrowsMobile ? ' no-arrows' : ''}${hideArrowsDesktop ? ' no-arrows-desktop' : ''}`}
+    >
       {showArrows ? (
         <button
           type="button"
@@ -510,8 +526,12 @@ function MediaCarousel({ items, pageSize, tone = 'light', label, renderItem }) {
           ‹
         </button>
       ) : null}
-      <div className="media-carousel-track" data-count={String(visible.length)}>
-        {visible.map((item, idx) => renderItem(item, idx))}
+      <div
+        className="media-carousel-track"
+        ref={trackRef}
+        style={{ '--pv-m': perViewMobile, '--pv-d': perViewDesktop }}
+      >
+        {items.map((item, idx) => renderItem(item, idx))}
       </div>
       {showArrows ? (
         <button
@@ -529,6 +549,7 @@ function MediaCarousel({ items, pageSize, tone = 'light', label, renderItem }) {
 
 export default function CoachPortfolioPage({
   page,
+  coachUserId = null,
   hasClub: hasClubProp = false,
   teamMedia = null,
   publicRating: publicRatingProp = null,
@@ -541,6 +562,7 @@ export default function CoachPortfolioPage({
     publicRatingProp && publicRatingProp.count > 0 ? publicRatingProp : null,
   );
   const [myRating, setMyRating] = useState(0);
+  const [hasRated, setHasRated] = useState(false);
   const [ratingBusy, setRatingBusy] = useState(false);
   const [ratingNote, setRatingNote] = useState('');
   const [lightboxIndex, setLightboxIndex] = useState(null);
@@ -550,6 +572,63 @@ export default function CoachPortfolioPage({
   const [activeAlbumId, setActiveAlbumId] = useState('all');
   const [faqOpen, setFaqOpen] = useState(0);
   const [bookOpen, setBookOpen] = useState(false);
+  const [lbDataByDays, setLbDataByDays] = useState({});
+  const [lbDays, setLbDays] = useState(1);
+
+  const wellnessTop10 = lbDataByDays[lbDays]?.wellness || [];
+  const weightLossTop10 = lbDataByDays[lbDays]?.weightLoss || [];
+  const lbLoaded = Boolean(lbDataByDays[1] || lbDataByDays[10]);
+
+  useEffect(() => {
+    if (!coachUserId) return;
+    let cancelled = false;
+    const storageKey = `wv_coach_lb_v1_${coachUserId}`;
+    try {
+      const cached = window.sessionStorage.getItem(storageKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') setLbDataByDays(parsed);
+      }
+    } catch { /* ignore storage errors */ }
+
+    const fetchOne = async (days, retries = 1) => {
+      const qs = `userId=${encodeURIComponent(coachUserId)}&topN=10&days=${days}`;
+      const run = () => Promise.all([
+        fetch(`/api/leaderboard/get-wellness-score-leaderboard?${qs}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch(`/api/leaderboard/get-global-leaderboard?${qs}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
+      let [wRes, lRes] = await run();
+      if (!cancelled && retries > 0 && (!wRes?.success || !lRes?.success)) {
+        await new Promise((res) => setTimeout(res, 1200));
+        if (!cancelled) [wRes, lRes] = await run();
+      }
+      if (cancelled) return;
+      setLbDataByDays((prev) => {
+        const next = {
+          ...prev,
+          [days]: {
+            wellness: Array.isArray(wRes?.data) ? wRes.data.slice(0, 10) : (prev[days]?.wellness || []),
+            weightLoss: Array.isArray(lRes?.data) ? lRes.data.slice(0, 10) : (prev[days]?.weightLoss || []),
+          },
+        };
+        try {
+          window.sessionStorage.setItem(storageKey, JSON.stringify(next));
+        } catch { /* ignore quota errors */ }
+        return next;
+      });
+    };
+
+    fetchOne(1, 1).finally(() => {
+      if (cancelled) return;
+      // Prefetch Last 10 Days in the background so switching tabs is instant.
+      void fetchOne(10, 1);
+    });
+    return () => { cancelled = true; };
+  }, [coachUserId]);
   const [bookName, setBookName] = useState('');
   const [bookPhone, setBookPhone] = useState('');
   const [bookNote, setBookNote] = useState('');
@@ -558,7 +637,6 @@ export default function CoachPortfolioPage({
   const [bookError, setBookError] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
   const [shareNote, setShareNote] = useState('');
-  const mediaPageSize = useCarouselPageSize(1, 2);
   const touchStartX = useRef(null);
   const photo = absoluteUrl(baseUrl, page.profilePhoto);
   const aboutPhoto = photo
@@ -588,9 +666,27 @@ export default function CoachPortfolioPage({
       .trim();
     return [locality, city].filter(Boolean).join(', ') || city || placeShort || null;
   })();
+  const ratingStorageKey = `wv_coach_rated:${String(publicSlug || page?.slug || '').trim().toLowerCase()}`;
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(ratingStorageKey);
+      if (saved) {
+        setHasRated(true);
+        const n = Number(saved);
+        if (Number.isFinite(n) && n >= 1 && n <= 5) setMyRating(n);
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }, [ratingStorageKey]);
+
   const submitPublicRating = async (stars) => {
     const slug = String(publicSlug || page?.slug || '').trim();
     if (!slug || ratingBusy) return;
+    if (hasRated) {
+      setRatingNote('Already rated');
+      return;
+    }
     setRatingBusy(true);
     setRatingNote('');
     setMyRating(stars);
@@ -601,11 +697,19 @@ export default function CoachPortfolioPage({
         body: JSON.stringify({ publicSlug: slug, rating: stars }),
       });
       const json = await res.json().catch(() => ({}));
+      if (res.status === 409) {
+        setHasRated(true);
+        try { window.localStorage.setItem(ratingStorageKey, String(stars)); } catch { /* ignore */ }
+        setRatingNote(json?.message || 'Already rated');
+        return;
+      }
       if (!res.ok || !json?.ok) {
         throw new Error(json?.message || 'Could not save rating');
       }
       const summary = json?.data?.summary || null;
       if (summary && summary.count > 0) setHeroRating(summary);
+      setHasRated(true);
+      try { window.localStorage.setItem(ratingStorageKey, String(stars)); } catch { /* ignore */ }
       setRatingNote('Thanks for your rating');
     } catch (err) {
       setRatingNote(err?.message || 'Could not save rating');
@@ -623,7 +727,8 @@ export default function CoachPortfolioPage({
   const hasTransformations = Array.isArray(page.transformations) && page.transformations.length > 0;
   const whatWeSay = Array.isArray(teamMedia?.whatWeSay) ? teamMedia.whatWeSay : [];
   const whatWeDo = Array.isArray(teamMedia?.whatWeDo) ? teamMedia.whatWeDo : [];
-  const hasWhatWeSay = whatWeSay.length > 0;
+  // Temporarily hidden — restore to `whatWeSay.length > 0` to re-enable What We Say.
+  const hasWhatWeSay = false;
   const hasWhatWeDo = whatWeDo.length > 0;
   // Always coach profile name in hero (even when a centre is linked).
   const bizTitle = buildCoachVisibleHeading(page);
@@ -837,9 +942,7 @@ export default function CoachPortfolioPage({
   };
   // Hero dashed line = form Professional Title (Other → professionalTitleOther via page.title).
   const heroRoleLabel = coachTitle || 'Wellness Coach';
-  const aboutKicker = coachTitle
-    ? `Meet Your ${coachTitle}`
-    : 'Meet Your Coach';
+  const aboutKicker = coachTitle || 'Wellness Coach';
   // About copy = Profile About me; years = Profile Date of joining (hydrated).
   const yearsLine = String(page.yearsExperience || '').trim();
   const aboutBullets = [
@@ -1021,10 +1124,13 @@ export default function CoachPortfolioPage({
     gallery[1]?.src,
     gallery[2]?.src,
     transformPairs[0]?.afterSrc || transformPairs[0]?.beforeSrc,
+    // Rest of the gallery so the strip is scrollable beyond the first few tiles.
+    ...gallery.map((g) => g.src),
+    ...transformItems.map((t) => t.src),
   ].filter(Boolean);
   const photosPreview = [];
   for (const src of photosPreviewPool) {
-    if (photosPreview.length >= 3) break;
+    if (photosPreview.length >= GALLERY_PREVIEW_MAX) break;
     if (photosPreview.includes(src)) continue;
     photosPreview.push(src);
   }
@@ -1252,14 +1358,14 @@ export default function CoachPortfolioPage({
             <div className="hero-brand" aria-label="Center listing">
               {bizTitle ? (
                 <div className="biz-listing-title-row">
-                  <span className="biz-leaf-mark" aria-hidden="true">
-                    <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
-                      <path d="M16 28c-1.2-6.5-4.8-11.2-10.5-14.2C9.8 8.2 14 6.4 18.5 6.2 17.2 11.8 17 18.5 16 28z" fill="#2d6a4f" />
-                      <path d="M16 28c1-7.2 5.2-12.4 12-15.2-3.8-4.2-8.4-6-13.2-6.2C15.4 13.2 15.6 20 16 28z" fill="#3d8f68" />
-                      <path d="M16 28V8.5" stroke="#1b4d3e" strokeWidth="1.4" strokeLinecap="round" />
-                    </svg>
-                  </span>
                   <p className="biz-listing-name">{bizTitle}</p>
+                </div>
+              ) : null}
+              {aboutKicker ? (
+                <p className="biz-listing-kicker">{aboutKicker}</p>
+              ) : null}
+              {(heroRating || heroPlace) ? (
+                <div className="biz-listing-meta-row">
                   {heroRating ? (
                     <p
                       className="biz-listing-review biz-listing-review-inline"
@@ -1274,16 +1380,10 @@ export default function CoachPortfolioPage({
                           />
                         </svg>
                       </span>
-                      <span className="biz-listing-count">
-                        {heroRating.count}
-                        {' '}
-                        {heroRating.count === 1 ? 'Rating' : 'Ratings'}
-                      </span>
+                      <span className="biz-listing-count">{`(${heroRating.count})`}</span>
                     </p>
                   ) : null}
-                </div>
-              ) : null}
-              {heroPlace ? (
+                  {heroPlace ? (
                 <p className="biz-listing-place" title={basedIn || heroPlace}>
                   <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
                     <path
@@ -1298,6 +1398,8 @@ export default function CoachPortfolioPage({
                   </svg>
                   <span className="biz-listing-place-text">{heroPlace}</span>
                 </p>
+                  ) : null}
+                </div>
               ) : null}
               <div className="hero-rate-wrap hero-rate-wrap-brand">
                 <RateCoachStars
@@ -1365,26 +1467,19 @@ export default function CoachPortfolioPage({
             </div>
 
             <div className="hero-copy">
-              <p className="hero-role-line">{heroRoleLabel}</p>
-              <h1 className="hero-tagline">
-                <span className="hero-h1-main">Your Journey to a Healthier &amp; Happier You</span>
-                <span className="hero-h1-script">Starts Here</span>
-              </h1>
-              <p className="hero-lead">{heroSupport}</p>
-              {coachDisplayName ? (
-                <div className="hero-coach-row">
-                  <div className="hero-coach-chip">
-                    <span className="hero-coach-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-                        <circle cx="12" cy="8" r="3.5" stroke="currentColor" strokeWidth="1.8" />
-                        <path d="M5 19.5c1.6-3.2 4-4.8 7-4.8s5.4 1.6 7 4.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                      </svg>
-                    </span>
-                    <p className="hero-coach-text">
-                      Coach:
-                      {' '}
-                      <strong>{coachDisplayName}</strong>
-                    </p>
+              {(page.offeringCards || []).length ? (
+                <div id="services" className="services-panel services-panel-hero">
+                  <h2>Services</h2>
+                  <p className="panel-sub">Comprehensive guidance for a healthier you</p>
+                  <div className="services-grid">
+                    {(page.offeringCards || []).map((item) => (
+                      <article key={item.label} className="service-card">
+                        <span className="service-icon-wrap" aria-hidden="true">
+                          <span className="service-emoji">{item.emoji}</span>
+                        </span>
+                        <h3>{item.label}</h3>
+                      </article>
+                    ))}
                   </div>
                 </div>
               ) : null}
@@ -1425,11 +1520,10 @@ export default function CoachPortfolioPage({
                 <div className="page-wave-foot" />
               </div>
 
-              {(hasAbout || (page.offeringCards || []).length) ? (
+              {hasAbout ? (
                 <section id="about" className="section about-services-section">
                   <div className="shell about-services-grid">
-                    {hasAbout ? (
-                      <div className="about-col">
+                    <div className="about-col">
                         <div className="about-photo-wrap">
                           <div className="about-media">
                             {aboutPhoto ? (
@@ -1441,7 +1535,6 @@ export default function CoachPortfolioPage({
                           </div>
                         </div>
                         <div className="about-intro">
-                          <p className="lined-kicker"><span>{aboutKicker}</span></p>
                           <h2>Hi, I’m {page.displayName || page.fullName || heroName}</h2>
                         </div>
                         <p className="about-text">{aboutText}</p>
@@ -1453,24 +1546,6 @@ export default function CoachPortfolioPage({
                           </ul>
                         ) : null}
                       </div>
-                    ) : null}
-
-                    {(page.offeringCards || []).length ? (
-                      <div id="services" className={`services-panel${!hasAbout ? ' services-panel-solo' : ''}`}>
-                        <h2>Our Services</h2>
-                        <p className="panel-sub">Comprehensive guidance for a healthier you</p>
-                        <div className="services-grid">
-                          {(page.offeringCards || []).map((item) => (
-                            <article key={item.label} className="service-card">
-                              <span className="service-icon-wrap" aria-hidden="true">
-                                <span className="service-emoji">{item.emoji}</span>
-                              </span>
-                              <h3>{item.label}</h3>
-                            </article>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
                   </div>
                 </section>
               ) : null}
@@ -1482,28 +1557,31 @@ export default function CoachPortfolioPage({
                       <h2>Our Wellness Centre</h2>
                       <p className="panel-sub">A calm and welcoming space for your wellness journey</p>
                     </div>
-                    <button
-                      type="button"
-                      className="photos-preview"
-                      onClick={() => openGallery('all')}
-                      aria-label={`Open photo gallery, ${photosPreviewCount} items`}
-                    >
-                      <span
-                        className="photos-preview-row"
-                        style={{ gridTemplateColumns: `repeat(${Math.min(3, photosPreview.length)}, minmax(0, 1fr))` }}
-                      >
-                        {photosPreview.map((src, idx) => (
-                          <span key={`${src}-${idx}`} className="photos-preview-tile">
+                    <div className="photos-preview">
+                      <MediaCarousel
+                        items={photosPreview}
+                        mobileSize={2}
+                        desktopSize={3}
+                        tone="light"
+                        label="photos"
+                        renderItem={(src, idx) => (
+                          <button
+                            key={`${src}-${idx}`}
+                            type="button"
+                            className="photos-preview-tile"
+                            onClick={() => openGallery('all')}
+                            aria-label={`Open photo gallery, ${photosPreviewCount} items`}
+                          >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={src}
                               alt={`${page.centerName || page.displayName || 'Wellness'} centre photo${placeAlt ? ` in ${placeAlt}` : ''}`}
                               loading="lazy"
                             />
-                          </span>
-                        ))}
-                      </span>
-                    </button>
+                          </button>
+                        )}
+                      />
+                    </div>
                     <div className="section-cta">
                       <button type="button" className="btn btn-primary" onClick={() => openGallery('all')}>
                         View Gallery <span aria-hidden="true">→</span>
@@ -1525,7 +1603,8 @@ export default function CoachPortfolioPage({
                 </div>
                 <MediaCarousel
                   items={whatWeSay}
-                  pageSize={mediaPageSize}
+                  mobileSize={1}
+                  desktopSize={2}
                   tone="dark"
                   label="videos"
                   renderItem={(item, idx) => (
@@ -1558,56 +1637,131 @@ export default function CoachPortfolioPage({
                 <div className="section-head center">
                   <p className="do-kicker">Transformations</p>
                   <h2>What We Do</h2>
-                  <p className="panel-sub do-sub">Real results from our community — before &amp; after</p>
+                  <p className="panel-sub do-sub">Real results from our community</p>
                 </div>
                 <MediaCarousel
                   items={whatWeDo}
-                  pageSize={mediaPageSize}
+                  mobileSize={1}
+                  desktopSize={2}
                   tone="light"
                   label="transformations"
                   renderItem={(item, idx) => (
                     <article
-                      key={`do-${item.userId}-${item.beforeImageUrl || item.afterImageUrl}-${idx}`}
+                      key={`do-${item.userId}-${item.imageUrl}-${idx}`}
                       className="do-transform-card"
                     >
-                      <div className="do-transform-pair">
-                        {item.beforeImageUrl ? (
-                          <figure className="do-shot">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={item.beforeImageUrl}
-                              alt={`${item.memberName || 'Member'} before${placeAlt ? ` — ${placeAlt}` : ''}`}
-                              loading="lazy"
-                            />
-                            <span className="do-shot-badge">Before</span>
-                          </figure>
-                        ) : null}
-                        {item.beforeImageUrl && item.afterImageUrl ? (
-                          <span className="do-pair-arrow" aria-hidden="true">→</span>
-                        ) : null}
-                        {item.afterImageUrl ? (
-                          <figure className="do-shot do-shot-after">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={item.afterImageUrl}
-                              alt={`${item.memberName || 'Member'} after${placeAlt ? ` — ${placeAlt}` : ''}`}
-                              loading="lazy"
-                            />
-                            <span className="do-shot-badge do-shot-badge-after">After</span>
-                          </figure>
-                        ) : null}
-                      </div>
-                      <div className="do-transform-meta">
-                        <div className="do-transform-who">
-                          {item.memberName ? <p className="do-transform-name">{item.memberName}</p> : null}
-                          {item.durationText ? (
-                            <span className="do-transform-duration">{item.durationText}</span>
-                          ) : null}
+                      {item.imageUrl ? (
+                        <figure className="do-shot do-shot-single">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.imageUrl}
+                            alt={`Transformation${item.livingCity ? ` — ${item.livingCity}` : ''}${placeAlt ? ` — ${placeAlt}` : ''}`}
+                            loading="lazy"
+                          />
+                        </figure>
+                      ) : null}
+                      {item.livingCity && !/^other\s*city$/i.test(String(item.livingCity).trim()) ? (
+                        <div className="do-transform-meta">
+                          <div className="do-transform-who">
+                            <p className="do-transform-city">{`From ${item.livingCity}`}</p>
+                          </div>
                         </div>
-                      </div>
+                      ) : null}
                     </article>
                   )}
                 />
+                <aside className="do-disclaimer" aria-label="Disclaimer">
+                  <p className="do-disclaimer-title">DISCLAIMER</p>
+                  <p>
+                    The before-and-after photographs &amp; testimony videos displayed on this website are shared with the explicit consent and authorization of the individuals concerned. All images are used for illustrative, educational, and promotional purposes only. Any unauthorized reproduction, distribution, or use of these photographs is strictly prohibited.
+                  </p>
+                  <p>
+                    Individual results and experiences may vary. The photographs represent personal outcomes and should not be interpreted as a guarantee or assurance that others will achieve similar results.
+                  </p>
+                </aside>
+              </div>
+            </section>
+          ) : null}
+
+          {lbLoaded && ((lbDataByDays[1]?.wellness?.length || 0) + (lbDataByDays[1]?.weightLoss?.length || 0) + (lbDataByDays[10]?.wellness?.length || 0) + (lbDataByDays[10]?.weightLoss?.length || 0) > 0) ? (
+            <section id="leaderboards" className="section lb-section">
+              <div className="shell">
+                <div className="section-head center">
+                  <p className="do-kicker">Live Community Rankings</p>
+                  <h2>Top 10 Performers</h2>
+                  <p className="panel-sub">Updated live from our daily community tracking</p>
+                  <div className="lb-tabs" role="tablist" aria-label="Leaderboard period">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={lbDays === 1}
+                      className={`lb-tab${lbDays === 1 ? ' is-active' : ''}`}
+                      onClick={() => setLbDays(1)}
+                    >
+                      Today
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={lbDays === 10}
+                      className={`lb-tab${lbDays === 10 ? ' is-active' : ''}`}
+                      onClick={() => setLbDays(10)}
+                    >
+                      Last 10 Days
+                    </button>
+                  </div>
+                </div>
+                <div className="lb-grid">
+                  {weightLossTop10.length > 0 ? (
+                    <div className="lb-card">
+                      <div className="lb-card-head">
+                        <span className="lb-badge" aria-hidden="true">⚖️</span>
+                        <div>
+                          <h3>Top 10 Weight Loss</h3>
+                          <p>{lbDays === 1 ? 'Today vs yesterday progress' : 'Last 10 days weight loss'}</p>
+                        </div>
+                      </div>
+                      <ol className="lb-list">
+                        {weightLossTop10.map((entry, i) => {
+                          const r = Number(entry.rank) || i + 1;
+                          const kg = Number(entry.weightLoss);
+                          const metric = Number.isFinite(kg) ? `-${kg.toFixed(1)} kg` : '—';
+                          return (
+                            <li key={`wl-${entry.userId || i}`} className="lb-row">
+                              <span className={`lb-rank${r <= 3 ? ` lb-rank-${r}` : ''}`}>{r}</span>
+                              <span className="lb-name">{entry.userName || 'Member'}</span>
+                              <span className="lb-val lb-val-loss">{metric}</span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  ) : null}
+                  {wellnessTop10.length > 0 ? (
+                    <div className="lb-card">
+                      <div className="lb-card-head">
+                        <span className="lb-badge" aria-hidden="true">🏆</span>
+                        <div>
+                          <h3>Top 10 Wellness Score</h3>
+                          <p>{lbDays === 1 ? 'Today’s highest wellness scores' : 'Last 10 days cumulative scores'}</p>
+                        </div>
+                      </div>
+                      <ol className="lb-list">
+                        {wellnessTop10.map((entry, i) => {
+                          const r = Number(entry.rank) || i + 1;
+                          const metric = `${Math.round(Number(entry.totalEarned) || 0)}/${Math.round(Number(entry.totalPossible) || 0)}`;
+                          return (
+                            <li key={`ws-${entry.userId || i}`} className="lb-row">
+                              <span className={`lb-rank${r <= 3 ? ` lb-rank-${r}` : ''}`}>{r}</span>
+                              <span className="lb-name">{entry.userName || 'Member'}</span>
+                              <span className="lb-val lb-val-score">{metric}</span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </section>
           ) : null}
@@ -1615,7 +1769,6 @@ export default function CoachPortfolioPage({
           <section id="faq" className="section faq-contact-section">
             <div className={`shell faq-contact-grid${showMap ? '' : ' no-map'}`}>
               <div className="faq-panel">
-                <p className="section-kicker">Questions</p>
                 <h2>FAQ</h2>
                 <div className="faq-list">
                   {FAQS.map((item, idx) => (
@@ -1639,6 +1792,18 @@ export default function CoachPortfolioPage({
                               Click here to say hi
                             </a>
                             . You will get clear next steps for your goals.
+                          </p>
+                        ) : item.mapCta && page.mapsLink ? (
+                          <p className="faq-a">
+                            {item.placeBit ? `The centre is at ${item.placeBit}. ` : ''}
+                            <a
+                              className="faq-wa-cta"
+                              href={page.mapsLink}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Click here for exact location
+                            </a>
                           </p>
                         ) : (
                           <p className="faq-a">{item.a}</p>
@@ -1744,7 +1909,7 @@ export default function CoachPortfolioPage({
                     </a>
                   ) : null}
                   {social.linkedin ? (
-                    <a href={social.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="social-ico" title="LinkedIn">
+                    <a href={social.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="social-ico social-ico-linkedin" title="LinkedIn">
                       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.5 8.5H3.7V21h2.8V8.5zM5.1 3A1.6 1.6 0 1 0 5.1 6.2 1.6 1.6 0 0 0 5.1 3zM20.3 21h-2.8v-6.1c0-1.7-.7-2.3-1.7-2.3s-1.9.8-1.9 2.4V21H11V8.5h2.7v1.5c.5-.9 1.7-1.8 3.5-1.8 2.4 0 3.1 1.4 3.1 4.1V21z" /></svg>
                     </a>
                   ) : null}
@@ -2584,11 +2749,41 @@ img { max-width: 100%; }
   font-family: var(--serif);
   font-size: clamp(28px, 6vw, 42px);
   font-weight: 600;
-  font-style: italic;
+  font-style: normal;
+  text-transform: uppercase;
   line-height: 1.08;
-  letter-spacing: -0.01em;
+  letter-spacing: 0.02em;
   color: var(--forest-deep);
   text-wrap: balance;
+}
+.biz-listing-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 12px;
+  font-family: var(--serif);
+  font-size: clamp(16px, 2.8vw, 20px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--forest-deep);
+  line-height: 1.3;
+}
+.biz-listing-kicker::before,
+.biz-listing-kicker::after {
+  content: "–";
+  font-family: var(--serif);
+  font-size: 0.95em;
+  font-weight: 500;
+  color: var(--botanical);
+}
+.biz-listing-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 0;
+  max-width: 100%;
 }
 .biz-listing-review-inline {
   margin: 0;
@@ -3158,10 +3353,10 @@ img { max-width: 100%; }
   display: grid;
   place-items: center;
 }
-.service-emoji { font-size: 16px; line-height: 1; }
+.service-emoji { font-size: 19px; line-height: 1; }
 .service-card h3 {
   margin: 0;
-  font-size: 12px;
+  font-size: 15px;
   line-height: 1.3;
   font-weight: 700;
   color: var(--forest-deep);
@@ -3175,17 +3370,12 @@ img { max-width: 100%; }
   text-align: center;
 }
 .photos-preview {
-  appearance: none; border: 0; background: transparent; padding: 0; margin: 0;
-  width: 100%; cursor: pointer; display: block; text-align: left;
+  padding: 0; margin: 0;
+  width: 100%; display: block; text-align: left;
   position: relative;
 }
-.photos-preview-row {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  align-items: stretch;
-}
 .photos-preview-tile {
+  appearance: none; border: 0; padding: 0; margin: 0; cursor: pointer; display: block;
   position: relative;
   width: 100%;
   aspect-ratio: 3 / 4;
@@ -3337,17 +3527,35 @@ img { max-width: 100%; }
 .media-carousel.no-arrows {
   grid-template-columns: minmax(0, 1fr);
 }
+.media-carousel.no-arrows .media-carousel-btn { display: none; }
 .media-carousel-track {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
+  --media-gap: 16px;
+  /* Items per view is CSS-only: --pv-m (mobile) / --pv-d (≥720px) set inline. */
+  --per-view: var(--pv-m, 1);
+  display: flex;
+  gap: var(--media-gap);
   min-width: 0;
+  /* Room so card shadows are not clipped by the scroll container. */
+  padding: 6px 4px 30px;
+  margin: -6px -4px -30px;
+  scroll-padding-inline: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
 }
-.media-carousel-track[data-count="2"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.media-carousel-track::-webkit-scrollbar { display: none; }
+.media-carousel-track > * {
+  flex: 0 0 calc((100% - (var(--per-view, 1) - 1) * var(--media-gap)) / var(--per-view, 1));
+  min-width: 0;
+  scroll-snap-align: start;
 }
-.media-carousel-track[data-count="3"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 720px) {
+  .media-carousel-track { --per-view: var(--pv-d, 2); }
+  .media-carousel.no-arrows-desktop { grid-template-columns: minmax(0, 1fr); }
+  .media-carousel.no-arrows-desktop .media-carousel-btn { display: none; }
 }
 .media-carousel-btn {
   appearance: none;
@@ -3412,6 +3620,150 @@ img { max-width: 100%; }
     radial-gradient(ellipse 45% 35% at 88% 75%, rgba(196, 165, 116, 0.14), transparent 72%);
 }
 .what-we-do-inner { position: relative; z-index: 1; }
+.do-disclaimer {
+  max-width: 46rem;
+  margin: 28px auto 0;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(45, 106, 79, 0.18);
+  text-align: center;
+  color: var(--forest-deep);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.do-disclaimer p { margin: 0 0 8px; }
+.do-disclaimer p:not(.do-disclaimer-title) { text-align: justify; }
+.do-disclaimer p:last-child { margin-bottom: 0; }
+.do-disclaimer-title {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #8a6d2f;
+}
+.lb-section {
+  background: linear-gradient(180deg, #eef5f0 0%, #f8f6f0 100%);
+}
+.lb-tabs {
+  display: inline-flex;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(27, 77, 62, 0.08);
+}
+.lb-tab {
+  border: 0;
+  background: transparent;
+  color: var(--forest-deep);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.lb-tab.is-active {
+  background: var(--forest-deep);
+  color: #fff;
+}
+.lb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 20px;
+  margin-top: 24px;
+}
+.lb-card {
+  background: #fff;
+  border-radius: 18px;
+  padding: 20px;
+  border: 1px solid rgba(45, 106, 79, 0.14);
+  box-shadow: 0 10px 28px rgba(15, 42, 34, 0.06);
+}
+.lb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(45, 106, 79, 0.12);
+}
+.lb-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #edf6f0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.lb-card-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--forest-deep);
+}
+.lb-card-head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.lb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f9faf8;
+}
+.lb-rank {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: #e6eee9;
+  color: var(--forest-deep);
+  flex-shrink: 0;
+}
+.lb-rank-1 { background: #f5c542; color: #3d2c00; }
+.lb-rank-2 { background: #d4dce0; color: #2b3438; }
+.lb-rank-3 { background: #dfab7e; color: #3f2108; }
+.lb-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--forest-deep);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-val {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.lb-val-score {
+  background: #e6f4ec;
+  color: #1b5e3c;
+}
+.lb-val-loss {
+  background: #fef2e8;
+  color: #b45309;
+}
 .do-kicker {
   margin: 0 0 8px;
   font-size: 12px;
@@ -3433,31 +3785,8 @@ img { max-width: 100%; }
   padding: 12px 12px 14px;
   box-shadow: 0 14px 34px rgba(20, 54, 40, 0.08);
   min-width: 0;
-}
-.do-transform-pair {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  align-items: stretch;
-}
-.do-pair-arrow {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  z-index: 2;
-  transform: translate(-50%, -50%);
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  background: var(--botanical);
-  color: #fff;
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  font-weight: 700;
-  box-shadow: 0 8px 18px rgba(27, 77, 62, 0.28);
-  pointer-events: none;
+  display: flex;
+  flex-direction: column;
 }
 .do-shot {
   position: relative;
@@ -3466,31 +3795,18 @@ img { max-width: 100%; }
   overflow: hidden;
   background: rgba(45, 106, 79, 0.06);
 }
-.do-shot-after {
-  box-shadow: inset 0 0 0 2px rgba(45, 106, 79, 0.18);
-}
-.do-shot img {
+.do-shot-single {
   width: 100%;
-  aspect-ratio: 3 / 4;
-  object-fit: cover;
+  height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.do-shot-single img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   display: block;
-}
-.do-shot-badge {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #fff;
-  background: rgba(26, 42, 34, 0.72);
-  backdrop-filter: blur(6px);
-}
-.do-shot-badge-after {
-  background: rgba(45, 106, 79, 0.88);
 }
 .do-transform-meta {
   margin-top: 12px;
@@ -3499,26 +3815,17 @@ img { max-width: 100%; }
 .do-transform-who {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-.do-transform-name {
+.do-transform-city {
   margin: 0;
   font-weight: 700;
   color: var(--forest-deep);
   font-size: 14px;
-}
-.do-transform-duration {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(45, 106, 79, 0.1);
-  color: var(--botanical);
-  font-size: 11px;
-  font-weight: 700;
   letter-spacing: 0.02em;
+  text-align: center;
 }
 
 .ratings-section {
@@ -3816,6 +4123,11 @@ img { max-width: 100%; }
   color: #fff;
 }
 .social-ico svg { display: block; }
+.social-ico-linkedin {
+  background: #0a66c2;
+  border-color: #0a66c2;
+  color: #fff;
+}
 .footer-muted { opacity: 0.7; font-size: 14px; }
 
 .float-actions {
@@ -4209,18 +4521,6 @@ img { max-width: 100%; }
     margin-left: auto;
     margin-right: auto;
   }
-  .photos-preview::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    background:
-      linear-gradient(90deg, var(--offwhite) 0%, rgba(250,250,248,0) 7%, rgba(250,250,248,0) 93%, var(--offwhite) 100%),
-      linear-gradient(0deg, var(--offwhite) 0%, rgba(250,250,248,0) 16%),
-      linear-gradient(180deg, var(--offwhite) 0%, rgba(250,250,248,0) 12%);
-  }
-  .photos-preview-row { gap: 8px; }
   .photos-preview-tile {
     max-height: none;
     aspect-ratio: auto;
@@ -4228,7 +4528,7 @@ img { max-width: 100%; }
     border-radius: 14px;
   }
   .review-track { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .media-carousel-track { gap: 18px; }
+  .media-carousel-track { --media-gap: 18px; }
   .review-card:nth-child(n + 2) { display: block; }
   .faq-contact-grid {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -4246,9 +4546,24 @@ img { max-width: 100%; }
   .footer-grid { grid-template-columns: 1.4fr 1fr; gap: 28px; align-items: start; }
 }
 
+/* Web (≥720px): cap What We Say / What We Do card size so a single item
+   doesn't stretch across the whole shell. Mobile sizes are unchanged. */
+@media (min-width: 720px) {
+  .media-carousel-track > .say-video-card,
+  .media-carousel-track > .do-transform-card {
+    max-width: 520px;
+    margin-inline: auto;
+  }
+  .say-video { max-height: 250px; object-fit: contain; }
+  .say-video-card { padding: 8px; }
+  .do-transform-card { padding: 10px 10px 12px; }
+  /* Uniform height across all cards; object-fit: contain avoids cropping. */
+  .do-shot-single { height: 380px; }
+}
+
 @media (min-width: 980px) {
   .about-services-grid {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-template-columns: 1fr;
     gap: 36px;
     align-items: start;
   }
@@ -4370,6 +4685,8 @@ img { max-width: 100%; }
     margin-left: auto;
     margin-right: auto;
   }
+  .biz-listing-kicker { justify-content: center; text-align: center; }
+  .biz-listing-meta-row { gap: 6px 8px; justify-content: center; }
   .biz-listing-review-inline {
     margin: 0;
   }
@@ -4377,7 +4694,7 @@ img { max-width: 100%; }
     font-family: var(--serif);
     font-size: clamp(30px, 8.2vw, 38px);
     font-weight: 600;
-    font-style: italic;
+    font-style: normal;
     letter-spacing: -0.01em;
     color: var(--forest-deep);
     line-height: 1.08;
@@ -4569,11 +4886,10 @@ img { max-width: 100%; }
     padding: 14px 14px;
   }
   .service-icon-wrap { margin: 0; }
-  .service-card h3 { font-size: 14px; }
+  .service-card h3 { font-size: 16px; }
 
   /* Gallery mobile: keep compact strip — do not inherit desktop fill/blend */
-  .photos-preview::after { content: none; }
-  .photos-preview-row { gap: 8px; }
+  .media-carousel-track { --media-gap: 10px; }
   .photos-preview-tile {
     max-height: 148px;
     aspect-ratio: 3 / 4;

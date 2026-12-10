@@ -125,7 +125,7 @@ export async function computeDailyScoreForDate({ userId, date, timezoneIana }) {
     bodyMetricsCard,
     habitLogs,
   ] = await Promise.all([
-    repo.getLatestConfig(),
+    repo.getLatestConfigOrThrow(),
     getUserWeightGoal(userId),
     getTimeWindows(),
     repo.getEducationLogsForDate(userId, date, tz),

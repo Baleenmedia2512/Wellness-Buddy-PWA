@@ -104,6 +104,7 @@ describe('DEFAULT_NAV_ACCESS_MATRIX', () => {
         counselling: false,
         'physical-club': false,
         reports: false,
+        broadcast: true,
       },
       coach: { home: true },
       admin: { home: true },

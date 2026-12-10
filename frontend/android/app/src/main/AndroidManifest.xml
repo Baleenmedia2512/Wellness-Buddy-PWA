@@ -77,7 +77,7 @@
         <package android:name="com.instagram.android" />
         <!-- Facebook -->
         <package android:name="com.facebook.katana" />
-        <!-- UPI apps (Cashfree checkout). Additive; does not change share queries. -->
+        <!-- UPI apps (Premium pay). Additive; does not change share queries. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
@@ -185,6 +185,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="wellnessvalley" android:host="share" />
+            </intent-filter>
+
+            <!-- Premium website checkout return: wellnessvalley://premium/paid -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wellnessvalley" android:host="premium" />
             </intent-filter>
 
             <!-- Add these intent filters for Firebase Auth redirect -->

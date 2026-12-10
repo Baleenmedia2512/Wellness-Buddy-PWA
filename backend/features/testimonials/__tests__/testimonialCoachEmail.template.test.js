@@ -115,8 +115,8 @@ describe('testimonial coach email photos keep aspect ratio', () => {
     assert.match(html, /4 months/);
     assert.doesNotMatch(html, /Lost /);
     assert.match(html, />DISCLAIMER</);
-    assert.match(html, /text-align:left;">The views expressed are those of individuals\./);
-    assert.match(html, /text-align:left;">These products are not intended to diagnose, treat or cure any disease\./);
+    assert.match(html, /text-align:left;">The views and results expressed are those of the individuals and reflect their personal experiences\./);
+    assert.match(html, /text-align:left;">Results may vary from person to person, and similar results are not guaranteed\./);
     assert.doesNotMatch(html, /that of individuals/);
     assert.doesNotMatch(html, /border-radius:6px;color:#111827/);
   });
