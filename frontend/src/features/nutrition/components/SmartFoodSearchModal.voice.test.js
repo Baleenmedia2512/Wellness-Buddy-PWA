@@ -211,4 +211,13 @@ describe('SmartFoodSearchModal voice flow', () => {
     await say('ok');
     expect(container.textContent).toMatch(/no food name yet/);
   });
+
+  test('drops unsupported foreign script results instead of showing boxes in search', async () => {
+    await renderAndStartMic();
+    await say('മട്ടൻ കറി');
+    const input = container.querySelector('input[aria-label="Search for food"]');
+    expect(input.value).toBe('');
+    expect(container.textContent).not.toMatch(/മട്ടൻ/);
+    expect(container.textContent).toMatch(/Could not hear clearly/);
+  });
 });

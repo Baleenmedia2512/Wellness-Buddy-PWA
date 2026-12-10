@@ -32,6 +32,46 @@ function stopStream(stream) {
 }
 
 /**
+ * Check that a transcript only uses characters renderable for the active voice
+ * language (Tamil + Latin for ta-IN; Latin for en-IN). Chrome's Web Speech API
+ * occasionally returns Malayalam/Telugu/Kannada/Hindi script for ta-IN, which
+ * renders as tofu boxes (□□□) on devices without those fonts and never matches.
+ * @param {string} text
+ * @param {string} lang
+ * @returns {boolean}
+ */
+export function isAllowedVoiceScript(text, lang = 'en-IN') {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  const isTamil = String(lang || '').toLowerCase().startsWith('ta');
+  // Strip spaces, digits, and common punctuation; check remaining letters/marks.
+  const letters = s.replace(/[\s0-9.,!?;:'"()\-/+&%₹]/g, '');
+  if (!letters) return true;
+  if (isTamil) {
+    return /^[\u0B80-\u0BFFa-zA-Z]+$/.test(letters);
+  }
+  return /^[a-zA-Z]+$/.test(letters);
+}
+
+/**
+ * Pick the first SpeechRecognition alternative that uses the expected script.
+ * @param {SpeechRecognitionResult} result
+ * @param {string} lang
+ * @returns {string}
+ */
+function pickBestAlternative(result, lang) {
+  if (!result) return '';
+  const count = Number(result.length) || 0;
+  for (let j = 0; j < count; j += 1) {
+    const candidate = String(result[j]?.transcript || '').trim();
+    if (candidate && isAllowedVoiceScript(candidate, lang)) {
+      return candidate;
+    }
+  }
+  return '';
+}
+
+/**
  * Ask for mic access before SpeechRecognition (needed on Android/iOS WebViews).
  * When the permission is already granted we skip the probe entirely, so the
  * first phrase is not lost to a permission round-trip.
@@ -232,7 +272,7 @@ export default function useFoodVoiceInput(options = {}) {
     // iOS Safari/WKWebView often fails or stops with continuous=true.
     // Use short sessions + onend restart so multi-food speaking still works.
     recognition.continuous = !isLikelyIos();
-    recognition.maxAlternatives = 1;
+    recognition.maxAlternatives = 5;
 
     recognition.onstart = () => {
       if (cancelledRef.current || !wantListeningRef.current) return;
@@ -288,12 +328,20 @@ export default function useFoodVoiceInput(options = {}) {
     recognition.onresult = (event) => {
       if (cancelledRef.current || !wantListeningRef.current) return;
 
+      const activeLang = langRef.current || 'en-IN';
       let interim = '';
       const newFinals = [];
+      let rejectedForeignScript = false;
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const piece = String(event.results[i]?.[0]?.transcript || '').trim();
-        if (!piece) continue;
-        if (event.results[i].isFinal) {
+        const res = event.results[i];
+        const rawFirst = String(res?.[0]?.transcript || '').trim();
+        if (!rawFirst) continue;
+        const piece = pickBestAlternative(res, activeLang);
+        if (!piece) {
+          if (res.isFinal) rejectedForeignScript = true;
+          continue;
+        }
+        if (res.isFinal) {
           transcriptRef.current = `${transcriptRef.current} ${piece}`.trim();
           newFinals.push(piece);
         } else {
@@ -307,6 +355,16 @@ export default function useFoodVoiceInput(options = {}) {
         if (!dedupeKey || emittedFinalsRef.current.has(dedupeKey)) continue;
         emittedFinalsRef.current.add(dedupeKey);
         emitTranscript(piece, transcriptRef.current);
+      }
+
+      if (newFinals.length === 0 && rejectedForeignScript) {
+        const isTamil = String(activeLang).toLowerCase().startsWith('ta');
+        setStatus(
+          isTamil
+            ? 'தெளிவாக கேட்கவில்லை — மீண்டும் சொல்லுங்கள்'
+            : 'Could not hear clearly — please say it again',
+        );
+        return;
       }
 
       if (newFinals.length === 0 && interim.trim()) {
