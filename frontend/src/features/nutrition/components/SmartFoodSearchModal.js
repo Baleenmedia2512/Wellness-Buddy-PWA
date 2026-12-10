@@ -215,9 +215,6 @@ const SmartFoodSearchModal = ({
     if (!already) {
       showAddToast(`Added ${foodName}`);
     }
-    requestAnimationFrame(() => {
-      mealDropRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    });
   }, [showAddToast]);
 
   const applyVoicePickToSlot = useCallback((item) => {
@@ -462,26 +459,11 @@ const SmartFoodSearchModal = ({
     }
   }, [voiceEntries, autoAddMatchedFood, showAddToast]);
 
-  const revealMealAfterAdd = useCallback((foodName) => {
-    // Keep top picks list compact: scroll the new card into that box.
-    const list = selectedMealListRef.current;
-    if (list && foodName) {
-      const cards = list.querySelectorAll("[data-selected-meal-name]");
-      const match = [...cards].find(
-        (el) => el.getAttribute("data-selected-meal-name") === String(foodName),
-      );
-      match?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    }
-    // Always bring the bottom tray into view so count/kcal confirms the add
-    // (important when many picks fill the screen and search is far above).
-    mealDropRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }, []);
-
+  // Adding a food no longer auto-scrolls the page — the user stays where they are.
   const spawnFlyToMeal = useCallback((sourceEl, foodName) => {
     if (!sourceEl || typeof sourceEl.getBoundingClientRect !== "function") return;
     if (typeof window !== "undefined"
       && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
-      revealMealAfterAdd(foodName);
       return;
     }
     const from = rectCenter(sourceEl.getBoundingClientRect());
@@ -489,14 +471,13 @@ const SmartFoodSearchModal = ({
     // Wait a frame so the bottom tray exists, then fly down into it.
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        revealMealAfterAdd(foodName);
         const to = resolveFlyTargetPoint(mealDropRef.current, mealHostRef.current);
         flySeqRef.current += 1;
         const id = `fly-${flySeqRef.current}`;
         setFlyFlights((prev) => [...prev, { id, name: foodName, from, to }]);
       });
     });
-  }, [revealMealAfterAdd]);
+  }, []);
 
   const handleFlyDone = useCallback((id) => {
     setFlyFlights((prev) => prev.filter((f) => f.id !== id));
