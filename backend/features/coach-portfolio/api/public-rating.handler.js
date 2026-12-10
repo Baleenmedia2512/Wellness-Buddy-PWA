@@ -50,12 +50,16 @@ export async function submitPublicPortfolioRating(req) {
     throw new ValidationError(400, 'Unable to record rating');
   }
 
-  const summary = await ratingRepo.upsertPublicRating({
+  const { alreadyRated, summary } = await ratingRepo.insertPublicRatingOnce({
     submissionId: row.id,
     publicSlug: row.publicSlug || publicSlug,
     raterKey,
     rating,
   });
+
+  if (alreadyRated) {
+    throw new ValidationError(409, 'Already rated');
+  }
 
   return {
     httpStatus: 200,

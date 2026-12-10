@@ -565,6 +565,28 @@ async function resolveDisplayImageUrl(path) {
   return repo.getSignedUrl(path);
 }
 
+const SHARE_AS_COLLAGE_CACHE_MAX = 500;
+const shareAsCollageCache = new Map();
+
+const COACH_LIST_CACHE_TTL_MS = 30 * 1000;
+const COACH_LIST_CACHE_MAX = 100;
+const coachListCache = new Map();
+
+/**
+ * Invalidate cached coach testimonial list rows after any mutation.
+ * @param {number|string|null} [coachId]
+ */
+export function bustCoachTestimonialsListCache(coachId) {
+  if (coachId == null) {
+    coachListCache.clear();
+    return;
+  }
+  const prefix = `${Number(coachId)}:`;
+  for (const key of coachListCache.keys()) {
+    if (key.startsWith(prefix)) coachListCache.delete(key);
+  }
+}
+
 async function resolveRowShareAsCollage(beforePath, afterPath) {
   if (!beforePath || !afterPath) return false;
   if (repo.isVideoOnlyPlaceholder(beforePath) || repo.isVideoOnlyPlaceholder(afterPath)) return false;
@@ -573,12 +595,22 @@ async function resolveRowShareAsCollage(beforePath, afterPath) {
   if (isInlineImageReference(beforePath) || isInlineImageReference(afterPath)) {
     return beforePath === afterPath;
   }
+  const cacheKey = `${beforePath}::${afterPath}`;
+  if (shareAsCollageCache.has(cacheKey)) {
+    return shareAsCollageCache.get(cacheKey);
+  }
   try {
     const [beforeBuffer, afterBuffer] = await Promise.all([
       repo.downloadBuffer(beforePath, { retries: 1 }),
       repo.downloadBuffer(afterPath, { retries: 1 }),
     ]);
-    return isShareAsCollagePair({ beforeBuffer, afterBuffer, beforePath, afterPath });
+    const result = isShareAsCollagePair({ beforeBuffer, afterBuffer, beforePath, afterPath });
+    if (shareAsCollageCache.size >= SHARE_AS_COLLAGE_CACHE_MAX) {
+      const oldestKey = shareAsCollageCache.keys().next().value;
+      if (oldestKey !== undefined) shareAsCollageCache.delete(oldestKey);
+    }
+    shareAsCollageCache.set(cacheKey, result);
+    return result;
   } catch {
     return false;
   }
@@ -912,6 +944,7 @@ export async function verifyOtp(rawBody) {
     const { bustPortfolioTeamMediaCache } = await import(
       '../coach-portfolio/api/public-team-media.service.js'
     );
+    bustCoachTestimonialsListCache(row.coach_id);
     bustPortfolioTeamMediaCache(row.coach_id);
   } catch {
     /* non-fatal — public site cache refresh */
@@ -1222,6 +1255,33 @@ export async function getMyVideoTestimonial(rawQuery) {
 }
 
 /**
+ * Coach toggles heart/like on a Team Testimony member card for their Digital Portfolio.
+ * @param {{ coachId?: number|string, memberUserId?: number|string, liked?: boolean }} rawBody
+ */
+export async function togglePortfolioTestimonialLike(rawBody = {}) {
+  const coachId = Number(rawBody.coachId);
+  const memberUserId = Number(rawBody.memberUserId);
+  const liked = rawBody.liked === true || rawBody.liked === 'true' || rawBody.liked === 1;
+  if (!Number.isFinite(coachId) || coachId <= 0) {
+    throw new ValidationError(400, 'Invalid coachId');
+  }
+  if (!Number.isFinite(memberUserId) || memberUserId <= 0) {
+    throw new ValidationError(400, 'Invalid memberUserId');
+  }
+  const result = await repo.setPortfolioTestimonialLike(coachId, memberUserId, liked);
+  bustCoachTestimonialsListCache(coachId);
+  return {
+    httpStatus: 200,
+    body: {
+      success: true,
+      coachId,
+      memberUserId,
+      liked: result.liked,
+    },
+  };
+}
+
+/**
  * Paginated lean team list for a coach.
  * Signs thumbnail URLs only for the current page (not the full hierarchy).
  * No Base64. No full video URLs — use getTestimonialDetail for media.
@@ -1231,9 +1291,24 @@ export async function listForCoach(rawQuery) {
   const { coachId, scope, page, limit, search, healthIssue, uploadFilter, order } = validateListForCoach(rawQuery);
 
   const sqlStarted = Date.now();
-  const rows = await repo.listForCoach(coachId, scope);
+  const listCacheKey = `${Number(coachId)}:${scope}`;
+  const cachedEntry = coachListCache.get(listCacheKey);
+  const nowMs = Date.now();
+  let rows;
+  let listCacheHit = false;
+  if (cachedEntry && cachedEntry.expiresAt > nowMs) {
+    rows = cachedEntry.rows;
+    listCacheHit = true;
+  } else {
+    rows = await repo.listForCoach(coachId, scope);
+    if (coachListCache.size >= COACH_LIST_CACHE_MAX) {
+      const oldestKey = coachListCache.keys().next().value;
+      if (oldestKey !== undefined) coachListCache.delete(oldestKey);
+    }
+    coachListCache.set(listCacheKey, { rows, expiresAt: Date.now() + COACH_LIST_CACHE_TTL_MS });
+  }
   const sqlMs = Date.now() - sqlStarted;
-  let queryCount = 2; // hierarchy context + testimonials batch (best-effort)
+  let queryCount = listCacheHit ? 0 : 2; // hierarchy context + testimonials batch (best-effort)
 
   // Map to lean fields (paths only) before filter/paginate — no signed URLs yet.
   const leanJoined = rows.map((row) => {
@@ -1304,6 +1379,7 @@ export async function listForCoach(rawQuery) {
 
   // Sign photo thumbs only for this page (≤ 2 × limit storage calls).
   const signStarted = Date.now();
+  const likedMemberIds = await repo.getPortfolioLikedMemberIds(coachId);
   const rowsToSign = coCoachSource ? [...pageRows, coCoachSource] : pageRows;
   const signedRows = await Promise.all(
     rowsToSign.map(async (lean) => {
@@ -1370,6 +1446,7 @@ export async function listForCoach(rawQuery) {
         uploadStatus: lean.uploadStatus,
         progress: lean.progress,
         canEditHealthIssues: lean.canEditHealthIssues === true,
+        portfolioLiked: likedMemberIds.has(Number(lean.userId)),
       };
     }),
   );
@@ -1391,6 +1468,7 @@ export async function listForCoach(rawQuery) {
   logger.info('[testimonials.listForCoach] perf', {
     coachId,
     scope,
+    listCacheHit,
     page: pagination.page,
     limit: pagination.limit,
     total: pagination.total,
@@ -1832,6 +1910,7 @@ export async function verifyVideoOtp(rawBody) {
     const { bustPortfolioTeamMediaCache } = await import(
       '../coach-portfolio/api/public-team-media.service.js'
     );
+    bustCoachTestimonialsListCache(row.coach_id);
     bustPortfolioTeamMediaCache(row.coach_id);
   } catch {
     /* non-fatal — public site cache refresh */
@@ -3215,7 +3294,8 @@ async function executeTestimonialDecisionTransition({
       const { bustPortfolioTeamMediaCache } = await import(
         '../coach-portfolio/api/public-team-media.service.js'
       );
-      bustPortfolioTeamMediaCache(row.coach_id);
+      bustCoachTestimonialsListCache(row.coach_id);
+    bustPortfolioTeamMediaCache(row.coach_id);
     } catch {
       /* non-fatal — public site cache refresh */
     }
@@ -3279,6 +3359,7 @@ async function executeTestimonialDecisionTransition({
     const { bustPortfolioTeamMediaCache } = await import(
       '../coach-portfolio/api/public-team-media.service.js'
     );
+    bustCoachTestimonialsListCache(row.coach_id);
     bustPortfolioTeamMediaCache(row.coach_id);
   } catch {
     /* non-fatal — public site cache refresh */

@@ -4,7 +4,7 @@ import { Images, X } from 'lucide-react';
 
 const STEPS = [
   'Tap "Create transformation image through ChatGPT".',
-  'Enter Before weight, After weight, and Duration, then tap "Create ChatGPT Image Button".',
+  'Enter Before weight, After weight, and Duration, then tap "Create Using ChatGPT".',
   'ChatGPT opens with your prompt ready.',
   'Upload 2 photos (Before & After) and send.',
   'Download the result image and upload it here.',
