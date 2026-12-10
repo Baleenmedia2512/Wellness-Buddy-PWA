@@ -21,9 +21,12 @@ async function readJson(response) {
 }
 
 export async function fetchRepositoryMeta(userId) {
-  const response = await apiFetch(
-    `/api/repository/meta?userId=${encodeURIComponent(userId)}`,
-  );
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/meta?${params.toString()}`, {
+    cache: 'no-store',
+  });
   return readJson(response);
 }
 
@@ -33,7 +36,10 @@ export async function fetchRepositoryList(userId, { search, extension, sort } = 
   if (search) params.set('search', search);
   if (extension) params.set('extension', extension);
   if (sort) params.set('sort', sort);
-  const response = await apiFetch(`/api/repository/list?${params.toString()}`);
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/list?${params.toString()}`, {
+    cache: 'no-store',
+  });
   return readJson(response);
 }
 

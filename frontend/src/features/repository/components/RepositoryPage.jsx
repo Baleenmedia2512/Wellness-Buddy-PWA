@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileText,
   FileSpreadsheet,
@@ -6,6 +6,7 @@ import {
   Film,
   File,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Download,
@@ -13,12 +14,17 @@ import {
   Loader2,
 } from 'lucide-react';
 import { isFlagEnabled } from '../../../config/featureFlags';
+import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
+import { setVisibilityAwareInterval } from '../../../shared/utils/visibilityAwareInterval';
 import {
   REPOSITORY_FLAG,
   SORT_OPTIONS,
   formatBytes,
   formatShortDate,
+  hasRepositoryListChanged,
+  mergeUploadedRepositoryFile,
   previewKindForExtension,
+  removeDeletedRepositoryFile,
 } from '../domain/repository.rules';
 import {
   deleteRepositoryFile,
@@ -39,10 +45,25 @@ function iconForExtension(ext) {
   return File;
 }
 
+const REPO_SYNC_CHANNEL = 'wv-repository-sync';
+const REPO_REALTIME_POLL_MS = 8000;
+
+function notifyRepositoryChanged() {
+  if (typeof BroadcastChannel === 'undefined') return;
+  try {
+    const channel = new BroadcastChannel(REPO_SYNC_CHANNEL);
+    channel.postMessage({ type: 'changed', at: Date.now() });
+    channel.close();
+  } catch {
+    /* ignore unsupported contexts */
+  }
+}
+
 export default function RepositoryPage({ userId }) {
   const [files, setFiles] = useState([]);
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [extension, setExtension] = useState('');
@@ -53,31 +74,142 @@ export default function RepositoryPage({ userId }) {
   const [previewFile, setPreviewFile] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const [downloadNotice, setDownloadNotice] = useState(null);
+  const [syncNotice, setSyncNotice] = useState('');
+
+  const filesRef = useRef([]);
+  filesRef.current = files;
+  const metaRef = useRef(null);
+  metaRef.current = meta;
+  const hasLoadedOnceRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const syncInFlightRef = useRef(false);
 
   const canUpload = Boolean(meta?.canUpload);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ silent = false, manual = false } = {}) => {
     if (userId == null) return;
-    setLoading(true);
-    setError('');
+    if (silent && syncInFlightRef.current) return;
+
+    const seq = ++requestSeqRef.current;
+    syncInFlightRef.current = true;
+    if (manual) {
+      setRefreshing(true);
+    } else if (!silent) {
+      setLoading(true);
+    }
+    if (!silent) {
+      setError('');
+    }
+
     try {
       const [metaRes, listRes] = await Promise.all([
         fetchRepositoryMeta(userId),
         fetchRepositoryList(userId, { search, extension, sort }),
       ]);
-      setMeta(metaRes?.data || null);
-      setFiles(listRes?.data?.files || []);
+      if (seq !== requestSeqRef.current) return;
+
+      const nextMeta = metaRes?.data || null;
+      const nextFiles = listRes?.data?.files || [];
+      const prevFiles = filesRef.current;
+      const listChanged = hasRepositoryListChanged(prevFiles, nextFiles);
+
+      if (
+        !metaRef.current
+        || nextMeta?.usedBytes !== metaRef.current?.usedBytes
+        || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
+        || nextMeta?.canUpload !== metaRef.current?.canUpload
+      ) {
+        setMeta(nextMeta);
+      }
+
+      if (!silent || listChanged) {
+        if (silent && hasLoadedOnceRef.current && listChanged) {
+          const prevIds = new Set(prevFiles.map((f) => Number(f.id)));
+          const addedCount = nextFiles.filter((f) => !prevIds.has(Number(f.id))).length;
+          if (addedCount > 0) {
+            setSyncNotice(addedCount === 1 ? '1 new file synced' : `${addedCount} new files synced`);
+          }
+        }
+        setFiles(nextFiles);
+      }
+      hasLoadedOnceRef.current = true;
     } catch (err) {
-      setError(err?.message || 'Could not load Repository');
-      setFiles([]);
+      if (seq !== requestSeqRef.current) return;
+      if (!silent) {
+        setError(err?.message || 'Could not load Repository');
+        setFiles([]);
+      }
     } finally {
-      setLoading(false);
+      syncInFlightRef.current = false;
+      if (seq === requestSeqRef.current) {
+        if (manual) setRefreshing(false);
+        if (!silent) setLoading(false);
+      }
     }
   }, [userId, search, extension, sort]);
 
   useEffect(() => {
+    hasLoadedOnceRef.current = false;
     load();
   }, [load]);
+
+  // Real-time background sync so newly posted documents appear automatically for the team
+  useEffect(() => {
+    if (userId == null) return undefined;
+
+    const triggerSilentSync = () => {
+      if (!uploadBusy) {
+        void load({ silent: true });
+      }
+    };
+
+    const stopInterval = setVisibilityAwareInterval(
+      triggerSilentSync,
+      REPO_REALTIME_POLL_MS,
+      { runOnVisible: true },
+    );
+
+    const onFocus = () => triggerSilentSync();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onFocus);
+    }
+
+    let channel = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(REPO_SYNC_CHANNEL);
+        channel.onmessage = () => triggerSilentSync();
+      } catch {
+        channel = null;
+      }
+    }
+
+    return () => {
+      stopInterval();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onFocus);
+      }
+      if (channel) {
+        try {
+          channel.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [userId, uploadBusy, load]);
+
+  useEffect(() => {
+    if (!syncNotice) return undefined;
+    const timer = setTimeout(() => setSyncNotice(''), 3500);
+    return () => clearTimeout(timer);
+  }, [syncNotice]);
+
+  const handleRefresh = () => {
+    if (loading || refreshing) return;
+    setSyncNotice('');
+    void load({ manual: true });
+  };
 
   const availableTypes = useMemo(() => {
     const fromMeta = (meta?.allowedExtensions || []).map((ext) => String(ext).toLowerCase());
@@ -92,12 +224,20 @@ export default function RepositoryPage({ userId }) {
     setUploadBusy(true);
     setUploadError('');
     try {
-      await uploadRepositoryFile({
+      const res = await uploadRepositoryFile({
         userId,
         ...payload,
       });
+      const uploadedFile = res?.data?.file || null;
+      if (uploadedFile) {
+        setFiles((prev) => mergeUploadedRepositoryFile(prev, uploadedFile, { sort, search, extension }));
+      }
+      if (res?.data?.usedBytes != null) {
+        setMeta((prev) => (prev ? { ...prev, usedBytes: res.data.usedBytes } : prev));
+      }
       setSheetOpen(false);
-      await load();
+      notifyRepositoryChanged();
+      await load({ silent: true });
     } catch (err) {
       setUploadError(err?.message || 'Upload failed');
     } finally {
@@ -110,8 +250,13 @@ export default function RepositoryPage({ userId }) {
     const ok = window.confirm(`Delete "${file.originalFileName}"? This cannot be undone.`);
     if (!ok) return;
     try {
-      await deleteRepositoryFile({ userId, fileId: file.id });
-      await load();
+      const res = await deleteRepositoryFile({ userId, fileId: file.id });
+      setFiles((prev) => removeDeletedRepositoryFile(prev, file.id));
+      if (res?.data?.usedBytes != null) {
+        setMeta((prev) => (prev ? { ...prev, usedBytes: res.data.usedBytes } : prev));
+      }
+      notifyRepositoryChanged();
+      await load({ silent: true });
     } catch (err) {
       setError(err?.message || 'Delete failed');
     }
@@ -174,20 +319,37 @@ export default function RepositoryPage({ userId }) {
             </p>
           ) : null}
         </div>
-        {canUpload ? (
-          <button
-            type="button"
-            onClick={() => {
-              setUploadError('');
-              setSheetOpen(true);
-            }}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-teal-700 text-white shadow-md"
-            aria-label="Upload file"
+        <div className="flex shrink-0 items-center gap-2">
+          <TouchFeedbackButton
+            onClick={handleRefresh}
+            disabled={loading || refreshing}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition-colors hover:bg-slate-50 hover:text-teal-700 disabled:opacity-50"
+            ariaLabel="Refresh"
+            title="Refresh"
           >
-            <Plus className="h-6 w-6" />
-          </button>
-        ) : null}
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          </TouchFeedbackButton>
+          {canUpload ? (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadError('');
+                setSheetOpen(true);
+              }}
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-teal-700 text-white shadow-md"
+              aria-label="Upload file"
+            >
+              <Plus className="h-6 w-6" />
+            </button>
+          ) : null}
+        </div>
       </div>
+
+      {syncNotice ? (
+        <p className="mb-3 rounded-xl border border-teal-100 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800">
+          {syncNotice}
+        </p>
+      ) : null}
 
       <div className="mb-3 space-y-2">
         <div className="relative">
