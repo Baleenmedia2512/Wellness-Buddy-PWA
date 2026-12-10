@@ -50,7 +50,7 @@ import TeamMemberProfileModal from '../../../shared/components/TeamMemberProfile
 import { formatWeightDeltaAmount } from '../../../shared/utils/weightDelta';
 import { computeWeightDiff } from '../../weight/services/weightFormService';
 
-const DEFAULT_PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
 
 function mapRoleForApi(userRole) {
