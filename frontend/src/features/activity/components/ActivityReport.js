@@ -1355,10 +1355,11 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     </th>
                     <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Club</th>
                     <th
-                      className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase cursor-pointer hover:bg-gray-100"
+                      className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('sponsorName')}
                     >
-                      Sponsor {sortColumn === 'sponsorName' && (sortDirection === 'asc' ? '↑' : '↓')}
+                      {['attendance', 'education'].includes(selectedActivity) ? 'Invited By' : 'Sponsor'}{' '}
+                      {sortColumn === 'sponsorName' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
 
                     {/* --- DYNAMIC ACTIVITY COLUMNS --- */}
