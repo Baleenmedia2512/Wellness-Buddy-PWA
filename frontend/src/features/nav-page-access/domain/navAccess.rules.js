@@ -17,6 +17,8 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'event-check-in',
   'paid-features',
   'map-business',
+  'repository',
+  'go-premium',
 ]);
 
 export const MATRIX_ROLES = Object.freeze(['user', 'coach', 'system_admin', 'admin', 'developer']);
@@ -35,6 +37,8 @@ export const NAV_PAGE_LABELS = Object.freeze({
   'event-check-in': 'Check-in',
   'paid-features': 'Paid Feature',
   'map-business': 'Google Map Business',
+  repository: 'Repository',
+  'go-premium': 'Go Premium',
 });
 
 export const MATRIX_ROLE_LABELS = Object.freeze({
@@ -56,6 +60,9 @@ export function canAccessNavPage(pages, pageKey) {
   if (!NAV_PAGE_KEYS.includes(pageKey)) return false;
   // Fail-open until config loads
   if (pages == null) return true;
+  // Older /api/nav-access/for-me payloads omit brand-new page keys.
+  // Missing key ≠ explicit deny (explicit false still hides the tab).
+  if (!Object.prototype.hasOwnProperty.call(pages, pageKey)) return true;
   return Boolean(pages[pageKey]);
 }
 
@@ -84,7 +91,21 @@ export function resolveNavTargetOrFallback(targetPage, pages) {
 }
 
 /**
+ * Role defaults for new page keys missing from a saved matrix.
+ * Keep aligned with backend DEFAULT_NAV_ACCESS_MATRIX for `repository`.
+ */
+const ROLE_PAGE_DEFAULTS = Object.freeze({
+  user: Object.freeze({ repository: false }),
+  coach: Object.freeze({ repository: false }),
+  system_admin: Object.freeze({ repository: false }),
+  admin: Object.freeze({ repository: true }),
+  developer: Object.freeze({ repository: true }),
+});
+
+/**
  * Normalize admin matrix for editor state.
+ * Known keys keep saved booleans. Keys omitted from an older save use the
+ * role default (so Repository is on for Admin/Developer, not silently false).
  * @param {unknown} matrix
  * @returns {Record<string, Record<string, boolean>>}
  */
@@ -93,9 +114,17 @@ export function normalizeNavAccessMatrix(matrix) {
   const out = {};
   for (const role of MATRIX_ROLES) {
     const roleSrc = src[role] && typeof src[role] === 'object' ? src[role] : {};
+    const roleDefaults = ROLE_PAGE_DEFAULTS[role] || {};
     out[role] = {};
     for (const key of NAV_PAGE_KEYS) {
-      out[role][key] = Boolean(roleSrc[key]);
+      if (Object.prototype.hasOwnProperty.call(roleSrc, key)) {
+        out[role][key] = Boolean(roleSrc[key]);
+      } else if (Object.prototype.hasOwnProperty.call(roleDefaults, key)) {
+        // New pages omitted from older saves (e.g. Repository) → role default.
+        out[role][key] = Boolean(roleDefaults[key]);
+      } else {
+        out[role][key] = false;
+      }
     }
   }
   return out;

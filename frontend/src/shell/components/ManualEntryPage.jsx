@@ -335,11 +335,12 @@ export default function ManualEntryPage({
     }
   }, [creditsEnabled, userId, apiBaseUrl]);
 
-  // Fetch credits on mount (parallel with capture upload) so lunch auto-AI
-  // can decide as soon as the capture row exists.
+  // Fetch credits once on mount (parallel with capture upload) so lunch auto-AI
+  // can decide as soon as the capture row exists — avoid re-fetching when
+  // captureReady flips from false → true.
   useEffect(() => {
     refreshCredits();
-  }, [captureReady, refreshCredits]);
+  }, [refreshCredits]);
 
   const creditUi = useMemo(() => getAiCreditUiState(credits), [credits]);
 

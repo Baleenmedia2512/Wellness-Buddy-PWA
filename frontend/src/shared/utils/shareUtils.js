@@ -15,6 +15,16 @@ import {
   composeQuickShareCaption,
   formatTransformationCaption,
 } from './shareCaption.js';
+import {
+  captureWithRetryAndFallback,
+  isCanvasBlankWhite,
+  prepareClonedShareElement,
+  resolveWhatsAppCaption,
+  safeDispatchShare,
+  validateCapturedCanvas,
+  validateShareBlob,
+  validateShareDataUrl,
+} from './shareCaptureGuards.js';
 
 // Export local bindings (not `export { … } from`) so CRA/webpack harmony
 // export analysis always lists these names on this module.
@@ -252,6 +262,217 @@ const isNativePlatform = () => {
   return Capacitor.isNativePlatform();
 };
 
+async function waitForPendingImages(element, timeoutMs = 1500) {
+  if (!element || typeof element.querySelectorAll !== 'function') return;
+  const images = Array.from(element.querySelectorAll('img'));
+  if (images.length === 0) return;
+
+  await Promise.all(
+    images.map(async (img) => {
+      if (!(img.complete && img.naturalWidth > 0)) {
+        await new Promise((resolve) => {
+          img.addEventListener('load', resolve, { once: true });
+          img.addEventListener('error', resolve, { once: true });
+          setTimeout(resolve, timeoutMs);
+        });
+      }
+      if (typeof img.decode === 'function' && img.complete && img.naturalWidth > 0) {
+        await Promise.race([
+          img.decode().catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, Math.min(timeoutMs, 400))),
+        ]);
+      }
+    }),
+  );
+}
+
+/**
+ * Wait for element layout, fonts, and descendant images to settle before html2canvas.
+ */
+export async function waitForElementCaptureReady(
+  element,
+  {
+    maxImageWaitMs = 1500,
+    maxFontWaitMs = 500,
+    waitFrames = 2,
+  } = {},
+) {
+  if (!element || (typeof element.isConnected === 'boolean' && !element.isConnected)) {
+    return { ok: false, reason: 'disconnected-element', width: 0, height: 0 };
+  }
+
+  if (typeof document !== 'undefined' && document.fonts?.ready && document.fonts.status !== 'loaded') {
+    await Promise.race([
+      document.fonts.ready.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, maxFontWaitMs)),
+    ]);
+  }
+
+  await waitForPendingImages(element, maxImageWaitMs);
+
+  if (waitFrames > 0 && typeof requestAnimationFrame === 'function') {
+    for (let i = 0; i < waitFrames; i += 1) {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    }
+  }
+
+  const rect = typeof element.getBoundingClientRect === 'function'
+    ? element.getBoundingClientRect()
+    : { width: element.offsetWidth || 0, height: element.offsetHeight || 0 };
+  const width = Math.max(element.offsetWidth || 0, Math.round(rect.width || 0));
+  const height = Math.max(element.offsetHeight || 0, Math.round(rect.height || 0));
+
+  if (width <= 0 || height <= 0) {
+    return { ok: false, reason: 'zero-sized-element', width, height };
+  }
+
+  return { ok: true, reason: 'ready', width, height };
+}
+
+function getElementSafeCaptureScale(desiredScale, width, height, isNative) {
+  const numericScale = typeof desiredScale === 'number' && desiredScale > 0 ? desiredScale : 1;
+  if (!isNative) return numericScale;
+  const maxNativeDim = 2400;
+  const largestSide = Math.max(Number(width) || 0, Number(height) || 0);
+  if (largestSide > 0 && largestSide * numericScale > maxNativeDim) {
+    return Math.max(1, Number((maxNativeDim / largestSide).toFixed(2)));
+  }
+  return numericScale;
+}
+
+async function captureViaInViewportCloneHost(element, runHtml2Canvas) {
+  if (typeof document === 'undefined' || !document.body || typeof element.cloneNode !== 'function') {
+    return runHtml2Canvas(element);
+  }
+  const rect = typeof element.getBoundingClientRect === 'function'
+    ? element.getBoundingClientRect()
+    : { left: 0 };
+  const isOffscreen = rect.left < -100 || element.style?.position === 'fixed';
+  if (!isOffscreen) {
+    return runHtml2Canvas(element);
+  }
+
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:0;top:0;z-index:-1;pointer-events:none;opacity:1;background:#ffffff;';
+  const clone = element.cloneNode(true);
+  prepareClonedShareElement(clone);
+  host.appendChild(clone);
+  document.body.appendChild(host);
+  try {
+    if (typeof requestAnimationFrame === 'function') {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    return await runHtml2Canvas(clone);
+  } finally {
+    host.remove();
+  }
+}
+
+async function renderElementToShareCanvas(element, options = {}, { forPrecapture = false } = {}) {
+  const { targetWidth, targetHeight } = options;
+  const isNative = isNativePlatform();
+
+  const readyCheck = await waitForElementCaptureReady(element, {
+    maxImageWaitMs: (isNative || forPrecapture) ? 1500 : 250,
+    maxFontWaitMs: (isNative || forPrecapture) ? 500 : 120,
+    waitFrames: (isNative || forPrecapture) ? 2 : 0,
+  });
+  if (!readyCheck.ok) {
+    debugLog(`❌ Capture aborted — element not ready (${readyCheck.reason}):`, readyCheck);
+    return null;
+  }
+
+  const canvasWidth = options.width || targetWidth || readyCheck.width;
+  const canvasHeight = options.height || targetHeight || readyCheck.height;
+  const winW = typeof window !== 'undefined'
+    ? Math.max(window.innerWidth || document.documentElement?.clientWidth || 0, canvasWidth || 0)
+    : canvasWidth;
+  const winH = typeof window !== 'undefined'
+    ? Math.max(window.innerHeight || document.documentElement?.clientHeight || 0, canvasHeight || 0)
+    : canvasHeight;
+
+  const rawDefaultScale = isNative ? 1.5 : 2;
+  const desiredScale = typeof options.scale === 'number' ? options.scale : rawDefaultScale;
+  const initialScale = getElementSafeCaptureScale(desiredScale, canvasWidth, canvasHeight, isNative);
+
+  const runCaptureForTarget = async (targetNode, attemptScale) => {
+    const markerId = `wv-cap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    targetNode.setAttribute('data-wv-share-target', markerId);
+    try {
+      const html2canvasOpts = {
+        backgroundColor: '#ffffff',
+        scale: attemptScale,
+        useCORS: true,
+        allowTaint: false,
+        logging: false,
+        imageTimeout: forPrecapture && !options.immediate ? 5000 : (options.immediate ? 1500 : 5000),
+        removeContainer: true,
+        windowWidth: winW || undefined,
+        windowHeight: winH || undefined,
+        scrollY: (forPrecapture || targetWidth) ? 0 : -window.scrollY,
+        scrollX: (forPrecapture || targetWidth) ? 0 : -window.scrollX,
+        foreignObjectRendering: false,
+        onclone: (clonedDoc) => {
+          const clonedTarget = clonedDoc.querySelector(`[data-wv-share-target="${markerId}"]`);
+          prepareClonedShareElement(clonedTarget);
+        },
+      };
+      if (options.width) html2canvasOpts.width = options.width;
+      if (options.height) html2canvasOpts.height = options.height;
+
+      const canvas = await html2canvas(targetNode, html2canvasOpts);
+      let finalCanvas = canvas;
+      if (
+        targetWidth
+        && targetHeight
+        && canvas
+        && canvas.width > 0
+        && canvas.height > 0
+        && (canvas.width !== targetWidth || canvas.height !== targetHeight)
+      ) {
+        const resized = document.createElement('canvas');
+        resized.width = targetWidth;
+        resized.height = targetHeight;
+        const ctx = resized.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(canvas, 0, 0, targetWidth, targetHeight);
+          finalCanvas = resized;
+        }
+      }
+      return finalCanvas;
+    } finally {
+      targetNode.removeAttribute('data-wv-share-target');
+    }
+  };
+
+  const retryScales = initialScale > 1 ? [initialScale, 1] : [1];
+  const recoveryResult = await captureWithRetryAndFallback({
+    retryScales,
+    primaryCapture: async (attemptScale, { attemptIndex }) => {
+      if (attemptIndex > 0) {
+        await new Promise((r) => setTimeout(r, 60));
+        return captureViaInViewportCloneHost(element, (node) => runCaptureForTarget(node, attemptScale));
+      }
+      return runCaptureForTarget(element, attemptScale);
+    },
+    validateCanvas: (canvas) => validateCapturedCanvas(canvas, { minWidth: 100, minHeight: 100 }),
+    onAttemptError: (err, { scale, attemptIndex }) => {
+      debugLog(`⚠️ Share capture attempt #${attemptIndex + 1} (scale=${scale}) failed:`, err?.message || err);
+    },
+  });
+
+  if (!recoveryResult.ok) {
+    debugLog('❌ All capture retries failed validation:', recoveryResult.errors);
+    return null;
+  }
+  return recoveryResult.canvas;
+}
+
 /**
  * Pre-capture an element to a data URL during idle time, so a later share
  * tap can skip html2canvas entirely and go straight to the native share sheet.
@@ -264,11 +485,8 @@ const isNativePlatform = () => {
  */
 export const precaptureShareImage = (element, options = {}) => {
   const {
-    scale = 2,
     quality = 0.95,
     immediate = false,
-    targetWidth,
-    targetHeight,
   } = options;
 
   return new Promise((resolve) => {
@@ -280,59 +498,24 @@ export const precaptureShareImage = (element, options = {}) => {
     const run = async () => {
       try {
         const start = performance.now();
-        const canvasWidth = options.width || targetWidth;
-        const canvasHeight = options.height || targetHeight;
-        const winW = typeof window !== 'undefined'
-          ? Math.max(window.innerWidth || document.documentElement?.clientWidth || 0, canvasWidth || 0)
-          : canvasWidth;
-        const winH = typeof window !== 'undefined'
-          ? Math.max(window.innerHeight || document.documentElement?.clientHeight || 0, canvasHeight || 0)
-          : canvasHeight;
-
-        const html2canvasOpts = {
-          backgroundColor: "#ffffff",
-          scale: typeof options.scale === "number" ? options.scale : (targetWidth ? 2 : scale),
-          useCORS: true,
-          allowTaint: false,
-          logging: false,
-          imageTimeout: immediate ? 1500 : 5000,
-          removeContainer: true,
-          windowWidth: winW || undefined,
-          windowHeight: winH || undefined,
-          scrollY: 0,
-          scrollX: 0,
-          foreignObjectRendering: false,
-        };
-        if (options.width) html2canvasOpts.width = options.width;
-        if (options.height) html2canvasOpts.height = options.height;
-
-        const canvas = await html2canvas(element, html2canvasOpts);
-
-        let finalCanvas = canvas;
-        if (
-          targetWidth &&
-          targetHeight &&
-          (canvas.width !== targetWidth || canvas.height !== targetHeight)
-        ) {
-          const resized = document.createElement("canvas");
-          resized.width = targetWidth;
-          resized.height = targetHeight;
-          const ctx = resized.getContext("2d");
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = "high";
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, targetWidth, targetHeight);
-          ctx.drawImage(canvas, 0, 0, targetWidth, targetHeight);
-          finalCanvas = resized;
+        const finalCanvas = await renderElementToShareCanvas(element, options, { forPrecapture: true });
+        if (!finalCanvas || isCanvasBlankWhite(finalCanvas)) {
+          resolve(null);
+          return;
         }
-
-        const dataUrl = finalCanvas.toDataURL("image/jpeg", quality);
+        const dataUrl = finalCanvas.toDataURL('image/jpeg', quality);
+        const encodedCheck = validateShareDataUrl(dataUrl);
+        if (!encodedCheck.ok) {
+          debugLog(`⚠️ Pre-capture produced invalid encoded dataUrl (${encodedCheck.reason})`);
+          resolve(null);
+          return;
+        }
         debugLog(
           `🟢 Pre-captured share image in ${Math.round(performance.now() - start)} ms (${Math.round(dataUrl.length / 1024)} KB string, ${finalCanvas.width}x${finalCanvas.height})`,
         );
         resolve(dataUrl);
       } catch (err) {
-        console.warn("⚠️ Pre-capture failed (will fall back to live capture):", err);
+        console.warn('⚠️ Pre-capture failed (will fall back to live capture):', err);
         resolve(null);
       }
     };
@@ -588,12 +771,15 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
     fileName = "wellness-valley.jpg",
   } = options;
 
-  if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
+  const dataUrlCheck = validateShareDataUrl(dataUrl);
+  if (!dataUrlCheck.ok) {
+    debugLog(`❌ Blocked invalid cached data URL from sharing (${dataUrlCheck.reason})`);
     return false;
   }
 
-  const mimeType = dataUrl.substring(5, dataUrl.indexOf(";")) || "image/jpeg";
+  const mimeType = dataUrlCheck.mimeType || "image/jpeg";
   const finalFileName = fileName.replace(/\.png$/i, ".jpg");
+  const caption = resolveWhatsAppCaption(text);
 
   // Android fast path — custom plugin accepts base64 directly.
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
@@ -602,15 +788,15 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
       if (!WhatsAppShare) return false;
 
       const start = performance.now();
-      const shareText = await prepareAndroidImageShareCaption(text);
+      await copyAndroidShareCaptionBackup(caption);
 
-      // Try package-targeted direct WhatsApp share first
+      // Try package-targeted direct WhatsApp share first (attach caption directly).
       if (typeof WhatsAppShare.shareToWhatsApp === "function") {
         try {
           await WhatsAppShare.shareToWhatsApp({
             base64Data: dataUrl,
             fileName: finalFileName,
-            text: shareText || '',
+            text: caption,
             mimeType,
           });
           debugLog(`⚡ Direct WhatsApp share dispatched in ${Math.round(performance.now() - start)} ms`);
@@ -627,11 +813,12 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
         }
       }
 
+      const chooserText = await prepareAndroidImageShareCaption(caption);
       await WhatsAppShare.shareImage({
         base64Data: dataUrl,
         fileName: finalFileName,
         title,
-        text: shareText || '',
+        text: chooserText || '',
         mimeType,
       });
       debugLog(
@@ -657,12 +844,24 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
     try {
       const file = dataUrlToShareFile(dataUrl, finalFileName, mimeType);
       if (file) {
-        await navigator.share({
-          title,
-          files: [file],
-        });
-        debugLog("✅ Cached Web Share API dispatched inside user gesture");
-        return true;
+        try {
+          await navigator.share(
+            caption
+              ? { title, text: caption, files: [file] }
+              : { title, files: [file] },
+          );
+          if (caption) void copyWebShareCaptionBackup(caption);
+          debugLog("✅ Cached Web Share API dispatched inside user gesture");
+          return true;
+        } catch (mixErr) {
+          if (mixErr?.name === "AbortError" || mixErr?.message?.toLowerCase().includes("cancel")) {
+            return true;
+          }
+          await navigator.share({ title, files: [file] });
+          if (caption) void copyWebShareCaptionBackup(caption);
+          debugLog("✅ Cached Web Share API (files-only fallback) dispatched");
+          return true;
+        }
       }
     } catch (webErr) {
       const isCanceled =
@@ -680,6 +879,11 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
   try {
     const resp = await fetch(dataUrl);
     const blob = await resp.blob();
+    const blobCheck = validateShareBlob(blob);
+    if (!blobCheck.ok) {
+      debugLog(`❌ Blocked invalid cached blob (${blobCheck.reason})`);
+      return false;
+    }
     if (isNative) {
       await shareNative(blob, {
         title,
@@ -730,6 +934,16 @@ export const shareImageDirectly = async (imageUrl, options = {}) => {
       Capacitor.getPlatform(),
     );
 
+    if (!imageUrl || typeof imageUrl !== "string") {
+      throw new Error("Invalid image source");
+    }
+    if (imageUrl.startsWith("data:")) {
+      const urlCheck = validateShareDataUrl(imageUrl);
+      if (!urlCheck.ok) {
+        throw new Error(`Invalid share data URL (${urlCheck.reason})`);
+      }
+    }
+
     // Convert image URL to blob
     let blob;
     if (imageUrl.startsWith("data:")) {
@@ -744,6 +958,11 @@ export const shareImageDirectly = async (imageUrl, options = {}) => {
       // Blob URL - convert to blob
       const response = await fetch(imageUrl);
       blob = await response.blob();
+    }
+
+    const blobCheck = validateShareBlob(blob);
+    if (!blobCheck.ok) {
+      throw new Error(`Invalid share image blob (${blobCheck.reason})`);
     }
 
     debugLog("✅ Image blob created:", blob.size, "bytes", blob.type);
@@ -802,36 +1021,6 @@ export const captureAndShare = async (element, options = {}) => {
       Capacitor.getPlatform(),
     );
 
-    // Ensure all images in the element are fully loaded before capture
-    // On web browser, skip waiting — images are already rendered on screen.
-    // Waiting breaks the user gesture window needed for navigator.share().
-    const images = element.querySelectorAll("img");
-    debugLog("🖼️ Found", images.length, "images in element");
-
-    if (isNative) {
-      // Native app: only wait for images that aren't ready yet, with a tight cap.
-      // Most of the time every image is already decoded — don't pay any latency for them.
-      const pending = Array.from(images).filter(
-        (img) => !(img.complete && img.naturalWidth > 0),
-      );
-      if (pending.length > 0) {
-        await Promise.all(
-          pending.map(
-            (img) =>
-              new Promise((resolve) => {
-                img.onload = resolve;
-                img.onerror = resolve;
-                setTimeout(resolve, 600); // hard cap — don't block share sheet
-              }),
-          ),
-        );
-      }
-    } else {
-      // Web browser: skip all waits — every ms counts for the gesture window.
-      // Images visible on screen are already decoded by the browser.
-      debugLog("💻 Web: skipping image-load wait to preserve gesture context for navigator.share()");
-    }
-
     // Log element dimensions
     debugLog("📏 Element dimensions:", {
       scrollWidth: element.scrollWidth,
@@ -841,68 +1030,12 @@ export const captureAndShare = async (element, options = {}) => {
       clientHeight: element.clientHeight,
     });
 
-    // Step 1: Capture the element as canvas
-    // Native app: scale 1.5. Phone DPR (2–3x) already makes the on-screen DOM
-    //   crisp; 1.5× of that is more than enough for WhatsApp/share targets and
-    //   roughly halves html2canvas paint time + JPEG encode time + bridge
-    //   transfer size compared to scale 2 — the single biggest cut to the
-    //   "tap Share → sheet appears" latency.
-    // Web browser: scale 2 — Web Share API on Android Chrome rejects files >5 MB,
-    //   but on web there's no Capacitor bridge cost so 2× is fine.
-    const webScale = 2;
-    const nativeScale = 1.5;
-    const canvasWidth = options.width || options.targetWidth;
-    const canvasHeight = options.height || options.targetHeight;
-    const winW = typeof window !== 'undefined'
-      ? Math.max(window.innerWidth || document.documentElement?.clientWidth || 0, canvasWidth || 0)
-      : canvasWidth;
-    const winH = typeof window !== 'undefined'
-      ? Math.max(window.innerHeight || document.documentElement?.clientHeight || 0, canvasHeight || 0)
-      : canvasHeight;
-
-    const captureScale = typeof options.scale === "number"
-      ? options.scale
-      : (options.targetWidth ? 2 : (isNative ? nativeScale : webScale));
-    debugLog(`📐 Capture scale: ${captureScale}x`);
-
-    const html2canvasOpts = {
-      backgroundColor: "#ffffff",
-      scale: captureScale,
-      useCORS: true,
-      allowTaint: false,
-      logging: false,
-      imageTimeout: 5000,
-      removeContainer: true,
-      windowWidth: winW || undefined,
-      windowHeight: winH || undefined,
-      scrollY: options.targetWidth ? 0 : -window.scrollY,
-      scrollX: options.targetWidth ? 0 : -window.scrollX,
-      foreignObjectRendering: false,
-    };
-    if (options.width) html2canvasOpts.width = options.width;
-    if (options.height) html2canvasOpts.height = options.height;
-
     const captureStart = performance.now();
-    const canvas = await html2canvas(element, html2canvasOpts);
-    debugLog(`⏱️ html2canvas took ${Math.round(performance.now() - captureStart)} ms`);
-
-    let finalCanvas = canvas;
-    if (
-      options.targetWidth &&
-      options.targetHeight &&
-      (canvas.width !== options.targetWidth || canvas.height !== options.targetHeight)
-    ) {
-      const resized = document.createElement("canvas");
-      resized.width = options.targetWidth;
-      resized.height = options.targetHeight;
-      const ctx = resized.getContext("2d");
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, options.targetWidth, options.targetHeight);
-      ctx.drawImage(canvas, 0, 0, options.targetWidth, options.targetHeight);
-      finalCanvas = resized;
+    const finalCanvas = await renderElementToShareCanvas(element, options, { forPrecapture: false });
+    if (!finalCanvas) {
+      throw new Error("Blank or invalid canvas captured");
     }
+    debugLog(`⏱️ html2canvas took ${Math.round(performance.now() - captureStart)} ms`);
 
     debugLog(
       "✅ Canvas created successfully with dimensions:",
@@ -912,20 +1045,20 @@ export const captureAndShare = async (element, options = {}) => {
     );
 
     // FAST PATH (Android native): skip toBlob + FileReader round-trip.
-    //   canvas.toDataURL() returns base64 in a single pass — exactly the format
-    //   the custom WhatsAppShare plugin needs. This removes one full image
-    //   re-encode and the async FileReader, which together can add hundreds of
-    //   ms on mid-range Android devices and is the single biggest contributor
-    //   to "share sheet takes too long to open".
     if (isNative && Capacitor.getPlatform() === "android") {
       const dataUrlMime = "image/jpeg";
       const dataUrlQuality = typeof options.quality === "number"
         ? options.quality
         : (options.targetWidth ? 0.95 : 0.85);
       const fastFileName = fileName.replace(/\.png$/i, ".jpg");
+      const caption = resolveWhatsAppCaption(text);
 
       const dataUrlStart = performance.now();
       const dataUrl = finalCanvas.toDataURL(dataUrlMime, dataUrlQuality);
+      const encodedCheck = validateShareDataUrl(dataUrl);
+      if (!encodedCheck.ok) {
+        throw new Error(`Generated image encoding is invalid (${encodedCheck.reason})`);
+      }
       debugLog(
         `⏱️ canvas.toDataURL took ${Math.round(performance.now() - dataUrlStart)} ms (${Math.round(dataUrl.length / 1024)} KB string, ~${Math.round((dataUrl.length * 0.75) / 1024)} KB binary)`,
       );
@@ -937,15 +1070,24 @@ export const captureAndShare = async (element, options = {}) => {
         }
 
         const pluginStart = performance.now();
+        await copyAndroidShareCaptionBackup(caption);
         // Try direct WhatsApp share first if available
         if (typeof WhatsAppShare.shareToWhatsApp === "function") {
           try {
-            await WhatsAppShare.shareToWhatsApp({
-              base64Data: dataUrl,
-              fileName: fastFileName,
-              text: text || '',
-              mimeType: dataUrlMime,
+            const directDispatch = await safeDispatchShare({
+              payload: dataUrl,
+              validatePayload: (payload) => validateShareDataUrl(payload),
+              shareFn: (validDataUrl) =>
+                WhatsAppShare.shareToWhatsApp({
+                  base64Data: validDataUrl,
+                  fileName: fastFileName,
+                  text: caption,
+                  mimeType: dataUrlMime,
+                }),
             });
+            if (!directDispatch.ok) {
+              throw new Error(`Share blocked (${directDispatch.reason})`);
+            }
             debugLog(
               `✅ Direct WhatsApp share launched in ${Math.round(performance.now() - pluginStart)} ms (fast path)`,
             );
@@ -962,16 +1104,25 @@ export const captureAndShare = async (element, options = {}) => {
           }
         }
 
-        const result = await WhatsAppShare.shareImage({
-          base64Data: dataUrl,
-          fileName: fastFileName,
-          title,
-          text,
-          mimeType: dataUrlMime,
+        const chooserText = await prepareAndroidImageShareCaption(caption);
+        const chooserDispatch = await safeDispatchShare({
+          payload: dataUrl,
+          validatePayload: (payload) => validateShareDataUrl(payload),
+          shareFn: (validDataUrl) =>
+            WhatsAppShare.shareImage({
+              base64Data: validDataUrl,
+              fileName: fastFileName,
+              title,
+              text: chooserText || '',
+              mimeType: dataUrlMime,
+            }),
         });
+        if (!chooserDispatch.ok) {
+          throw new Error(`Chooser share blocked (${chooserDispatch.reason})`);
+        }
         debugLog(
           `✅ Native share intent launched in ${Math.round(performance.now() - pluginStart)} ms (fast path)`,
-          result,
+          chooserDispatch.result,
         );
         return;
       } catch (pluginError) {
@@ -991,9 +1142,6 @@ export const captureAndShare = async (element, options = {}) => {
     }
 
     // Step 2: Convert canvas to blob
-    // Native + web both use JPEG @ 0.85 — visually indistinguishable from 0.95 for UI
-    // screenshots but roughly half the file size, which directly cuts base64 encoding,
-    // Capacitor bridge transfer time, disk write time, and the receiving app's read time.
     const webMimeType = "image/jpeg";
     const webQuality = typeof options.quality === "number"
       ? options.quality
@@ -1019,6 +1167,11 @@ export const captureAndShare = async (element, options = {}) => {
       );
     });
 
+    const blobCheck = validateShareBlob(blob);
+    if (!blobCheck.ok) {
+      throw new Error(`Invalid share image blob (${blobCheck.reason})`);
+    }
+
     const fileSizeKB = Math.round(blob.size / 1024);
     debugLog(
       `✅ Blob created (${isNative ? "JPEG native-optimised" : "JPEG web-optimised"}):`,
@@ -1027,7 +1180,7 @@ export const captureAndShare = async (element, options = {}) => {
       fileSizeKB,
       "KB)",
     );
-    debugLog("   Resolution:", canvas.width, "x", canvas.height, "pixels");
+    debugLog("   Resolution:", finalCanvas.width, "x", finalCanvas.height, "pixels");
 
     // Step 3: Share based on platform (native or web browser)
     if (isNative) {
@@ -1063,9 +1216,18 @@ const shareNative = async (
   { title, text, fileName, shareAsDocument = true, mimeType = "image/jpeg" },
 ) => {
   try {
+    const blobCheck = validateShareBlob(blob);
+    if (!blobCheck.ok) {
+      throw new Error(`Invalid share image blob (${blobCheck.reason})`);
+    }
+
     // Convert blob to base64
     const b64Start = performance.now();
     const base64Data = await blobToBase64(blob);
+    const dataUrlCheck = validateShareDataUrl(base64Data);
+    if (!dataUrlCheck.ok) {
+      throw new Error(`Invalid share base64 payload (${dataUrlCheck.reason})`);
+    }
     debugLog(
       `📝 Base64 ready in ${Math.round(performance.now() - b64Start)} ms (${Math.round(base64Data.length / 1024)} KB string)`,
     );
@@ -1084,17 +1246,32 @@ const shareNative = async (
           throw new Error("WhatsAppShare plugin not available");
         }
 
-        debugLog(
-          `💾 Sharing via custom plugin (${mimeType})...`,
-        );
-        debugLog(
-          "   File size:",
-          Math.round(blob.size / 1024),
-          "KB",
-        );
-
+        const caption = resolveWhatsAppCaption(text);
         const pluginStart = performance.now();
-        const shareText = await prepareAndroidImageShareCaption(text);
+        await copyAndroidShareCaptionBackup(caption);
+
+        if (typeof WhatsAppShare.shareToWhatsApp === "function") {
+          try {
+            await WhatsAppShare.shareToWhatsApp({
+              base64Data,
+              fileName,
+              text: caption,
+              mimeType,
+            });
+            debugLog(`✅ Direct WhatsApp share intent launched in ${Math.round(performance.now() - pluginStart)} ms`);
+            return;
+          } catch (waErr) {
+            const waCanceled =
+              waErr?.message?.toLowerCase().includes("cancel") ||
+              waErr?.message?.toLowerCase().includes("cancelled");
+            if (waCanceled) {
+              debugLog("ℹ️ User cancelled share");
+              return;
+            }
+          }
+        }
+
+        const shareText = await prepareAndroidImageShareCaption(caption);
         const result = await WhatsAppShare.shareImage({
           base64Data: base64Data,
           fileName: fileName,
@@ -1306,7 +1483,13 @@ const downloadImage = async (blob, fileName) => {
  * @param {Object} options - Share options
  */
 const shareWithRetryAndFallback = async (blob, options) => {
-  const { title, fileName } = options;
+  const { title, text = "", fileName } = options;
+  const caption = resolveWhatsAppCaption(text);
+
+  const blobCheck = validateShareBlob(blob);
+  if (!blobCheck.ok) {
+    throw new Error(`Cannot share invalid image (${blobCheck.reason})`);
+  }
 
   const openWhatsAppFallback = () => {
     try {
@@ -1321,26 +1504,34 @@ const shareWithRetryAndFallback = async (blob, options) => {
   if (!navigator.share) {
     debugLog("❌ Web Share API not supported in this browser, falling back to download and WhatsApp");
     await downloadImage(blob, fileName);
+    if (caption) void copyWebShareCaptionBackup(caption);
     openWhatsAppFallback();
     return;
   }
 
   try {
-    debugLog("📤 Attempting Web Share API (files only, no text to avoid NotAllowedError)...");
-
-    // ✅ Use blob.type so MIME matches the actual content (JPEG on web, PNG on native fallback)
     const file = new File([blob], fileName, { type: blob.type });
     debugLog(`📄 File prepared: ${fileName} | type: ${blob.type} | size: ${Math.round(blob.size / 1024)} KB`);
 
-    // Share with files + title only — DO NOT include text when sharing files.
-    // Mixing files+text breaks sharing on iOS Safari and many Android browsers.
-    await navigator.share({
-      files: [file],
-      title: title,
-    });
-
-    debugLog("✅ Web Share API: share completed successfully!");
-    return;
+    try {
+      await navigator.share(
+        caption
+          ? { files: [file], title, text: caption }
+          : { files: [file], title },
+      );
+      if (caption) void copyWebShareCaptionBackup(caption);
+      debugLog("✅ Web Share API: share completed with caption!");
+      return;
+    } catch (mixErr) {
+      if (mixErr?.name === "AbortError" || mixErr?.message?.toLowerCase().includes("cancel")) {
+        throw mixErr;
+      }
+      debugLog("⚠️ Web Share API files+text failed, retrying files only:", mixErr?.name);
+      await navigator.share({ files: [file], title });
+      if (caption) void copyWebShareCaptionBackup(caption);
+      debugLog("✅ Web Share API: files-only fallback completed!");
+      return;
+    }
 
   } catch (error) {
     console.warn("⚠️ Web Share API failed:", error.name, "-", error.message);
@@ -1398,24 +1589,44 @@ const blobToBase64 = (blob) => {
  */
 export const shareToWhatsApp = async (element, message = "") => {
   try {
-    // First capture the image
-    const canvas = await html2canvas(element, {
-      backgroundColor: "#ffffff",
-      scale: 2,
-      useCORS: true,
-      allowTaint: true,
-      logging: false,
+    const finalCanvas = await renderElementToShareCanvas(element, {}, { forPrecapture: false });
+    if (!finalCanvas) {
+      throw new Error("Blank or invalid canvas captured");
+    }
+
+    const blob = await new Promise((resolve, reject) => {
+      finalCanvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error("Failed to create image blob"))),
+        "image/jpeg",
+        0.92,
+      );
     });
 
-    const blob = await new Promise((resolve) => {
-      canvas.toBlob(resolve, "image/png", 1.0);
-    });
+    const blobCheck = validateShareBlob(blob);
+    if (!blobCheck.ok) {
+      throw new Error(`Invalid share image blob (${blobCheck.reason})`);
+    }
 
     const base64Data = await blobToBase64(blob);
+    const dataUrlCheck = validateShareDataUrl(base64Data);
+    if (!dataUrlCheck.ok) {
+      throw new Error(`Invalid encoded image (${dataUrlCheck.reason})`);
+    }
     const base64String = base64Data.split(",")[1];
 
+    const caption = resolveWhatsAppCaption(message);
+    if (isAndroidNative() && Capacitor.Plugins?.WhatsAppShare?.shareToWhatsApp) {
+      await Capacitor.Plugins.WhatsAppShare.shareToWhatsApp({
+        base64Data,
+        fileName: `wellness-valley-${Date.now()}.jpg`,
+        text: caption,
+        mimeType: "image/jpeg",
+      });
+      return;
+    }
+
     // Save to filesystem
-    const fileName = `wellness-valley-${Date.now()}.png`;
+    const fileName = `wellness-valley-${Date.now()}.jpg`;
     const savedFile = await Filesystem.writeFile({
       path: fileName,
       data: base64String,
@@ -1425,8 +1636,8 @@ export const shareToWhatsApp = async (element, message = "") => {
     // On Android, we can use Share with specific app
     const shareResult = await Share.share({
       title: "Share to WhatsApp",
-      text: message,
-      url: savedFile.uri,
+      text: caption,
+      files: [savedFile.uri],
       dialogTitle: "Share to WhatsApp",
     });
 
@@ -1497,7 +1708,11 @@ export const shareImageWithLink = async (dataUrl, shareUrl, options = {}) => {
   // present, so we embed the link in `text` instead.)
   const textWithLink = shareUrl ? `${text}\n${shareUrl}` : text;
   try {
-    if (dataUrl && dataUrl.startsWith("data:")) {
+    if (dataUrl) {
+      const dataUrlCheck = validateShareDataUrl(dataUrl);
+      if (!dataUrlCheck.ok) {
+        throw new Error(`Invalid share image data URL (${dataUrlCheck.reason})`);
+      }
       const base64String = dataUrl.split(",")[1];
       const writeResult = await Filesystem.writeFile({
         path: fileName,

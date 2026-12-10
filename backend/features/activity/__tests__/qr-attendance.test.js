@@ -1,0 +1,188 @@
+/**
+ * Run: node --test backend/features/activity/__tests__/qr-attendance.test.js
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  phoneMatchKey,
+  validateQrAttendanceInput,
+  resolveClubCityFromCenter,
+  resolveQrAttendanceTimestamp,
+  filterQrAttendanceRowsForScope,
+} from '../domain/qr-attendance.rules.js';
+import { collectAttendanceFirstPostsPerMemberPerDay } from '../domain/activity-report.attendance.js';
+import { IANA_IST } from '../../../shared/lib/datetime/index.js';
+
+describe('validateQrAttendanceInput', () => {
+  it('normalizes valid input and extracts 10-digit phoneMatchKey', () => {
+    const parsed = validateQrAttendanceInput({
+      name: '  Asha Kumar ',
+      phone: '+91 98765-43210',
+      sponsorUserId: '42',
+    });
+    assert.deepEqual(parsed, {
+      name: 'Asha Kumar',
+      phone: '+91 98765-43210',
+      normalizedPhone: '9876543210',
+      sponsorUserId: 42,
+    });
+  });
+
+  it('accepts international numbers of any valid length without a 10-digit cap', () => {
+    const sg = validateQrAttendanceInput({
+      name: 'Wei Ming',
+      phone: '+65812345',
+      sponsorUserId: 12,
+    });
+    assert.equal(sg.phone, '+65812345');
+
+    const longIntl = validateQrAttendanceInput({
+      name: 'Hans',
+      phone: '+4915123456789',
+      sponsorUserId: 12,
+    });
+    assert.equal(longIntl.phone, '+4915123456789');
+  });
+
+  it('rejects missing name, invalid phone, or missing sponsorUserId', () => {
+    assert.throws(
+      () => validateQrAttendanceInput({ name: 'A', phone: '9876543210', sponsorUserId: 5 }),
+      /name/i,
+    );
+    assert.throws(
+      () => validateQrAttendanceInput({ name: 'Asha', phone: '12345', sponsorUserId: 5 }),
+      /mobile number/i,
+    );
+    assert.throws(
+      () => validateQrAttendanceInput({ name: 'Asha', phone: '9876543210', sponsorUserId: '' }),
+      /sponsor/i,
+    );
+  });
+
+  it('matches phone numbers with or without country code', () => {
+    assert.equal(phoneMatchKey('+919876543210'), '9876543210');
+    assert.equal(phoneMatchKey('9876543210'), '9876543210');
+  });
+});
+
+describe('resolveClubCityFromCenter', () => {
+  it('prefers center.city and falls back to center.area', () => {
+    assert.equal(resolveClubCityFromCenter({ city: 'Chennai', area: 'Adyar' }), 'Chennai');
+    assert.equal(resolveClubCityFromCenter({ city: '', area: 'Adyar' }), 'Adyar');
+    assert.equal(resolveClubCityFromCenter({ city: null, area: '' }), null);
+    assert.equal(resolveClubCityFromCenter(null), null);
+  });
+});
+
+describe('resolveQrAttendanceTimestamp', () => {
+  it('converts UTC CreatedAt to IST calendar date and wall-clock time', () => {
+    const resolved = resolveQrAttendanceTimestamp('2026-12-08 02:15:00', IANA_IST);
+    assert.equal(resolved.date, '2026-12-08');
+    assert.equal(resolved.time, '07:45:00');
+  });
+});
+
+describe('filterQrAttendanceRowsForScope', () => {
+  const sample = [
+    { Id: 1, SponsorUserId: 10, MatchedUserId: 101 },
+    { Id: 2, SponsorUserId: 20, MatchedUserId: null },
+    { Id: 3, SponsorUserId: 99, MatchedUserId: 10 },
+  ];
+
+  it('filters direct by SponsorUserId === viewerUserId', () => {
+    assert.deepEqual(
+      filterQrAttendanceRowsForScope(sample, {
+        teamScope: 'direct',
+        viewerUserId: 10,
+        scopeUserIds: [10, 20, 101],
+      }).map((r) => r.Id),
+      [1],
+    );
+  });
+
+  it('filters full by SponsorUserId in scope + viewerUserId', () => {
+    assert.deepEqual(
+      filterQrAttendanceRowsForScope(sample, {
+        teamScope: 'full',
+        viewerUserId: 10,
+        scopeUserIds: [20, 101],
+      }).map((r) => r.Id),
+      [1, 2],
+    );
+  });
+
+  it('filters mine by MatchedUserId === viewerUserId', () => {
+    assert.deepEqual(
+      filterQrAttendanceRowsForScope(sample, {
+        teamScope: 'mine',
+        viewerUserId: 10,
+        scopeUserIds: [10],
+      }).map((r) => r.Id),
+      [3],
+    );
+  });
+});
+
+describe('collectAttendanceFirstPostsPerMemberPerDay with QR rows', () => {
+  it('merges new QR guests and dedupes existing-user QR scans against activity posts', () => {
+    const rows = collectAttendanceFirstPostsPerMemberPerDay({
+      educationRecords: [{ UserId: '5', CreatedAt: '2026-12-08 08:30:00' }],
+      qrAttendanceRecords: [
+        // Existing user 5 scanned QR earlier (01:45 UTC = 07:15 IST < 08:30 IST)
+        {
+          Id: 11,
+          Name: 'Karthik',
+          Phone: '9000000005',
+          NormalizedPhone: '9000000005',
+          SponsorUserId: 2,
+          MatchedUserId: 5,
+          NutritionCenterId: 3,
+          ClubName: 'Adyar Club',
+          City: 'Chennai',
+          CreatedAt: '2026-12-08 01:45:00',
+        },
+        // New walk-in guest scanned twice the same day — keep earliest 07:30 IST
+        {
+          Id: 12,
+          Name: 'Priya Walkin',
+          Phone: '9888888888',
+          NormalizedPhone: '9888888888',
+          SponsorUserId: 2,
+          MatchedUserId: null,
+          NutritionCenterId: 3,
+          ClubName: 'Adyar Club',
+          City: 'Chennai',
+          CreatedAt: '2026-12-08 02:30:00',
+        },
+        {
+          Id: 13,
+          Name: 'Priya Walkin',
+          Phone: '+919888888888',
+          NormalizedPhone: '9888888888',
+          SponsorUserId: 2,
+          MatchedUserId: null,
+          NutritionCenterId: 3,
+          ClubName: 'Adyar Club',
+          City: 'Chennai',
+          CreatedAt: '2026-12-08 02:00:00',
+        },
+      ],
+      timezoneIana: IANA_IST,
+    });
+
+    assert.equal(rows.length, 2);
+    const existingRow = rows.find((r) => r.userId === 5);
+    const guestRow = rows.find((r) => r.userId === null);
+
+    assert.ok(existingRow);
+    assert.equal(existingRow.time, '07:15:00');
+    assert.equal(existingRow.clubName, 'Adyar Club');
+    assert.equal(existingRow.isQr, true);
+
+    assert.ok(guestRow);
+    assert.equal(guestRow.time, '07:30:00');
+    assert.equal(guestRow.isQr, true);
+    assert.equal(guestRow.qrName, 'Priya Walkin');
+    assert.equal(guestRow.city, 'Chennai');
+  });
+});

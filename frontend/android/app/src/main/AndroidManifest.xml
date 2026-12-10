@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Food voice logging (Web Speech API in Capacitor WebView) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
     android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -74,7 +77,7 @@
         <package android:name="com.instagram.android" />
         <!-- Facebook -->
         <package android:name="com.facebook.katana" />
-        <!-- UPI apps (Cashfree checkout). Additive; does not change share queries. -->
+        <!-- UPI apps (Premium pay). Additive; does not change share queries. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
@@ -182,6 +185,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="wellnessvalley" android:host="share" />
+            </intent-filter>
+
+            <!-- Premium website checkout return: wellnessvalley://premium/paid -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wellnessvalley" android:host="premium" />
             </intent-filter>
 
             <!-- Add these intent filters for Firebase Auth redirect -->

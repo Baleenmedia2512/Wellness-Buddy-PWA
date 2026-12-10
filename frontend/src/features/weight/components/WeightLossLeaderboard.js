@@ -35,6 +35,9 @@ import {
   LB_MAX_WINDOW_DAYS,
   resolveLbDateFilter,
 } from '../../leaderboard/domain/leaderboardDateFilter.js';
+import useActivityReportLeaderboardLabels from '../../leaderboard/hooks/useActivityReportLeaderboardLabels.js';
+import LeaderboardLabelFilter from '../../leaderboard/components/LeaderboardLabelFilter.js';
+import { ACTIVITY_REPORT_NO_LABEL_VALUE } from '../../activity/domain/activityReportLabels.rules.js';
 
 const WEIGHT_FILTER_LABELS = Object.freeze({
   todaySubtitle: 'Today vs Yesterday',
@@ -109,7 +112,14 @@ const writeWeightLBCache = (userId, data) => {
  *
  * @param {'strip'|'tile'} variant - strip = auto-scroll headline (legacy); tile = static card list
  */
-const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email, variant = 'strip' }, ref) => {
+const WeightLossLeaderboard = forwardRef(({
+  apiBaseUrl,
+  topN = 10,
+  userId,
+  email,
+  variant = 'strip',
+  userRole = null,
+}, ref) => {
   const [leaderboardData, setLeaderboardData] = useState(() => readWeightLBCache(userId) ?? []);
   const [isVisible, setIsVisible] = useState(() => (readWeightLBCache(userId)?.length ?? 0) > 0);
   const [hasEntered, setHasEntered] = useState(() => (readWeightLBCache(userId)?.length ?? 0) > 0);
@@ -118,6 +128,16 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
   const isTile = variant === 'tile';
   const cardRef = useRef(null);
   const shareCardRef = useRef(null);
+  const [selectedLabelId, setSelectedLabelId] = useState(ACTIVITY_REPORT_NO_LABEL_VALUE);
+  const {
+    showFilter: showLabelFilter,
+    options: labelOptions,
+    noLabelValue,
+  } = useActivityReportLeaderboardLabels({
+    userId,
+    role: userRole,
+    enabled: isTile,
+  });
   const cachedDataUrlRef = useRef(null);
   const [isSharing, setIsSharing] = useState(false);
   const todayFilter = resolveWeightFilter(LB_DATE_PRESETS.TODAY);
@@ -152,7 +172,10 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
       ? dateYmd
       : null;
     const isTodayBoard = windowDays === 1 && !endYmd;
-    const flightKey = endYmd ? `d${windowDays}:${endYmd}` : `d${windowDays}:today`;
+    const labelKey = selectedLabelId || 'none';
+    const flightKey = endYmd
+      ? `d${windowDays}:${endYmd}:l${labelKey}`
+      : `d${windowDays}:today:l${labelKey}`;
     const emailTrim = String(email || '').trim();
     if ((userId == null || userId === '') && !emailTrim) {
       if (isTodayBoard) {
@@ -174,6 +197,7 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
       if (endYmd) params.set('date', endYmd);
       if (userId != null && userId !== '') params.set('userId', String(userId));
       if (emailTrim) params.set('email', emailTrim);
+      if (selectedLabelId) params.set('labelId', String(selectedLabelId));
       const response = await fetch(
         `${apiBaseUrl}/api/leaderboard/get-global-leaderboard?${params}`,
         {
@@ -231,7 +255,7 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
     } finally {
       fetchInFlightRef.current[flightKey] = false;
     }
-  }, [apiBaseUrl, topN, userId, email]);
+  }, [apiBaseUrl, topN, userId, email, selectedLabelId]);
 
   const applyFilter = useCallback((resolved) => {
     if (!resolved?.ok) return;
@@ -348,13 +372,13 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
   // Instant paint from SWR cache; Realtime pings + slower poll backup
   useEffect(() => {
     const cached = readWeightLBCache(userId);
-    if (cached?.length) {
+    if (cached?.length && !selectedLabelId) {
       setLeaderboardData(cached);
       setIsVisible(true);
     }
-    fetchLeaderboard(1);
+    refreshBoards();
     return setVisibilityAwareInterval(refreshBoards, POLL_MS);
-  }, [fetchLeaderboard, refreshBoards, userId]);
+  }, [fetchLeaderboard, refreshBoards, userId, selectedLabelId]);
 
   // Smooth fade-in when the strip becomes visible
   useEffect(() => {
@@ -392,13 +416,16 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
   useEffect(() => {
     cachedDataUrlRef.current = null;
     const target = shareCardRef.current || cardRef.current;
-    if (!isTile || !target || !hasEntered) return undefined;
+    const isRangeLoading = !isTodayFilter && rangeStatus === 'loading';
+    if (!isTile || !target || !hasEntered || tileRows.length === 0 || isRangeLoading) {
+      return undefined;
+    }
     let cancelled = false;
+    let rafId = null;
     const currentShareHeight = getShareCardHeight(tileRows.length);
-    const timer = setTimeout(() => {
+    const startPrecapture = () => {
       precaptureShareImage(target, {
-        scale: 2,
-        quality: 0.95,
+        quality: 0.92,
         targetWidth: 768,
         targetHeight: currentShareHeight,
         width: 768,
@@ -408,12 +435,19 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
           cachedDataUrlRef.current = dataUrl;
         }
       });
-    }, 600);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => startPrecapture());
+    } else {
+      startPrecapture();
+    }
     return () => {
       cancelled = true;
-      clearTimeout(timer);
+      if (rafId != null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
     };
-  }, [isTile, leaderboardData, rangeData, filterPreset, hasEntered, tileRows.length]);
+  }, [isTile, isTodayFilter, rangeStatus, leaderboardData, rangeData, filterPreset, hasEntered, tileRows.length]);
 
   // Don't render if no data or loading failed
   if (!isVisible || leaderboardData.length === 0) {
@@ -422,7 +456,8 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
 
   const handleShareCard = async () => {
     const target = shareCardRef.current || cardRef.current;
-    if (isSharing || !target) return;
+    const isRangeLoading = !isTodayFilter && rangeStatus === 'loading';
+    if (isSharing || isRangeLoading || !target || tileRows.length === 0) return;
     setIsSharing(true);
     try {
       const modeSuffix = isTodayFilter
@@ -434,8 +469,7 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
         title: `Top ${topN} Weight Loss`,
         text: `Top ${topN} Weight Loss - Wellness Valley`,
         fileName,
-        scale: 2,
-        quality: 0.95,
+        quality: 0.92,
         targetWidth: 768,
         targetHeight: currentShareHeight,
         width: 768,
@@ -446,12 +480,28 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
       if (cached) {
         const ok = await shareCachedDataUrl(cached, shareOpts);
         if (ok) return;
+        cachedDataUrlRef.current = null;
       }
 
-      await captureAndShare(target, shareOpts);
+      try {
+        await captureAndShare(target, shareOpts);
+      } catch (offscreenErr) {
+        if (cardRef.current && cardRef.current !== target) {
+          await captureAndShare(cardRef.current, {
+            title: shareOpts.title,
+            text: shareOpts.text,
+            fileName: shareOpts.fileName,
+          });
+          return;
+        }
+        throw offscreenErr;
+      }
     } catch (err) {
       if (!err?.message?.toLowerCase().includes('cancel')) {
         console.error('Share failed:', err);
+        if (typeof window !== 'undefined' && typeof window.alert === 'function') {
+          window.alert('Could not generate the share image. Please try again.');
+        }
       }
     } finally {
       setIsSharing(false);
@@ -792,6 +842,17 @@ const WeightLossLeaderboard = forwardRef(({ apiBaseUrl, topN = 10, userId, email
               <span className="truncate max-w-[6.5rem]">{buttonLabel}</span>
             </button>
           </header>
+
+          {showLabelFilter && (
+            <LeaderboardLabelFilter
+              options={labelOptions}
+              value={selectedLabelId}
+              tone="emerald"
+              onChange={(next) => {
+                setSelectedLabelId(next || noLabelValue);
+              }}
+            />
+          )}
 
           {showFilterPanel && (
             <div

@@ -12,7 +12,7 @@ import {
   isKeepAlivePanelActive,
 } from '../domain/navKeepAlive';
 
-export default function KeepAlivePanel({
+function KeepAlivePanel({
   pageId,
   activeOverlayPage,
   className,
@@ -59,3 +59,20 @@ export default function KeepAlivePanel({
     </div>
   );
 }
+
+// Skip re-rendering hidden keep-alive panels while the user interacts with Home
+// or switches between other tabs. When a panel becomes active again, this returns
+// false so it immediately renders with the latest props/children.
+export default React.memo(KeepAlivePanel, (prevProps, nextProps) => {
+  const prevActive = isKeepAlivePanelActive(prevProps.activeOverlayPage, prevProps.pageId);
+  const nextActive = isKeepAlivePanelActive(nextProps.activeOverlayPage, nextProps.pageId);
+  if (!prevActive && !nextActive) {
+    return true;
+  }
+  return (
+    prevActive === nextActive
+    && prevProps.pageId === nextProps.pageId
+    && prevProps.className === nextProps.className
+    && prevProps.children === nextProps.children
+  );
+});

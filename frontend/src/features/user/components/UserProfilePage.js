@@ -9,6 +9,7 @@
 //   3. Transformation photos (Left / Centre / Right — same as onboarding; do not update avatar)
 //   4. Settings  (auto camera toggle)
 //   5. Account actions (recover, sign out, delete account)
+// Go Premium sits on the green title row, not in Account.
 //
 // Lead pre-fill: on first load, if the profile has no name or phone and the
 // user has a phone number from auth, the app checks for a counselling lead
@@ -52,7 +53,6 @@ import { deriveWeightGoalMode } from '../../weight/services/weightFormService';
 import DeleteAccountModal from './DeleteAccountModal';
 import ChangeProfilePhotoModal from './ChangeProfilePhotoModal';
 import ProfilePhotoViewer from './picture/ProfilePhotoViewer';
-import CoachSelfieVideoSection from './profile/CoachSelfieVideoSection';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { invalidateHasTeamMembersCache } from '../../team/services/teamSearchService';
 import {
@@ -96,6 +96,12 @@ import {
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
 import { looksLikeEmail } from '../domain/onboardingEmail';
+import { EMAIL_OTP_LENGTH } from '../domain/otpLength';
+import useOtpInput from '../hooks/useOtpInput';
+import OtpInputCells from '../../../shared/components/OtpInputCells.jsx';
+import GoPremiumButton from '../../payments/components/GoPremiumButton';
+import { PremiumAvatarRing, PremiumCrownMark } from '../../payments/components/PremiumBadge';
+import usePremiumStatus from '../../payments/hooks/usePremiumStatus';
 import { buildHomePlanStatus } from '../../payments/domain/homePlanStatus.rules';
 import useReportAccess from '../../reports/hooks/useReportAccess';
 import { AdminGbpListingButton } from '../../gbp-listing';
@@ -132,26 +138,36 @@ const UserProfilePage = ({
   onProfileUpdate,
   /** null = fail-open; object = Admin Config page-access map */
   allowedPages = null,
+  /** Bumped after Home weight save / profile photo so Current + marathon refresh. */
+  refreshKey = 0,
 }) => {
   const form = useProfileForm({ userId: user?.id || Session.getDbUserId() || null });
   const formRef = useRef(form);
   formRef.current = form;
   const loadedUserIdRef = useRef(null);
   const resolvedUserId = user?.id ?? user?._id ?? user?.UserId ?? user?.userId ?? form.userId ?? Session.getDbUserId() ?? null;
-  const profileUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
-  const trialAccess = useReportAccess(profileUserId);
-  const onTrial = trialAccess.access === 'trial';
+  const premiumUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const {
+    premium: isPremiumMember,
+    daysLeft: premiumDaysLeft,
+    expiresAtDisplay: premiumExpiresAtDisplay,
+    refresh: refreshPremium,
+  } = usePremiumStatus(premiumUserId);
+  const trialAccess = useReportAccess(isPremiumMember ? null : premiumUserId);
+  const onTrial = !isPremiumMember && trialAccess.access === 'trial';
   const planStatus = buildHomePlanStatus({
+    premium: isPremiumMember,
     trial: onTrial,
-    daysLeft: trialAccess.daysLeft,
-    expiresAtDisplay: trialAccess.expiresAtDisplay,
+    daysLeft: isPremiumMember ? premiumDaysLeft : trialAccess.daysLeft,
+    expiresAtDisplay: isPremiumMember
+      ? premiumExpiresAtDisplay
+      : trialAccess.expiresAtDisplay,
   });
   const transformationPhotos = useTransformationPhotos();
   const [profileImagePreview, setProfileImagePreview] = useState(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [avatarVersion, setAvatarVersion] = useState(getAvatarDisplayVersion);
   const [latestWeight, setLatestWeight] = useState(null);
-  const [initialWeight, setInitialWeight] = useState(null);
   const [initialWeightDate, setInitialWeightDate] = useState(null);
   const [marathonWeightComparison, setMarathonWeightComparison] = useState(null);
   const [coachName, setCoachName] = useState('');
@@ -251,8 +267,6 @@ const UserProfilePage = ({
   const emailKycRef = useRef(null);
   const [showChangePhotoModal, setShowChangePhotoModal] = useState(false);
   const [showPhotoViewer, setShowPhotoViewer] = useState(false);
-  const [photoViewerPage, setPhotoViewerPage] = useState(0);
-  const [coachSelfieVideoUrl, setCoachSelfieVideoUrl] = useState(null);
   const [startPhotoRecrop, setStartPhotoRecrop] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [leadPreFilled, setLeadPreFilled] = useState(false); // true once we've pre-filled from lead
@@ -354,12 +368,16 @@ const UserProfilePage = ({
         bodyMetrics: (preserveDraft && currentForm?.bodyMetrics) ? currentForm.bodyMetrics : (data?.bodyMetrics || null),
         recoveredHealthIssues: keepDraftIssues ? draftIssues : serverIssues,
         serverRecoveredHealthIssues: serverIssues,
+        initialWeight: (preserveDraft && currentForm?.initialWeight)
+          ? currentForm.initialWeight
+          : (data?.initialWeight != null ? String(data.initialWeight) : ''),
       };
 
       form.reload(profileData, { preserveDraft });
       gatedBaselineRef.current = gatedSnapshotFromProfile({
         ...profileData,
         phoneNumber: profileData.phone,
+        initialWeight: data?.initialWeight != null ? data.initialWeight : null,
         hasProfileImage: Boolean(
           data?.profileImage
           || data?.avatarUrl
@@ -379,7 +397,6 @@ const UserProfilePage = ({
       setPendingProfileChange(null);
       setProfileChangeOtpMeta(null);
       setLatestWeight(data?.latestWeight ? parseFloat(data.latestWeight) : null);
-      setInitialWeight(data?.initialWeight != null ? parseFloat(data.initialWeight) : null);
       setInitialWeightDate(data?.initialWeightDate || null);
       const comparisonFromServer = data?.marathonWeightComparison || null;
       setMarathonWeightComparison(comparisonFromServer);
@@ -427,11 +444,6 @@ const UserProfilePage = ({
               : null;
 
       setProfileImagePreview(savedProfileImage);
-      setCoachSelfieVideoUrl(
-        typeof data?.coachSelfieVideoUrl === 'string' && data.coachSelfieVideoUrl.trim()
-          ? data.coachSelfieVideoUrl
-          : null,
-      );
       // Stop spinner as soon as core profile is ready — do not wait on counselling.
       setIsLoading(false);
       return profileData;
@@ -524,6 +536,15 @@ const UserProfilePage = ({
     }
     setIsLoading(false);
   }, [sessionEmail, sessionUserId, loadProfile]);
+
+  // Home weight save bumps refreshKey — re-fetch so Current Weight + marathon Today match.
+  const prevRefreshKeyRef = useRef(refreshKey);
+  useEffect(() => {
+    if (refreshKey === prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+    if (!sessionEmail && !sessionUserId) return;
+    loadProfile({ cacheBust: true, preserveDraft: true }).catch(() => {});
+  }, [refreshKey, sessionEmail, sessionUserId, loadProfile]);
 
   const finishSaveSuccess = useCallback(async ({ data, payload, photoExtras }) => {
     if (payload.bodyFat != null) {
@@ -1076,30 +1097,41 @@ const UserProfilePage = ({
   return (
     <div className="min-h-full bg-gray-50 pb-8">
       {/* Page Header */}
-      <div className="px-4 pt-4 pb-6 bg-gradient-to-r from-green-600 to-green-700">
+      <div className={`px-4 pt-4 pb-6 ${
+        isPremiumMember
+          ? 'bg-[#E3F2FD]'
+          : 'bg-gradient-to-r from-green-600 to-green-700'
+      }`}>
         <div className="mb-4 flex items-center gap-3">
           <TouchFeedbackButton
             onClick={onBack}
-            className="p-2 rounded-full transition-colors text-white hover:bg-green-700"
+            className={`p-2 rounded-full transition-colors ${
+              isPremiumMember ? 'text-sky-950 hover:bg-sky-200/80' : 'text-white hover:bg-green-700'
+            }`}
             ariaLabel="Back"
           >
             <ArrowLeft className="w-5 h-5" />
           </TouchFeedbackButton>
-          <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-white">My Profile</h1>
+          <h1 className={`min-w-0 flex-1 truncate text-lg font-bold ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>My Profile</h1>
+          <GoPremiumButton
+            userId={premiumUserId}
+            isPremium={isPremiumMember}
+            onPremiumCheck={refreshPremium}
+            allowedPages={allowedPages}
+          />
         </div>
 
         {/* Avatar — tap photo to view; Edit badge to change */}
         <div className="flex items-center gap-4">
           <span className="relative inline-flex shrink-0">
-            <div className="relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg border-[3px] border-white">
+            <PremiumAvatarRing enabled={isPremiumMember}>
+            <div className={`relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg ${isPremiumMember ? '' : 'border-[3px] border-white'}`}>
               <TouchFeedbackButton
                 type="button"
                 onClick={() => {
                   if (isUploadingPhoto || isSaving) return;
-                  if (hasDisplayAvatar || coachSelfieVideoUrl) {
-                    setPhotoViewerPage(0);
-                    setShowPhotoViewer(true);
-                  } else setShowChangePhotoModal(true);
+                  if (hasDisplayAvatar) setShowPhotoViewer(true);
+                  else setShowChangePhotoModal(true);
                 }}
                 disabled={isUploadingPhoto || isSaving}
                 className="w-full h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-70"
@@ -1137,17 +1169,21 @@ const UserProfilePage = ({
                 {isUploadingPhoto ? '…' : 'Edit'}
               </TouchFeedbackButton>
             </div>
+            </PremiumAvatarRing>
+            {isPremiumMember ? <PremiumCrownMark size="lg" /> : null}
           </span>
           <div className="flex-1 min-w-0">
-            <p className="text-xl font-bold truncate text-white">{displayName}</p>
-            <p className="text-sm truncate text-green-100">{accountEmail || user?.email}</p>
+            <p className={`text-xl font-bold truncate ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>{displayName}</p>
+            <p className={`text-sm truncate ${isPremiumMember ? 'text-sky-700' : 'text-green-100'}`}>{accountEmail || user?.email}</p>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               {planStatus?.daysLabel ? (
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${planStatus.urgent
                       ? 'bg-red-50 border-red-300 text-red-700'
-                      : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                    }`}
+                      : isPremiumMember
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  }`}
                   title={planStatus.endsOn || undefined}
                   data-testid="profile-plan-days"
                 >
@@ -1175,12 +1211,20 @@ const UserProfilePage = ({
                 </span>
               )}
               {coachName && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/20 text-white border-white/40">
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
+                  isPremiumMember
+                    ? 'bg-white text-sky-950 border-sky-300'
+                    : 'bg-white/20 text-white border-white/40'
+                }`}>
                   Sponsor: {coachName}
                 </span>
               )}
               {idealCoachName && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/20 text-white border-white/40">
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
+                  isPremiumMember
+                    ? 'bg-white text-sky-950 border-sky-300'
+                    : 'bg-white/20 text-white border-white/40'
+                }`}>
                   Coach: {idealCoachName}
                 </span>
               )}
@@ -1192,17 +1236,6 @@ const UserProfilePage = ({
 
       {/* Page Content */}
       <div className="px-4 -mt-2 space-y-4">
-        <CoachSelfieVideoSection
-          userId={resolvedUserId}
-          email={accountEmail}
-          videoUrl={coachSelfieVideoUrl}
-          disabled={isSaving || isUploadingPhoto || isLoading}
-          onVideoUrlChange={setCoachSelfieVideoUrl}
-          onPlay={() => {
-            setPhotoViewerPage(1);
-            setShowPhotoViewer(true);
-          }}
-        />
         {/* Profile Form Card */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-100">
@@ -1330,9 +1363,12 @@ const UserProfilePage = ({
                 <IdealWeightCards
                   height={form.height}
                   latestWeight={latestWeight}
-                  initialWeight={initialWeight}
+                  initialWeight={form.initialWeight}
                   initialWeightDate={initialWeightDate}
                   marathonWeightComparison={marathonWeightComparison}
+                  editableInitialWeight={unifiedSaveOtp}
+                  onInitialWeightChange={form.setInitialWeight}
+                  disabled={isSaving || isUploadingPhoto}
                 />
               </div>
             )}
@@ -1471,7 +1507,7 @@ const UserProfilePage = ({
             <h2 className="text-sm font-semibold text-gray-700">Account</h2>
           </div>
           <div className="divide-y divide-gray-100">
-            <AdminGbpListingButton userId={profileUserId} userRole={userRole} />
+            <AdminGbpListingButton userId={premiumUserId} userRole={userRole} />
             <TouchFeedbackButton
               onClick={() => {
                 setEmailKycMode('recover');
@@ -1524,8 +1560,6 @@ const UserProfilePage = ({
       <ProfilePhotoViewer
         isOpen={showPhotoViewer}
         src={displayAvatarSrc}
-        videoUrl={coachSelfieVideoUrl}
-        initialPage={photoViewerPage}
         alt={displayName}
         onClose={() => setShowPhotoViewer(false)}
         onRecrop={() => {

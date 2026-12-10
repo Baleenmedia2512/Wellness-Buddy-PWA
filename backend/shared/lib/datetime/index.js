@@ -22,6 +22,7 @@ export {
   normalizeActivityCreatedAt,
   normalizeFoodCreatedAt,
   resolveFoodTimestamp,
+  filterActivityRowsByCalendarDateRange,
   filterFoodRowsByCalendarDay,
   filterFoodRowsByCalendarDateRange,
   LEGACY_STORAGE_TIMEZONE,

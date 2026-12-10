@@ -477,3 +477,21 @@ registerFlag({
   description: 'Member website-display consent checkbox + OTP in the app. No longer gates the public coach website: What We Say / What We Do show coach-verified content for the coach, uplines and full downline regardless of this flag.',
   defaultEnabled: true,
 });
+
+registerFlag({
+  name: 'ff.activity-report-labels',
+  owner: '@principal-eng',
+  createdAt: '2026-12-07',
+  removeBy: '2027-06-07',
+  description: 'Activity Report Labels: coach/co-coach named member groups; report people = label ∩ Direct/Full. When ON, skips global Activity Report hide filtering (labels replace that model). Kill switch.',
+  defaultEnabled: true,
+});
+
+registerFlag({
+  name: 'ff.repository',
+  owner: '@principal-eng',
+  createdAt: '2026-12-08',
+  removeBy: '2027-06-08',
+  description: 'Repository nav: admin upload of shared materials (PDF/video/docs) to FTP; team view/download by hierarchy + community position. Upload is admin-only for now (premium coach upload later). Kill switch.',
+  defaultEnabled: true,
+});

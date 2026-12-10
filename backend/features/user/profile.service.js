@@ -50,7 +50,6 @@ import { resolveSponsorAndIdealCoach } from '../../utils/sponsorCoachResolution.
 import * as weightRepo from '../weight/weight.repository.js';
 import { resolveMarathonWeightComparison } from '../marathon/domain/marathonWeightComparison.service.js';
 import { persistAvatarKey, avatarUrlForKey, r2AvatarsEnabled } from './avatar-storage.service.js';
-import { playbackUrlForCoachSelfie } from './coach-selfie-video.service.js';
 import { isMileswebStorageEnabled } from '../../shared/lib/milesweb/config.js';
 import {
   resolveIncomingAvatarDataUri,
@@ -73,7 +72,10 @@ import {
 } from './domain/heightChange.rules.js';
 import { getWorkingPhysicalCentre } from '../nutrition-centers/workingPhysicalCentre.service.js';
 import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js';
-import { herbalifeDateToSql, normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
+import {
+  herbalifeDateToSql,
+  normalizeProfileIntroPatch,
+} from './domain/profileIntro.rules.js';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
   DEFAULT_COMMUNITY_POSITION_CODE,
@@ -93,8 +95,58 @@ import {
   isUnifiedProfileChangeOtpActive,
   stripGatedChangesFromInput,
 } from './domain/profileChange.rules.js';
+import {
+  parseInitialWeightKg,
+  resolveEffectiveInitialWeight,
+  validateInitialWeightKg,
+} from './domain/initialWeight.rules.js';
 
 const notFound = () => ({ httpStatus: 404, body: { success: false, message: 'User not found' } });
+
+/**
+ * Display Initial Weight: coach-approved override wins; else weight at join / oldest log.
+ * @param {number} userId
+ * @param {string|null|undefined} herbalifeJoinedOn
+ * @returns {Promise<{ weightKg: number|null, date: unknown }>}
+ */
+export async function loadEffectiveInitialWeightForGating(userId, herbalifeJoinedOn = null) {
+  return loadEffectiveInitialWeight(userId, herbalifeJoinedOn);
+}
+
+async function loadEffectiveInitialWeight(userId, herbalifeJoinedOn = null) {
+  const [overrideKg, initialWeightRow] = await Promise.all([
+    repo.getInitialWeightOverrideKg(userId),
+    repo.getInitialWeight(userId),
+  ]);
+  let computedKg = initialWeightRow?.Weight != null ? parseFloat(initialWeightRow.Weight) : null;
+  let computedDate = initialWeightRow?.CreatedAt || null;
+
+  const communityJoinDate = herbalifeDateToSql(herbalifeJoinedOn);
+  if (communityJoinDate) {
+    try {
+      const joinedWeight = await repo.getWeightAtCommunityJoin(userId, communityJoinDate);
+      if (joinedWeight?.weightKg != null) {
+        computedKg = joinedWeight.weightKg;
+        computedDate = joinedWeight.date;
+      }
+    } catch (err) {
+      logger.warn('[profile] community join weight lookup failed', {
+        userId,
+        message: err?.message,
+      });
+    }
+  }
+
+  const resolved = resolveEffectiveInitialWeight({
+    overrideKg,
+    computedKg,
+    computedDate,
+  });
+  return {
+    weightKg: resolved.weightKg,
+    date: resolved.date,
+  };
+}
 
 /** Drop both email- and userId-keyed profile caches (clients often GET by userId). */
 function clearProfileCaches({ email, userId } = {}) {
@@ -119,9 +171,8 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
     : await repo.getProfile(email);
   if (!user) return notFound();
 
-  const [latestWeight, initialWeightRow, latestBodyMetricsCard, sponsorIdeal, latestWeightBodyFatResolved, teamCodeFields, bcmReviewFields] = await Promise.all([
+  const [latestWeight, latestBodyMetricsCard, sponsorIdeal, latestWeightBodyFatResolved, teamCodeFields, bcmReviewFields] = await Promise.all([
     repo.getLatestWeight(user.UserId),
-    repo.getInitialWeight(user.UserId),
     findLatestLinkedBodyMetricsCard(user.UserId),
     resolveSponsorAndIdealCoach(user.UserId, { viewerUserId: user.UserId }),
     repo.getLatestWeightBodyFat(user.UserId),
@@ -174,8 +225,6 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   const latestWeightKg = Number.isFinite(weightFromRecord) && weightFromRecord > 0
     ? weightFromRecord
     : (Number.isFinite(cardWeight) ? cardWeight : null);
-  let initialWeightKg = initialWeightRow?.Weight != null ? parseFloat(initialWeightRow.Weight) : null;
-  let initialWeightDate = initialWeightRow?.CreatedAt || null;
   const latestWeightBodyFat = hasValidBodyFatPercent(latestWeightBodyFatResolved)
     ? latestWeightBodyFatResolved
     : (latestWeight?.BodyFat != null ? parseFloat(latestWeight.BodyFat) : null);
@@ -348,21 +397,12 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
     });
   }
 
-  const communityJoinDate = herbalifeDateToSql(profileIntro?.herbalifeJoinedOn);
-  if (communityJoinDate) {
-    try {
-      const joinedWeight = await repo.getWeightAtCommunityJoin(user.UserId, communityJoinDate);
-      if (joinedWeight?.weightKg != null) {
-        initialWeightKg = joinedWeight.weightKg;
-        initialWeightDate = joinedWeight.date;
-      }
-    } catch (err) {
-      logger.warn('[profile] community join weight lookup failed', {
-        userId: user.UserId,
-        message: err?.message,
-      });
-    }
-  }
+  const effectiveInitial = await loadEffectiveInitialWeight(
+    user.UserId,
+    profileIntro?.herbalifeJoinedOn,
+  );
+  const initialWeightKg = effectiveInitial.weightKg;
+  const initialWeightDate = effectiveInitial.date;
 
   // Onboarding identity uses team_table.UserName only. A BCM card name must
   // not skip the name gate for users who still have a placeholder login name.
@@ -431,7 +471,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         profilePicSnooze: user.profile_pic_snooze || null,
         latestWeight: latestWeightKg,
         initialWeight: Number.isFinite(initialWeightKg) ? initialWeightKg : null,
-        initialWeightDate,
+        initialWeightDate: initialWeightDate || null,
         latestWeightBodyFat: resolvedWeightBodyFat,
         bodyFat: resolvedProfileBodyFat,
         latestBmr,
@@ -461,8 +501,6 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
           preferR2: preferTransformR2,
           resolveR2Url: resolveTransformUrl,
         }),
-        // Optional. Older apps ignore this field. Null until a 30s selfie is saved.
-        coachSelfieVideoUrl: await resolveCoachSelfiePlaybackUrl(user.UserId),
         // Phone lead created from coach BCM — Complete Profile should open once for review.
         isBcmLead: String(entryUser || '') === 'Body Parameters Card'
           || Boolean(latestBodyMetricsCard?.id),
@@ -477,22 +515,11 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   return result;
 }
 
-async function resolveCoachSelfiePlaybackUrl(userId) {
-  try {
-    return await playbackUrlForCoachSelfie(userId);
-  } catch (err) {
-    logger.warn('[profile] coach selfie video lookup skipped', {
-      userId,
-      message: err?.message || String(err),
-    });
-    return null;
-  }
-}
-
 function buildProfileUpdate({
   name, height, dietType, phoneNumber, profileImage, gender, weightGoalMode, physicalActivityLevel, communityId, timezoneIana,
   age, dateOfBirth, visceralFat, bodyAge, chestCm, waistCm, hipCm, recoveredHealthIssues,
   transformationPhotos, existingTransformationPhotos,
+  initialWeight = undefined,
   skipProfileImageBase64 = false,
 }) {
   const updateData = {};
@@ -500,6 +527,10 @@ function buildProfileUpdate({
   let avatarDataUri = null;
   if (name != null) updateData.UserName = name;
   if (height != null) updateData.Height = parseFloat(height);
+  if (initialWeight !== undefined) {
+    const kg = parseInitialWeightKg(initialWeight);
+    if (kg != null) updateData.InitialWeightKg = kg;
+  }
   if (dietType != null && VALID_DIETS.includes(dietType)) updateData.DietType = dietType;
   if (gender != null && ['Male', 'Female'].includes(gender)) {
     updateData.Gender = gender;
@@ -600,6 +631,7 @@ export async function updateProfile(input) {
     eventLevel = undefined,
     profileIntro = undefined,
     recoveredHealthIssues = undefined,
+    initialWeight = undefined,
     appVersion = null,
     skipOtp = false,
   } = input;
@@ -718,6 +750,24 @@ export async function updateProfile(input) {
     }
   }
 
+  // Initial weight edits require unified Save coach approval (or skipOtp after approve).
+  // Older clients that somehow send the key without the unified path are ignored.
+  let appliedInitialWeight = undefined;
+  if (initialWeight !== undefined) {
+    const check = validateInitialWeightKg(initialWeight);
+    if (!check.valid) {
+      throw new ValidationError(400, check.message);
+    }
+    if (unifiedProfileChange || skipOtp) {
+      appliedInitialWeight = check.value;
+    } else {
+      logger.info('[profile/update] ignored initialWeight without unified coach approval path', {
+        userId,
+        appVersion: appVersion || null,
+      });
+    }
+  }
+
   let deferredGatedChangeKeys = [];
   if (unifiedProfileChange && !skipOtp) {
     let existingIntro = {};
@@ -726,9 +776,14 @@ export async function updateProfile(input) {
     } catch {
       existingIntro = {};
     }
+    const existingInitial = await loadEffectiveInitialWeight(
+      userId,
+      existingIntro?.herbalifeJoinedOn ?? profileIntro?.herbalifeJoinedOn,
+    );
     const existing = existingSnapshotFromUser(user, {
       profileIntro: existingIntro,
       hasProfileImage: Boolean(user.ProfileImage),
+      initialWeight: existingInitial.weightKg,
     });
     const incoming = extractGatedIncoming({
       phoneNumber,
@@ -743,6 +798,7 @@ export async function updateProfile(input) {
       herbalifeJoinedOn: profileIntro?.herbalifeJoinedOn,
       aboutMe: profileIntro?.aboutMe,
       qualification: profileIntro?.qualification,
+      initialWeight: appliedInitialWeight,
     });
     // While-entering / first fills save immediately on this POST.
     // Profile UI still batches first fills + later changes into coach approval
@@ -767,6 +823,7 @@ export async function updateProfile(input) {
         herbalifeJoinedOn: profileIntro?.herbalifeJoinedOn,
         aboutMe: profileIntro?.aboutMe,
         qualification: profileIntro?.qualification,
+        initialWeight: appliedInitialWeight,
       }, classified.changedKeys);
       phoneNumber = stripped.phoneNumber;
       height = stripped.height;
@@ -778,6 +835,7 @@ export async function updateProfile(input) {
       eventTranslation = stripped.eventTranslation;
       profileIntro = stripped.profileIntro;
       profileImage = stripped.profileImage;
+      appliedInitialWeight = stripped.initialWeight;
       logger.info('[profile/update] deferred gated profile changes to unified OTP', {
         userId,
         changedKeys: classified.changedKeys,
@@ -814,6 +872,7 @@ export async function updateProfile(input) {
     communityId: appliedCommunityId,
     recoveredHealthIssues,
     profileImage,
+    initialWeight: appliedInitialWeight,
     existingTransformationPhotos: user.transformation_photos,
     skipProfileImageBase64,
   });
@@ -836,16 +895,31 @@ export async function updateProfile(input) {
       await repo.updateUserById(userId, updateData);
     } catch (colErr) {
       const msg = String(colErr?.message || colErr || '');
-      if (!/DateOfBirth|Unknown column|1054|column/i.test(msg) || updateData.DateOfBirth === undefined) {
+      const missingDob = /DateOfBirth/i.test(msg) && updateData.DateOfBirth !== undefined;
+      const missingInitialWeight = /InitialWeightKg/i.test(msg)
+        && updateData.InitialWeightKg !== undefined;
+      if (!/Unknown column|1054|column/i.test(msg) || (!missingDob && !missingInitialWeight)) {
         throw colErr;
       }
-      // Pre-migration: still save Age (and other fields) when DateOfBirth column is absent.
-      const { DateOfBirth: _omitDob, ...withoutDob } = updateData;
-      if (Object.keys(withoutDob).length === 0) {
-        logger.warn('[profile/update] DateOfBirth column missing; DOB not saved', { userId });
+      // Pre-migration: still save other fields when optional columns are absent.
+      const {
+        DateOfBirth: _omitDob,
+        InitialWeightKg: _omitInitial,
+        ...withoutOptional
+      } = updateData;
+      if (Object.keys(withoutOptional).length === 0) {
+        logger.warn('[profile/update] optional column missing; field not saved', {
+          userId,
+          missingDob,
+          missingInitialWeight,
+        });
       } else {
-        await repo.updateUserById(userId, withoutDob);
-        logger.warn('[profile/update] DateOfBirth column missing; saved other fields', { userId });
+        await repo.updateUserById(userId, withoutOptional);
+        logger.warn('[profile/update] optional column missing; saved other fields', {
+          userId,
+          missingDob,
+          missingInitialWeight,
+        });
       }
     }
     logger.info('[profile/update] database update result', {

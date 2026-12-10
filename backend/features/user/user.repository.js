@@ -4,13 +4,7 @@
  */
 import { getMysqlClient } from '../../utils/mysqlClient.js';
 import { getPrisma } from '../../shared/lib/prisma.js';
-import { nowUtc, utcInstantToLegacyIstWallStorage, IANA_IST, shiftDateYmd } from '../../shared/lib/datetime/index.js';
-import {
-  applyBeforeDayFilter,
-  applyDayFilterWidened,
-  applySinceDayStartFilter,
-} from '../../shared/lib/datetime/applyDayFilter.js';
-import { resolveInitialWeightAtCommunityJoin } from './domain/initialWeight.rules.js';
+import { nowUtc, utcInstantToLegacyIstWallStorage, IANA_IST } from '../../shared/lib/datetime/index.js';
 import { buildCardPatchFromProfile } from '../body-parameters-card/domain/sync.rules.js';
 import { findLatestCardForProfileSync } from '../body-parameters-card/data/card.repo.js';
 import { buildAdoptProfileMetricsPatch } from './domain/onboardingEmail.rules.js';
@@ -463,9 +457,8 @@ export async function getLatestWeight(userId) {
 }
 
 /**
- * First (oldest) weight record. Profile uses this only when the member has
- * no community join date. With a join date, Initial Weight comes from
- * {@link getWeightAtCommunityJoin}.
+ * First (oldest) weight record for a user — becomes their Initial Weight.
+ * Later uploads must not change this value.
  * @param {number|string} userId
  * @returns {Promise<object|null>}
  */
@@ -498,81 +491,6 @@ export async function getInitialWeight(userId) {
     return null;
   }
   return Array.isArray(data) && data.length > 0 ? data[0] : null;
-}
-
-async function selectWeightsAroundJoin(userId, applyBounds) {
-  const db = getMysqlClient();
-  const selectCols = 'ID, Weight, CreatedAt';
-  const run = (withDeletedFilter) => {
-    let query = db
-      .from('weight_records_table')
-      .select(selectCols)
-      .eq('UserId', userId);
-    if (withDeletedFilter) {
-      query = query.or('IsDeleted.is.null,IsDeleted.eq.false,IsDeleted.eq.0');
-    }
-    return applyBounds(query);
-  };
-
-  let result = await run(true);
-  if (result.error && isMissingIsDeletedColumn(result.error)) {
-    console.warn('[user.repo] getWeightAtCommunityJoin: IsDeleted missing — retrying without soft-delete filter');
-    result = await run(false);
-  }
-  if (result.error) {
-    console.warn('[user.repo] getWeightAtCommunityJoin failed:', result.error.message);
-    return [];
-  }
-  return Array.isArray(result.data) ? result.data : [];
-}
-
-function toJoinInitialWeight(picked) {
-  if (!picked || !Number.isFinite(picked.weightKg)) return null;
-  return { weightKg: picked.weightKg, date: picked.date };
-}
-
-/**
- * Weight that belongs to the member's community join date.
- * The returned date is the join date, including for members who already
- * logged weight on a different day.
- * @param {number|string} userId
- * @param {string} joinDateYmd `YYYY-MM-DD`
- * @returns {Promise<{ weightKg: number, date: string }|null>}
- */
-export async function getWeightAtCommunityJoin(userId, joinDateYmd) {
-  const uid = Number.parseInt(String(userId), 10);
-  const joinDate = String(joinDateYmd || '').trim();
-  if (!Number.isFinite(uid) || uid < 1 || !/^\d{4}-\d{2}-\d{2}$/.test(joinDate)) return null;
-
-  const onDayRows = await selectWeightsAroundJoin(uid, (query) => (
-    applyDayFilterWidened(query, 'CreatedAt', joinDate, IANA_IST)
-      .order('CreatedAt', { ascending: true })
-      .limit(100)
-  ));
-  const onDay = resolveInitialWeightAtCommunityJoin(joinDate, onDayRows);
-  if (onDay?.matchedOn === 'day') return toJoinInitialWeight(onDay);
-
-  const beforeUpper = shiftDateYmd(joinDate, 1, IANA_IST);
-  const beforeRows = await selectWeightsAroundJoin(uid, (query) => (
-    applyBeforeDayFilter(query, 'CreatedAt', beforeUpper, IANA_IST)
-      .order('CreatedAt', { ascending: false })
-      .limit(100)
-  ));
-  const before = resolveInitialWeightAtCommunityJoin(joinDate, beforeRows);
-  if (before?.matchedOn === 'day' || before?.matchedOn === 'before') {
-    return toJoinInitialWeight(before);
-  }
-
-  const afterRows = await selectWeightsAroundJoin(uid, (query) => (
-    applySinceDayStartFilter(query, 'CreatedAt', joinDate, IANA_IST)
-      .order('CreatedAt', { ascending: true })
-      .limit(100)
-  ));
-  const after = resolveInitialWeightAtCommunityJoin(joinDate, afterRows);
-  if (after?.matchedOn === 'day' || after?.matchedOn === 'after') {
-    return toJoinInitialWeight(after);
-  }
-  return null;
 }
 
 /**
@@ -665,46 +583,6 @@ export async function updateUserByEmail(email, updateData) {
     .select('UserId');
   if (error) throw error;
   return data || [];
-}
-
-function isMissingCoachSelfieColumn(error) {
-  return /CoachSelfieVideoPath/i.test(String(error?.message || error || ''));
-}
-
-/**
- * Storage path for the 30s selfie-with-coach clip. Null when unset or the
- * column has not been migrated yet.
- * @param {string|number} userId
- * @returns {Promise<string|null>}
- */
-export async function getCoachSelfieVideoPath(userId) {
-  try {
-    const row = await findByUserId(userId, '"CoachSelfieVideoPath"');
-    const path = row?.CoachSelfieVideoPath;
-    return typeof path === 'string' && path.trim() ? path.trim() : null;
-  } catch (err) {
-    if (isMissingCoachSelfieColumn(err)) return null;
-    throw err;
-  }
-}
-
-/**
- * @param {string|number} userId
- * @param {string|null} path
- */
-export async function setCoachSelfieVideoPath(userId, path) {
-  try {
-    await updateUserById(userId, { CoachSelfieVideoPath: path });
-  } catch (err) {
-    if (isMissingCoachSelfieColumn(err)) {
-      const missing = new Error(
-        'Profile video storage is not ready. Run backend/migrations/add_coach_selfie_video_path.sql',
-      );
-      missing.status = 503;
-      throw missing;
-    }
-    throw err;
-  }
 }
 
 export async function updateUserById(userId, updateData) {
@@ -879,6 +757,25 @@ export async function setEventProfilePreferences(userId, prefs = {}) {
 }
 
 const INTRO_COLUMNS = 'ProfessionalTitle, InstagramUrl, YoutubeUrl, LinkedinUrl, HerbalifeJoinedOn, AboutMe, Qualification, Languages';
+
+/**
+ * Soft-load coach-approved Initial Weight override (column may be missing pre-migration).
+ * @param {number} userId
+ * @returns {Promise<number|null>}
+ */
+export async function getInitialWeightOverrideKg(userId) {
+  try {
+    const row = await findByUserId(userId, '"InitialWeightKg"');
+    const raw = row?.InitialWeightKg;
+    if (raw == null || raw === '') return null;
+    const n = parseFloat(raw);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch (err) {
+    const msg = String(err?.message || err || '');
+    if (/InitialWeightKg|Unknown column|1054|column/i.test(msg)) return null;
+    throw err;
+  }
+}
 
 /**
  * Soft-load DateOfBirth (column may be missing pre-migration).
@@ -1297,4 +1194,28 @@ export async function getUserContextData(userId) {
       .order('"CreatedAt"', { ascending: false })
       .limit(3),
   ]);
+}
+
+/**
+ * Earliest weight record on or after the user's community join date (`YYYY-MM-DD`).
+ */
+export async function getWeightAtCommunityJoin(userId, communityJoinDate) {
+  const uid = Number.parseInt(String(userId), 10);
+  if (!Number.isFinite(uid) || uid < 1 || !communityJoinDate) return null;
+
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from('weight_records_table')
+    .select('Weight, CreatedAt')
+    .eq('UserId', uid)
+    .or('IsDeleted.is.null,IsDeleted.eq.false,IsDeleted.eq.0')
+    .gte('CreatedAt', `${String(communityJoinDate).slice(0, 10)} 00:00:00`)
+    .order('CreatedAt', { ascending: true })
+    .limit(1);
+
+  if (error || !Array.isArray(data) || data.length === 0) return null;
+  const row = data[0];
+  const weightKg = row?.Weight != null ? parseFloat(row.Weight) : null;
+  if (!Number.isFinite(weightKg)) return null;
+  return { weightKg, date: row.CreatedAt || null };
 }

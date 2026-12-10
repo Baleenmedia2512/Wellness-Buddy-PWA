@@ -236,6 +236,14 @@ const REGISTRY = Object.freeze({
     description: 'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
   },
 
+  // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
+  'ff.go-premium': {
+    envKey:         'REACT_APP_FF_GO_PREMIUM',
+    storageKey:     'ff.go-premium',
+    defaultEnabled: true,
+    description:    'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
+  },
+
   // Create Event — event form plus update, delete, postpone, and cancel.
   'ff.create-event': {
     envKey: 'REACT_APP_FF_CREATE_EVENT',
@@ -301,6 +309,23 @@ const REGISTRY = Object.freeze({
     storageKey: 'ff.events-trial',
     defaultEnabled: true,
     description: 'Legacy Digital Portfolio trial/Premium gate for older apps. Create Event and Check-in stay open.',
+  },
+
+  // Activity Report Labels — named member groups for coaches/co-coaches.
+  // When ON: Label dropdown + CRUD; Mine/hide UI removed; report uses label ∩ Direct/Full.
+  'ff.activity-report-labels': {
+    envKey: 'REACT_APP_FF_ACTIVITY_REPORT_LABELS',
+    storageKey: 'ff.activity-report-labels',
+    defaultEnabled: true,
+    description: 'Activity Report Labels (coach/co-coach member groups) and Direct/Full-only team filter.',
+  },
+
+  // Repository — shared materials file manager. Upload admin-only for now.
+  'ff.repository': {
+    envKey: 'REACT_APP_FF_REPOSITORY',
+    storageKey: 'ff.repository',
+    defaultEnabled: true,
+    description: 'Repository nav: shared materials list/download; admin upload (100 MB pool).',
   },
 });
 
