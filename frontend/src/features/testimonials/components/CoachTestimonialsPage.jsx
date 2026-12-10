@@ -14,7 +14,7 @@ import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import {
   AlertCircle, ArrowLeft, CheckCircle, CircleDot, Clock, Crop, Heart, HelpCircle,
-  Images, Mail, Pencil, Plus, RefreshCw, Save, Share2, ShieldCheck, Trash2,
+  Images, Loader2, Mail, Pencil, Plus, RefreshCw, Save, Share2, ShieldCheck, Trash2,
   Upload, Users, Video, X,
 } from 'lucide-react';
 import CustomAlertModal from '../../../shared/components/CustomAlertModal';
@@ -3372,11 +3372,22 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
           )}
 
           {!showSearchLoading && !hasActiveSearch && (() => {
+            const isSubmittedRow = (row) => {
+              const t = row?.testimonial;
+              if (!t) return false;
+              const st = String(t.status || '').toLowerCase();
+              const vst = String(t.videoStatus || t.video_status || '').toLowerCase();
+              return (
+                st === 'verified' || st === 'pending' || st === 'rejected'
+                || Boolean(t.hasPendingOtp || t.otpPending || t.coachRejected)
+                || vst === 'verified' || vst === 'pending' || vst === 'rejected'
+              );
+            };
             const seen = new Set();
             const prioritized = [];
             const push = (row, teamScope, keyPrefix) => {
               const uid = row?.user?.userId;
-              if (!row || uid == null || seen.has(uid)) return;
+              if (!row || uid == null || seen.has(uid) || !isSubmittedRow(row)) return;
               seen.add(uid);
               prioritized.push({ row, teamScope, key: `${keyPrefix}-${uid}` });
             };
@@ -3389,7 +3400,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
             for (const row of filteredRows) {
               push(row, TEAM_SCOPES.TEAM, 'team');
             }
-            return prioritized.slice(0, TEAM_PAGE_SIZE).map(({ row, teamScope, key }) => (
+            return prioritized.map(({ row, teamScope, key }) => (
               <MemberCard
                 key={key}
                 row={row}
@@ -3407,10 +3418,23 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
             ));
           })()}
 
-          {!showSearchLoading && !hasActiveSearch && (totalMembers > TEAM_PAGE_SIZE || activePagination.hasMore) && (
-            <p className="py-3 text-center text-xs font-medium text-gray-400">
-              Search by name above to find other team members
-            </p>
+          {!showSearchLoading && !hasActiveSearch && activePagination.hasMore && (
+            <div ref={loadMoreSentinelRef} className="py-4 text-center">
+              {loadingMore ? (
+                <span className="inline-flex items-center gap-2 text-xs font-medium text-emerald-700">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading next 5 members...
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { void loadMoreTeam(); }}
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  Load next 5
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
