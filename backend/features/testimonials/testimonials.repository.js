@@ -743,11 +743,14 @@ export async function listForPublicPortfolio(coachId) {
     ...uplineRows.map((entry) => entry.row),
     ...downlineRows,
   ];
+<<<<<<< Updated upstream
   const likedIds = await getPortfolioLikedMemberIds(ownerId);
   for (const row of merged) {
     const uid = Number(row?.user?.UserId || row?.user?.userId);
     row.portfolioLiked = Number.isFinite(uid) && likedIds.has(uid);
   }
+=======
+>>>>>>> Stashed changes
   await attachEventYourCityToPortfolioRows(merged);
   return merged;
 }

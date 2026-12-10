@@ -61,8 +61,12 @@ function livingCityFromUser(user) {
   const raw = user?.EventYourCity ?? user?.eventYourCity ?? null;
   if (raw == null) return '';
   const trimmed = String(raw).trim();
+<<<<<<< Updated upstream
   if (!trimmed || /^other\s*city$/i.test(trimmed)) return '';
   return trimmed;
+=======
+  return trimmed || '';
+>>>>>>> Stashed changes
 }
 
 /**
