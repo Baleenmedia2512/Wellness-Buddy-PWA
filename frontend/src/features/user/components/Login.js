@@ -1,7 +1,9 @@
 // src/features/user/components/Login.js
-// Orchestrator — wires useAuthFlow + useOtpInput + useResendCountdown.
-// Signup consent: checkbox + Terms / Privacy links before OTP.
-// Acceptance is sent with verify-otp and stored on the new account.
+// Orchestrator — wires useAuthFlow + useOtpInput + useResendCountdown across:
+//   - Phone entry (existing users → 4-digit PIN, new users → SMS OTP)
+//   - 4-digit PIN login for existing users
+//   - SMS OTP verification + Create 4-digit PIN for new users
+//   - Forgot PIN / Reset PIN via email verification link (Android, iOS, and Web)
 import React, { useEffect, useState } from 'react';
 import TermsAndConditions from '../../../shared/components/TermsAndConditions';
 import PrivacyPolicy from '../../../shared/components/PrivacyPolicy';
@@ -15,6 +17,10 @@ import { focusInputForKeyboard } from '../../../shared/utils/focusInputForKeyboa
 import LoginBlobs from './login/LoginBlobs';
 import LoginEmailEntry from './login/LoginEmailEntry';
 import LoginOtpEntry from './login/LoginOtpEntry';
+import LoginPinEntry from './login/LoginPinEntry.jsx';
+import CreatePinStep from './login/CreatePinStep.jsx';
+import ForgotPinStep from './login/ForgotPinStep.jsx';
+import ResetPinStep from './login/ResetPinStep.jsx';
 
 const Login = ({ onSignIn, loading, error, onOtpVerified, forceOtpVerification }) => {
   const auth = useAuthFlow({ onOtpVerified });
@@ -46,21 +52,60 @@ const Login = ({ onSignIn, loading, error, onOtpVerified, forceOtpVerification }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fill once when OTP step opens
   }, [auth.otpSent]);
 
-  const handleSendOtp = async () => {
-    const ok = await auth.sendOtp();
-    if (ok) resend.start(60);
+  const handleContinuePhone = async () => {
+    const res = await auth.continueWithPhone();
+    if (res?.ok && res.step === 'otp') resend.start(60);
   };
+
   const handleResendOtp = async () => {
     auth.setErrorMessage('');
     otpCtl.reset();
     const ok = await auth.sendOtp();
     if (ok) resend.start(60);
   };
-  const handleBackToEmail = () => {
+
+  const handleBackToPhone = () => {
     auth.resetOtpScreen();
     otpCtl.reset();
     resend.start(60);
   };
+
+  const headerCopy = (() => {
+    switch (auth.step) {
+      case 'pin':
+        return {
+          title: 'Enter Your PIN',
+          subtitle: 'Enter your 4-digit PIN to sign in',
+        };
+      case 'otp':
+        return {
+          title: 'Enter OTP',
+          subtitle: isDemoPhone(auth.email, auth.countryDial)
+            ? 'Verification code will fill automatically'
+            : `We've sent a ${SMS_OTP_LENGTH}-digit code via SMS to your phone`,
+        };
+      case 'create_pin':
+        return {
+          title: 'Create 4-Digit PIN',
+          subtitle: 'Set a 4-digit PIN for faster sign-in next time',
+        };
+      case 'forgot_pin':
+        return {
+          title: 'Reset Your PIN',
+          subtitle: 'Verify your registered email address to reset your PIN',
+        };
+      case 'reset_pin':
+        return {
+          title: 'Set New PIN',
+          subtitle: 'Create and confirm your new 4-digit login PIN',
+        };
+      default:
+        return {
+          title: 'Wellness Valley',
+          subtitle: 'Enter your mobile number to continue',
+        };
+    }
+  })();
 
   return (
     <div className="min-h-screen flex items-center justify-center px-4 py-6 xs:py-8 relative overflow-hidden"
@@ -76,39 +121,95 @@ const Login = ({ onSignIn, loading, error, onOtpVerified, forceOtpVerification }
                 style={{ WebkitUserSelect: 'none', userSelect: 'none', WebkitTouchCallout: 'none', WebkitUserDrag: 'none' }} />
             </div>
             <h1 className="text-2xl xs:text-3xl font-bold text-gray-800 mb-1.5 xs:mb-2">
-              {auth.otpSent ? 'Enter OTP' : 'Wellness Valley'}
+              {headerCopy.title}
             </h1>
             <p className="text-sm xs:text-base text-gray-500">
-              {auth.otpSent
-                ? (isDemoPhone(auth.email, auth.countryDial)
-                  ? 'Verification code will fill automatically'
-                  : `We've sent a ${SMS_OTP_LENGTH}-digit code via SMS to your phone`)
-                : 'Enter your mobile number to continue'}
+              {headerCopy.subtitle}
             </p>
           </div>
-          {!auth.otpSent ? (
-            <LoginEmailEntry email={auth.email} setEmail={auth.setEmail}
-              countryDial={auth.countryDial} setCountryDial={auth.setCountryDial}
-              onSubmit={handleSendOtp} loading={auth.loading}
+
+          {auth.step === 'phone' && (
+            <LoginEmailEntry
+              email={auth.email}
+              setEmail={auth.setEmail}
+              countryDial={auth.countryDial}
+              setCountryDial={auth.setCountryDial}
+              onSubmit={handleContinuePhone}
+              loading={auth.loading}
               errorMessage={auth.errorMessage}
+              successMessage={auth.successMessage}
               termsAccepted={auth.termsAccepted}
               setTermsAccepted={auth.setTermsAccepted}
               onOpenTerms={() => setShowTerms(true)}
-              onOpenPrivacy={() => setShowPrivacy(true)} />
-          ) : (
-            <LoginOtpEntry otpCtl={otpCtl} onVerify={auth.verifyOtp}
-              loading={auth.loading} verified={auth.verified}
-              errorMessage={auth.errorMessage} successMessage={auth.successMessage}
-              countdown={resend.countdown} canResend={resend.canResend}
-              onResend={handleResendOtp} onBack={handleBackToEmail} />
+              onOpenPrivacy={() => setShowPrivacy(true)}
+              onForgotPin={auth.openForgotPin}
+            />
+          )}
+
+          {auth.step === 'pin' && (
+            <LoginPinEntry
+              phoneRecipient={auth.phoneRecipient}
+              onSubmitPin={auth.verifyPin}
+              onForgotPin={auth.openForgotPin}
+              onBack={handleBackToPhone}
+              loading={auth.loading}
+              errorMessage={auth.errorMessage}
+              successMessage={auth.successMessage}
+            />
+          )}
+
+          {auth.step === 'otp' && (
+            <LoginOtpEntry
+              otpCtl={otpCtl}
+              onVerify={auth.verifyOtp}
+              loading={auth.loading}
+              verified={auth.verified}
+              errorMessage={auth.errorMessage}
+              successMessage={auth.successMessage}
+              countdown={resend.countdown}
+              canResend={resend.canResend}
+              onResend={handleResendOtp}
+              onBack={handleBackToPhone}
+            />
+          )}
+
+          {auth.step === 'create_pin' && (
+            <CreatePinStep
+              onSavePin={auth.saveNewPin}
+              loading={auth.loading}
+              errorMessage={auth.errorMessage}
+            />
+          )}
+
+          {auth.step === 'forgot_pin' && (
+            <ForgotPinStep
+              onRequestReset={auth.requestPinReset}
+              onBack={handleBackToPhone}
+              loading={auth.loading}
+              errorMessage={auth.errorMessage}
+              sentInfo={auth.forgotSentInfo}
+            />
+          )}
+
+          {auth.step === 'reset_pin' && (
+            <ResetPinStep
+              verifyingToken={auth.resetTokenVerifying}
+              tokenValid={auth.resetTokenValid}
+              maskedEmail={auth.resetMaskedEmail}
+              onResetPin={auth.submitResetPin}
+              onRequestNewLink={auth.openForgotPin}
+              onBackToLogin={handleBackToPhone}
+              loading={auth.loading}
+              errorMessage={auth.errorMessage}
+            />
           )}
         </div>
       </div>
+
       {showTerms && (
         <TermsAndConditions
           onClose={() => {
             setShowTerms(false);
-            // Return focus to the phone field so the number pad stays available.
             requestAnimationFrame(() => {
               focusInputForKeyboard(document.getElementById('recipient'));
             });

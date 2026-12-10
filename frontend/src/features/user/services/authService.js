@@ -76,6 +76,56 @@ const post = async (path, body) => {
 export const sendOtp = (recipient, contactType = 'email') =>
   post('/api/auth/send-otp', { recipient, contactType });
 
+export const checkLoginMethod = (recipient) =>
+  post('/api/auth/login-method', { recipient });
+
+export const pinLogin = (recipient, pin, extra = {}) => {
+  const body = {
+    recipient,
+    pin,
+    timezoneIana: getDeviceTimezoneIana() ?? '',
+  };
+  if (extra?.consentAccepted === true) {
+    body.consentAccepted = true;
+    body.consentVersion = CURRENT_CONSENT_VERSION;
+    body.deviceInfo = buildClientDeviceInfo();
+  }
+  return post('/api/auth/pin-login', body);
+};
+
+export const setPin = (pinSetupToken, pin, confirmPin) =>
+  post('/api/auth/set-pin', { pinSetupToken, pin, confirmPin });
+
+export const forgotPin = (email, { platform = 'web', returnUrl = '' } = {}) =>
+  post('/api/auth/forgot-pin', { email, platform, returnUrl });
+
+export const verifyPinResetToken = async (token) => {
+  const apiBase = getApiBaseUrl();
+  const res = await apiFetch(
+    `${apiBase}/api/auth/verify-pin-reset?token=${encodeURIComponent(String(token || '').trim())}`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+    },
+  );
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    return {
+      success: false,
+      message: `Unexpected server response (${res.status}). Please try again.`,
+      _httpStatus: res.status,
+    };
+  }
+  handlePossibleAppUpdateRequired(res, data);
+  return { ...data, _httpStatus: res.status };
+};
+
+export const resetPin = (token, newPin, confirmPin) =>
+  post('/api/auth/reset-pin', { token, newPin, confirmPin });
+
 export const verifyOtp = (recipient, otp, purpose, contactType = 'email', extra = {}) => {
   const body = {
     recipient,

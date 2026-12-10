@@ -4,6 +4,7 @@ import {
   isValidOtpForContactType,
   otpValidationMessageForContactType,
 } from './domain/otp-length.rules.js';
+import { isValidPin, normalizePlatform, validatePinPair } from './domain/pin.rules.js';
 
 function normalizeRecipient(raw, contactType) {
   const trimmed = raw ? String(raw).trim() : raw;
@@ -60,3 +61,78 @@ export function validateVerifyOtp(body) {
 }
 
 // Firebase Phone Auth validator removed (no Firebase integration configured)
+
+export function validateLoginMethod(body) {
+  if (!body) throw new ValidationError(400, 'Mobile number is required');
+  const recipient = normalizeRecipient(body.recipient, 'phone');
+  if (!recipient || !isValidPhoneE164(recipient)) {
+    throw new ValidationError(400, 'Please enter a valid mobile number');
+  }
+  return { recipient };
+}
+
+export function validatePinLogin(body) {
+  if (!body) throw new ValidationError(400, 'Mobile number and 4-digit PIN are required');
+  const recipient = normalizeRecipient(body.recipient, 'phone');
+  const pin = String(body.pin ?? '').trim();
+  if (!recipient || !isValidPhoneE164(recipient)) {
+    throw new ValidationError(400, 'Please enter a valid mobile number');
+  }
+  if (!isValidPin(pin)) {
+    throw new ValidationError(400, 'PIN must be exactly 4 digits');
+  }
+  return {
+    recipient,
+    pin,
+    timezoneIana: body.timezoneIana ?? body.timezone ?? undefined,
+    ...extractConsent(body),
+    ipAddress: body.ipAddress != null ? String(body.ipAddress).trim().slice(0, 64) : null,
+  };
+}
+
+export function validateSetPin(body) {
+  if (!body) throw new ValidationError(400, 'PIN setup session and 4-digit PIN are required');
+  const pinSetupToken = String(body.pinSetupToken || '').trim();
+  if (!pinSetupToken) {
+    throw new ValidationError(400, 'OTP verification session is required to set a PIN');
+  }
+  const pin = String(body.pin ?? '').trim();
+  const confirmPin = body.confirmPin !== undefined ? String(body.confirmPin ?? '').trim() : undefined;
+  const pair = validatePinPair(pin, confirmPin);
+  if (!pair.ok) throw new ValidationError(400, pair.message);
+  return { pinSetupToken, pin, confirmPin: confirmPin ?? pin };
+}
+
+export function validateForgotPin(body) {
+  if (!body) throw new ValidationError(400, 'Registered email address is required');
+  const email = normalizeRecipient(body.email, 'email');
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new ValidationError(400, 'Please enter a valid registered email address');
+  }
+  return {
+    email,
+    platform: normalizePlatform(body.platform),
+    returnUrl: body.returnUrl != null ? String(body.returnUrl).trim() : '',
+  };
+}
+
+export function validateVerifyPinResetToken(input) {
+  const token = String(input?.token || '').trim();
+  if (!token || token.length < 16) {
+    throw new ValidationError(400, 'Invalid or missing verification link');
+  }
+  return { token };
+}
+
+export function validateResetPin(body) {
+  if (!body) throw new ValidationError(400, 'Verification token and new 4-digit PIN are required');
+  const token = String(body.token || '').trim();
+  if (!token || token.length < 16) {
+    throw new ValidationError(400, 'Invalid or missing verification token');
+  }
+  const newPin = String(body.newPin ?? body.pin ?? '').trim();
+  const confirmPin = String(body.confirmPin ?? '').trim();
+  const pair = validatePinPair(newPin, confirmPin);
+  if (!pair.ok) throw new ValidationError(400, pair.message);
+  return { token, newPin, confirmPin };
+}

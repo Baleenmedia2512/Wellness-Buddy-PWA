@@ -1,12 +1,18 @@
-// Authentication flow controller — OTP send + verify.
-// Phone-only channel: MDT SMS OTP via /api/auth/send-otp + verify-otp.
-// SMS suggestion: first OTP cell uses autoComplete="one-time-code" (iOS + Android).
-// WebOTP API also auto-reads when the SMS includes @domain #code.
-// Pending OTP step is persisted (sessionStorage) so mobile-web tab reload
-// after switching to the SMS app still shows Enter OTP.
-// Phone draft survives Login remount when web authLoading flips false.
-import { useEffect, useRef, useState } from 'react';
-import { sendOtp as sendOtpApi, verifyOtp as verifyOtpApi } from '../services/authService';
+// Authentication flow controller — 4-digit PIN login for existing users,
+// SMS OTP + Create PIN for new users (or existing users without a PIN yet),
+// and email-verified Forgot PIN / Reset PIN across Android, iOS, and Web.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import {
+  checkLoginMethod as checkLoginMethodApi,
+  forgotPin as forgotPinApi,
+  pinLogin as pinLoginApi,
+  resetPin as resetPinApi,
+  sendOtp as sendOtpApi,
+  setPin as setPinApi,
+  verifyOtp as verifyOtpApi,
+  verifyPinResetToken as verifyPinResetTokenApi,
+} from '../services/authService';
 import {
   normalizePhone,
   isValidPhoneE164,
@@ -14,6 +20,7 @@ import {
 } from '../domain/contactIdentifier';
 import { debugLog } from '../../../shared/utils/logger.js';
 import storage from '../../../shared/lib/storage.js';
+import * as nativeLifecycle from '../../../shared/services/nativeLifecycle';
 import { persistLocalConsentAcceptance } from '../domain/consent.js';
 import { recordConsentAcceptance } from '../services/consent.api.js';
 import {
@@ -26,45 +33,239 @@ import {
   loadLoginPhoneDraft,
   saveLoginPhoneDraft,
 } from '../domain/loginPhoneDraft.js';
+import {
+  consumeResetPinTokenFromWindow,
+  extractResetPinTokenFromUrl,
+} from '../domain/pin.rules.js';
+
+function detectClientPlatform() {
+  try {
+    const p = Capacitor.getPlatform();
+    if (p === 'android' || p === 'ios') return p;
+  } catch {
+    /* non-capacitor / test environment */
+  }
+  return 'web';
+}
+
+function getWebReturnUrl() {
+  if (typeof window === 'undefined' || !window.location) return '';
+  if (detectClientPlatform() !== 'web') return '';
+  return `${window.location.origin}${window.location.pathname}`;
+}
 
 export default function useAuthFlow({ onOtpVerified } = {}) {
-  // Restore once on mount — OTP challenge first, else in-progress phone draft
-  // (App remounts <Login> when Firebase authLoading ends on web).
-  const [restoredChallenge] = useState(() => loadLoginOtpChallenge());
+  const [initialResetToken] = useState(() => consumeResetPinTokenFromWindow());
+  const [restoredChallenge] = useState(() => (initialResetToken ? null : loadLoginOtpChallenge()));
   const [restoredDraft] = useState(() => {
-    if (loadLoginOtpChallenge()) return null;
+    if (initialResetToken || loadLoginOtpChallenge()) return null;
     return loadLoginPhoneDraft();
   });
   const restored = restoredChallenge || restoredDraft;
-  // `email` keeps its name for backward-compat with existing tests/UI; it now
-  // holds either an email OR a raw phone number (the user-typed value).
+
+  // Step state machine:
+  //   'phone' | 'pin' | 'otp' | 'create_pin' | 'forgot_pin' | 'reset_pin'
+  const [step, setStep] = useState(() => {
+    if (initialResetToken) return 'reset_pin';
+    if (restoredChallenge) return 'otp';
+    return 'phone';
+  });
+
+  // `email` keeps its name for backward-compat with existing UI/tests; holds the phone input.
   const [email, setEmail] = useState(() => restored?.email || '');
   const [countryDial, setCountryDial] = useState(() => restored?.countryDial || DEFAULT_COUNTRY.dial);
-  const [otpSent, setOtpSent] = useState(() => Boolean(restoredChallenge));
   const [verified, setVerified] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  // `contactType` is derived at send time and frozen for the verify step so
-  // a half-typed change to the input doesn't switch flows mid-verification.
-  const [activeChannel, setActiveChannel] = useState(() => restoredChallenge?.activeChannel || null); // 'email' | 'phone' | null
+  const [activeChannel, setActiveChannel] = useState(() => restoredChallenge?.activeChannel || null);
   const [termsAccepted, setTermsAccepted] = useState(() => restored?.termsAccepted === true);
 
-  // E.164 phone frozen for the verify step (phone channel only).
-  const phoneRecipientRef = useRef(restoredChallenge?.phoneRecipient || null);
+  // Reset PIN state
+  const [forgotSentInfo, setForgotSentInfo] = useState(null);
+  const [resetToken, setResetToken] = useState(() => initialResetToken || '');
+  const [resetTokenVerifying, setResetTokenVerifying] = useState(false);
+  const [resetTokenValid, setResetTokenValid] = useState(false);
+  const [resetMaskedEmail, setResetMaskedEmail] = useState('');
 
-  // Keep draft warm while typing so authLoading → Login remount does not wipe digits.
+  // E.164 phone frozen for PIN / OTP steps.
+  const phoneRecipientRef = useRef(restoredChallenge?.phoneRecipient || null);
+  // Holds verified OTP auth payload while the user creates their 4-digit PIN.
+  const pendingPinSetupRef = useRef(null);
+
+  const otpSent = step === 'otp';
+  const setOtpSent = useCallback((flag) => {
+    setStep((prev) => (flag ? 'otp' : (prev === 'otp' ? 'phone' : prev)));
+  }, []);
+
+  // Keep phone draft warm while typing on the initial screen.
   useEffect(() => {
-    if (otpSent) return undefined;
+    if (step !== 'phone') return undefined;
     saveLoginPhoneDraft({
       email,
       countryDial,
       termsAccepted: termsAccepted === true,
     });
     return undefined;
-  }, [email, countryDial, termsAccepted, otpSent]);
+  }, [email, countryDial, termsAccepted, step]);
 
-  const sendOtp = async () => {
+  const openResetPinWithToken = useCallback((token) => {
+    if (!token) return;
+    clearLoginOtpChallenge();
+    setErrorMessage('');
+    setSuccessMessage('');
+    setResetToken(token);
+    setResetTokenValid(false);
+    setStep('reset_pin');
+  }, []);
+
+  // Native Android / iOS deep link listener for wellnessvalley://auth/reset-pin?token=...
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return undefined;
+    let cancelled = false;
+    let handle = null;
+
+    const inspectUrl = (url) => {
+      if (cancelled || !url) return;
+      const token = extractResetPinTokenFromUrl(url);
+      if (token) openResetPinWithToken(token);
+    };
+
+    nativeLifecycle
+      .addAppUrlOpenListener((event) => inspectUrl(event?.url))
+      .then((h) => {
+        handle = h;
+        if (cancelled) handle?.remove?.();
+      })
+      .catch(() => {});
+
+    nativeLifecycle
+      .getLaunchUrl()
+      .then((url) => inspectUrl(url))
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      handle?.remove?.();
+    };
+  }, [openResetPinWithToken]);
+
+  // Verify the email reset token whenever we enter the reset_pin step.
+  useEffect(() => {
+    if (step !== 'reset_pin' || !resetToken) return undefined;
+    let cancelled = false;
+    setResetTokenVerifying(true);
+    setErrorMessage('');
+
+    verifyPinResetTokenApi(resetToken)
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && data?.verified) {
+          setResetTokenValid(true);
+          setResetMaskedEmail(data.maskedEmail || '');
+          if (data.phone) {
+            const normalized = isValidPhoneE164(data.phone)
+              ? data.phone
+              : normalizePhone(data.phone, DEFAULT_COUNTRY.dial);
+            if (isValidPhoneE164(normalized)) {
+              phoneRecipientRef.current = normalized;
+            }
+          }
+        } else {
+          setResetTokenValid(false);
+          setErrorMessage(data?.message || 'This verification link is invalid or has expired.');
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setResetTokenValid(false);
+        setErrorMessage('Could not verify your reset link. Please try again.');
+      })
+      .finally(() => {
+        if (!cancelled) setResetTokenVerifying(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, resetToken]);
+
+  const finalizeSignIn = useCallback(async ({ user, isNewUser, acceptedConsent }) => {
+    const acceptedUserId = user?.id || user?.UserId;
+    const needsConsentWrite = acceptedConsent === true
+      && user?.consentRequired !== false
+      && Boolean(acceptedUserId);
+
+    const finalUser = acceptedConsent === true
+      ? { ...user, consentRequired: false }
+      : user;
+
+    if (acceptedConsent === true) {
+      persistLocalConsentAcceptance();
+    }
+
+    const userDataWithNewFlag = { ...finalUser, isNewUser: isNewUser === true };
+    storage.set('otpUser', JSON.stringify(userDataWithNewFlag));
+
+    if (needsConsentWrite) {
+      recordConsentAcceptance({
+        userId: acceptedUserId,
+        email: finalUser?.email || undefined,
+      }).catch((err) => {
+        console.warn('[auth] consent save failed after signup acceptance', err?.message);
+      });
+    }
+
+    clearLoginOtpChallenge();
+    clearLoginPhoneDraft();
+    pendingPinSetupRef.current = null;
+    if (onOtpVerified) await onOtpVerified(isNewUser === true);
+  }, [onOtpVerified]);
+
+  const dispatchOtpForPhone = async (e164) => {
+    const data = await sendOtpApi(e164, 'phone');
+    const phoneLog = {
+      httpStatus: data?._httpStatus,
+      success: data?.success,
+      hasOtpInResponse: Object.prototype.hasOwnProperty.call(data || {}, 'otp'),
+      message: data?.message || '',
+      providerError: data?.providerError || '',
+      missingConfig: data?.missingConfig || [],
+    };
+    debugLog('[OTP/SMS] phone sendOtp result', phoneLog);
+    if (!data?.success || phoneLog.hasOtpInResponse) {
+      // eslint-disable-next-line no-console -- intentional debug for SMS troubleshooting
+      console.warn('[OTP/SMS] phone OTP not sent via SMS', phoneLog);
+    }
+    if (data.success) {
+      phoneRecipientRef.current = e164;
+      setActiveChannel('phone');
+      setStep('otp');
+      clearLoginPhoneDraft();
+      saveLoginOtpChallenge({
+        email,
+        countryDial,
+        phoneRecipient: e164,
+        termsAccepted: termsAccepted === true,
+        sentAt: Date.now(),
+      });
+      return true;
+    }
+    const missing = Array.isArray(data?.missingConfig) ? data.missingConfig.filter(Boolean) : [];
+    setErrorMessage(
+      missing.length > 0
+        ? `${data.message || 'SMS not configured.'} Missing: ${missing.join(', ')}.`
+        : (data.message || 'Failed to send OTP.'),
+    );
+    return false;
+  };
+
+  /**
+   * Entry point from the phone screen:
+   * - Existing user with PIN → goes straight to 4-digit PIN entry (no OTP).
+   * - New user (or existing user without PIN) → sends SMS OTP.
+   */
+  const continueWithPhone = async () => {
     setSuccessMessage('');
     setErrorMessage('');
     setLoading(true);
@@ -72,46 +273,83 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
       const e164 = normalizePhone(email, countryDial);
       if (!isValidPhoneE164(e164)) {
         setErrorMessage('Please enter a valid phone number.');
-        return false;
+        return { ok: false, step: 'phone' };
       }
-      const data = await sendOtpApi(e164, 'phone');
-      const phoneLog = {
-        httpStatus: data?._httpStatus,
-        success: data?.success,
-        hasOtpInResponse: Object.prototype.hasOwnProperty.call(data || {}, 'otp'),
-        message: data?.message || '',
-        providerError: data?.providerError || '',
-        missingConfig: data?.missingConfig || [],
-      };
-      debugLog('[OTP/SMS] phone sendOtp result', phoneLog);
-      if (!data?.success || phoneLog.hasOtpInResponse) {
-        // eslint-disable-next-line no-console -- intentional debug for SMS troubleshooting
-        console.warn('[OTP/SMS] phone OTP not sent via SMS', phoneLog);
-      }
-      if (data.success) {
+
+      const method = await checkLoginMethodApi(e164);
+      if (method?.success && method.mode === 'pin') {
         phoneRecipientRef.current = e164;
         setActiveChannel('phone');
-        setOtpSent(true);
-        clearLoginPhoneDraft();
-        saveLoginOtpChallenge({
-          email,
-          countryDial,
-          phoneRecipient: e164,
-          termsAccepted: termsAccepted === true,
-          sentAt: Date.now(),
-        });
-        return true;
+        setStep('pin');
+        return { ok: true, step: 'pin' };
       }
-      const missing = Array.isArray(data?.missingConfig) ? data.missingConfig.filter(Boolean) : [];
-      setErrorMessage(
-        missing.length > 0
-          ? `${data.message || 'SMS not configured.'} Missing: ${missing.join(', ')}.`
-          : (data.message || 'Failed to send OTP.'),
-      );
-      return false;
+
+      // New user (or existing user who hasn't created a PIN yet): send OTP.
+      const sent = await dispatchOtpForPhone(e164);
+      return { ok: sent, step: sent ? 'otp' : 'phone' };
+    } catch (err) {
+      console.warn('[auth] continueWithPhone failed', err);
+      setErrorMessage('Unable to continue right now. Please try again.');
+      return { ok: false, step: 'phone' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendOtp = async () => {
+    setSuccessMessage('');
+    setErrorMessage('');
+    setLoading(true);
+    try {
+      const e164 = phoneRecipientRef.current || normalizePhone(email, countryDial);
+      if (!isValidPhoneE164(e164)) {
+        setErrorMessage('Please enter a valid phone number.');
+        return false;
+      }
+      return await dispatchOtpForPhone(e164);
     } catch (err) {
       console.warn('[OTP/SMS] sendOtp fetch failed', err);
       setErrorMessage('Failed to send OTP. Please try again.');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyPin = async (pinValue) => {
+    setLoading(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+    try {
+      const phoneRecipient = phoneRecipientRef.current || normalizePhone(email, countryDial);
+      if (!phoneRecipient) {
+        setErrorMessage('Please enter your mobile number again.');
+        setStep('phone');
+        return false;
+      }
+
+      const data = await pinLoginApi(phoneRecipient, pinValue, {
+        consentAccepted: termsAccepted === true,
+      });
+
+      if (!data.success) {
+        if (data.code === 'PIN_NOT_SET') {
+          // Account has no PIN yet — fall back to OTP verification + Create PIN.
+          await dispatchOtpForPhone(phoneRecipient);
+          return false;
+        }
+        setErrorMessage(data.message || 'Incorrect PIN. Please try again.');
+        return false;
+      }
+
+      await finalizeSignIn({
+        user: data.user,
+        isNewUser: false,
+        acceptedConsent: termsAccepted === true,
+      });
+      return true;
+    } catch {
+      setErrorMessage('Failed to verify PIN. Please try again.');
       return false;
     } finally {
       setLoading(false);
@@ -142,28 +380,26 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
         setErrorMessage(data.message || 'Invalid OTP.');
         return false;
       }
-      const acceptedUserId = data.user?.id || data.user?.UserId;
-      const needsConsentWrite = termsAccepted === true
-        && data.user?.consentRequired !== false
-        && Boolean(acceptedUserId);
-      if (termsAccepted === true) {
-        persistLocalConsentAcceptance();
-        if (data.user) data.user = { ...data.user, consentRequired: false };
+
+      // If user does not have a 4-digit PIN yet, ask them to create one before completing login.
+      if (data.hasPin === false && data.pinSetupToken) {
+        pendingPinSetupRef.current = {
+          pinSetupToken: data.pinSetupToken,
+          user: data.user,
+          isNewUser: data.isNewUser === true,
+          acceptedConsent: termsAccepted === true,
+        };
+        clearLoginOtpChallenge();
+        setVerified(true);
+        setStep('create_pin');
+        return true;
       }
-      const userDataWithNewFlag = { ...data.user, isNewUser: data.isNewUser === true };
-      storage.set('otpUser', JSON.stringify(userDataWithNewFlag));
-      if (needsConsentWrite) {
-        recordConsentAcceptance({
-          userId: acceptedUserId,
-          email: data.user?.email || undefined,
-        }).catch((err) => {
-          console.warn('[verify-otp] consent save failed after signup acceptance', err?.message);
-        });
-      }
-      // Leave the OTP screen as soon as the code is accepted.
-      clearLoginOtpChallenge();
-      clearLoginPhoneDraft();
-      if (onOtpVerified) await onOtpVerified(data.isNewUser === true);
+
+      await finalizeSignIn({
+        user: data.user,
+        isNewUser: data.isNewUser === true,
+        acceptedConsent: termsAccepted === true,
+      });
       return true;
     } catch {
       setErrorMessage('Failed to verify OTP. Please try again.');
@@ -173,15 +409,115 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
     }
   };
 
-  const resetOtpScreen = () => {
-    clearLoginOtpChallenge();
-    setOtpSent(false);
+  const saveNewPin = async (pin, confirmPin) => {
+    const pending = pendingPinSetupRef.current;
+    if (!pending?.pinSetupToken) {
+      setErrorMessage('Verification session expired. Please verify your mobile number again.');
+      setStep('phone');
+      return false;
+    }
+    setLoading(true);
     setErrorMessage('');
+    try {
+      const data = await setPinApi(pending.pinSetupToken, pin, confirmPin);
+      if (!data.success) {
+        setErrorMessage(data.message || 'Could not save PIN. Please try again.');
+        return false;
+      }
+      await finalizeSignIn({
+        user: pending.user,
+        isNewUser: pending.isNewUser,
+        acceptedConsent: pending.acceptedConsent,
+      });
+      return true;
+    } catch {
+      setErrorMessage('Failed to save PIN. Please try again.');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openForgotPin = () => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setForgotSentInfo(null);
+    setStep('forgot_pin');
+  };
+
+  const requestPinReset = async (registeredEmail) => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const data = await forgotPinApi(registeredEmail, {
+        platform: detectClientPlatform(),
+        returnUrl: getWebReturnUrl(),
+      });
+      if (!data.success) {
+        setErrorMessage(data.message || 'Could not send verification link.');
+        return false;
+      }
+      setForgotSentInfo({
+        sent: true,
+        maskedEmail: data.maskedEmail || registeredEmail,
+      });
+      return true;
+    } catch {
+      setErrorMessage('Failed to send verification email. Please try again.');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitResetPin = async (newPin, confirmPin) => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const data = await resetPinApi(resetToken, newPin, confirmPin);
+      if (!data.success) {
+        setErrorMessage(data.message || 'Could not reset PIN. Please try again.');
+        return false;
+      }
+      setResetToken('');
+      setResetTokenValid(false);
+      if (data.phone && !phoneRecipientRef.current) {
+        const normalized = isValidPhoneE164(data.phone)
+          ? data.phone
+          : normalizePhone(data.phone, countryDial);
+        if (isValidPhoneE164(normalized)) {
+          phoneRecipientRef.current = normalized;
+        }
+      }
+      setSuccessMessage('PIN reset successfully! Sign in with your new 4-digit PIN.');
+      if (phoneRecipientRef.current) {
+        setStep('pin');
+      } else {
+        setStep('phone');
+      }
+      return true;
+    } catch {
+      setErrorMessage('Failed to reset PIN. Please try again.');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resetToPhoneScreen = () => {
+    clearLoginOtpChallenge();
+    setStep('phone');
+    setErrorMessage('');
+    setSuccessMessage('');
+    setVerified(false);
+    setForgotSentInfo(null);
     phoneRecipientRef.current = null;
+    pendingPinSetupRef.current = null;
     setActiveChannel(null);
   };
 
   return {
+    step,
     email, setEmail,
     countryDial, setCountryDial,
     otpSent, setOtpSent,
@@ -189,6 +525,19 @@ export default function useAuthFlow({ onOtpVerified } = {}) {
     setErrorMessage,
     activeChannel,
     termsAccepted, setTermsAccepted,
-    sendOtp, verifyOtp, resetOtpScreen,
+    phoneRecipient: phoneRecipientRef.current,
+    forgotSentInfo,
+    resetTokenVerifying,
+    resetTokenValid,
+    resetMaskedEmail,
+    continueWithPhone,
+    sendOtp,
+    verifyPin,
+    verifyOtp,
+    saveNewPin,
+    openForgotPin,
+    requestPinReset,
+    submitResetPin,
+    resetOtpScreen: resetToPhoneScreen,
   };
 }
