@@ -263,7 +263,7 @@ function buildSummaryCounts({
   return {
     attendance: attendanceUsers.size + qrGuestKeys.size,
     weight: weightUsers.size,
-    education: educationUsers.size,
+    education: educationUsers.size + qrGuestKeys.size,
     breakfast: breakfast.size,
     lunch: lunch.size,
     dinner: dinner.size,
@@ -760,8 +760,13 @@ async function buildDetailRecordsFromBundle({
       const centerIds = [...new Set(
         dedupedEducation.filter((r) => !r.center_name && r.nutrition_center_id).map((r) => r.nutrition_center_id),
       )];
-      const centerMap = centerIds.length > 0 ? await repo.fetchNutritionCenters(centerIds) : {};
-      return dedupedEducation.map((record) => {
+      const qrGuests = (qrAttendanceRecords || []).filter((r) => r?.MatchedUserId == null);
+      const qrSponsorIds = qrGuests.map((r) => r.SponsorUserId).filter(Boolean);
+      const [centerMap, qrSponsorMeta] = await Promise.all([
+        centerIds.length > 0 ? repo.fetchNutritionCenters(centerIds) : Promise.resolve({}),
+        resolveQrSponsorMeta(qrSponsorIds, viewerUserId),
+      ]);
+      const eduRows = dedupedEducation.map((record) => {
         const uidKey = String(record.UserId);
         const member = memberMap[uidKey] || {};
         const tz = ownerTz(timezoneByUserId, record.UserId, timezoneIana);
@@ -780,6 +785,41 @@ async function buildDetailRecordsFromBundle({
           topic: record.Topic || 'N/A',
         };
       });
+      const qrEduPosts = qrGuests.length > 0
+        ? collectAttendanceFirstPostsPerMemberPerDay({
+            qrAttendanceRecords: qrGuests,
+            timezoneIana,
+            timezoneByUserId,
+          })
+        : [];
+      const qrEduRows = qrEduPosts.map((record) => {
+        const sponsorResolved = record.sponsorUserId != null
+          ? qrSponsorMeta.get(Number(record.sponsorUserId))
+          : null;
+        const sponsorMeta = record.sponsorUserId != null
+          ? lookupActivityReportMemberMeta(record.sponsorUserId, memberMeta)
+          : { level: null };
+        const fallbackLevel = sponsorMeta.level != null ? sponsorMeta.level + 1 : 1;
+        return {
+          userId: null,
+          memberName: record.qrName || 'N/A',
+          city: record.city || 'N/A',
+          village: 'N/A',
+          phone: formatReportPhone(record.qrPhone),
+          coachName: sponsorResolved?.sponsorName || 'N/A',
+          sponsorName: sponsorResolved?.sponsorName || 'N/A',
+          idealCoachId: sponsorResolved?.idealCoachId || null,
+          idealCoachName: sponsorResolved?.idealCoachName || null,
+          level: fallbackLevel,
+          memberType: 'member',
+          date: record.date,
+          time: record.time,
+          clubName: record.clubName || 'N/A',
+          attendanceType: 'club',
+          topic: 'QR Attendance',
+        };
+      });
+      return [...eduRows, ...qrEduRows];
     }
     case 'breakfast':
     case 'lunch':
@@ -926,12 +966,16 @@ function adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords
 }
 
 function hasAttendanceQrRows(activityType, attendanceStatus, qrAttendanceRecords) {
-  return (
-    activityType === 'attendance'
-    && !isNotAttendedActivityReport(attendanceStatus)
-    && Array.isArray(qrAttendanceRecords)
-    && qrAttendanceRecords.length > 0
-  );
+  if (isNotAttendedActivityReport(attendanceStatus) || !Array.isArray(qrAttendanceRecords)) {
+    return false;
+  }
+  if (activityType === 'attendance') {
+    return qrAttendanceRecords.length > 0;
+  }
+  if (activityType === 'education') {
+    return qrAttendanceRecords.some((r) => r?.MatchedUserId == null);
+  }
+  return false;
 }
 
 /**
@@ -1812,7 +1856,7 @@ export async function getActivityDetails({
     hasScopeUsers && (isAttendance || activityType === 'calories') ? repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     hasScopeUsers && (isAttendance || activityType === 'calories') ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     repo.fetchTimeWindows(),
-    isAttendance
+    (isAttendance || activityType === 'education')
       ? loadScopedQrAttendanceRecords({
           startDate: startStr,
           endDate: endStr,

@@ -171,7 +171,7 @@ describe('collectAttendanceFirstPostsPerMemberPerDay', () => {
     assert.equal(byUser.get(1).time, '06:10:00');
     assert.equal(byUser.get(1).city, 'Chennai');
     assert.equal(byUser.get(2).date, '2026-12-08');
-    assert.equal(byUser.get(2).time, '06:45:00');
+    assert.equal(byUser.get(2).time, '08:30:00');
   });
 
   it('compares food early-morning UTC timestamps against IST wall-clock weight/education accurately', () => {
@@ -208,7 +208,7 @@ describe('collectAttendanceFirstPostsPerMemberPerDay', () => {
     assert.equal(rows[1].time, '09:00:00');
   });
 
-  it('uses Education club in Active when earliest post was Remote, without changing Entry Time', () => {
+  it('prefers earliest with-club post across all categories over earlier Remote post', () => {
     const rows = collectAttendanceFirstPostsPerMemberPerDay({
       weightRecords: [{ UserId: 10, CreatedAt: '2026-12-09 06:05:00', CenterName: null }],
       educationRecords: [{ UserId: '10', CreatedAt: '2026-12-09 07:30:00', center_name: 'RS02E02', nutrition_center_id: 5 }],
@@ -216,7 +216,7 @@ describe('collectAttendanceFirstPostsPerMemberPerDay', () => {
     });
 
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].time, '06:05:00');
+    assert.equal(rows[0].time, '07:30:00');
     assert.equal(rows[0].clubName, 'RS02E02');
     assert.equal(rows[0].nutritionCenterId, 5);
   });
