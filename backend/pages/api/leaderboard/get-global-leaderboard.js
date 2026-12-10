@@ -18,6 +18,8 @@ import {
 } from '../../../utils/reportingHierarchyService.js';
 import { isActiveTeamStatus } from '../../../utils/teamHierarchyBuilder.js';
 import { resolveLeaderboardViewerId } from '../../../utils/leaderboardViewer.js';
+import { cashfreeCheckoutMode } from '../../../features/payments/domain/premium.rules.js';
+import { attachPremiumFlags } from '../../../features/payments/data/premium.repository.js';
 import {
   MAX_TODAY_VS_YESTERDAY_LOSS_KG,
   MAX_TEN_DAY_LOSS_KG,
@@ -359,9 +361,13 @@ export default async function handler(req, res) {
       `🏆 [LEADERBOARD] Top ${withSponsors.length} weight losers calculated total=${Date.now() - startedAt}ms`,
     );
 
+    const withPremium = await attachPremiumFlags(withSponsors, {
+      mode: cashfreeCheckoutMode(process.env.CASHFREE_ENV || 'sandbox'),
+    });
+
     const payload = {
       success: true,
-      data: withSponsors,
+      data: withPremium,
       topN,
       labelId,
       windowDays,

@@ -1,7 +1,6 @@
 /**
- * Android native UPI Intent vs Cashfree JS modal.
+ * Android native UPI Intent vs existing Cashfree JS modal.
  * Pure: web and iOS stay on the JS modal. Native only when Android can start it.
- * Used by Digital Portfolio website checkout (and any future Cashfree flows).
  */
 
 export function shouldUseNativeUpiCheckout({ isNative, platform } = {}) {
@@ -35,7 +34,7 @@ export function memberCheckoutErrorMessage(error) {
 }
 
 /**
- * Map native plugin payload to the Cashfree JS modal result shape.
+ * Map native plugin payload to the shape GoPremiumButton already reads.
  * @param {unknown} nativeResult
  */
 export function nativeCheckoutResultForJs(nativeResult) {

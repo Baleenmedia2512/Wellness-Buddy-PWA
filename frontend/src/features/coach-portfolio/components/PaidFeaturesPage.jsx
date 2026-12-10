@@ -10,7 +10,7 @@ import CoachWebsitePage from './CoachWebsitePage';
 
 /**
  * Paid Feature hub. Digital Portfolio is one module inside.
- * Next-release builds: hub always open (pay per website). Older: free-trial gate.
+ * Next-release builds: hub always open (pay per website). Older: trial/Premium gate.
  */
 export default function PaidFeaturesPage({ userId, onClose, allowedPages = null }) {
   const [activeModule, setActiveModule] = useState(null); // null | 'digital-portfolio'
@@ -42,6 +42,10 @@ export default function PaidFeaturesPage({ userId, onClose, allowedPages = null 
       userId={userId}
       allowedPages={allowedPages}
       trialLengthDays={14}
+      onPremiumCheck={async () => {
+        const next = await eventsAccess.refresh();
+        return next?.access === 'premium';
+      }}
       onLeave={() => setActiveModule(null)}
     />
   ) : null;

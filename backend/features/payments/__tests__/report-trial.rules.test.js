@@ -45,6 +45,7 @@ describe('report trial window', () => {
 
   it('does not restart when the saved start is already in the past', () => {
     const access = resolveReportAccess({
+      premium: false,
       startYmd: '2026-11-05',
       todayYmd: '2026-11-19',
     });
@@ -52,17 +53,38 @@ describe('report trial window', () => {
     assert.equal(canSeeReportDetails(access.access), false);
   });
 
-  it('opens details only for an active trial', () => {
+  it('opens details for a paid member and for an active trial', () => {
+    assert.equal(canSeeReportDetails('premium'), true);
     assert.equal(canSeeReportDetails('trial'), true);
-    assert.equal(canSeeReportDetails('ended'), false);
     assert.equal(canSeeReportDetails('none'), false);
     assert.deepEqual(
-      resolveReportAccess({ startYmd: '2026-11-05', todayYmd: '2026-11-05' }),
-      { access: 'trial', daysLeft: 14 },
+      resolveReportAccess({ premium: true, startYmd: null, todayYmd: '2026-11-05' }),
+      { access: 'premium', daysLeft: null },
     );
     assert.equal(
-      resolveReportAccess({ startYmd: null, todayYmd: '2026-11-05' }).access,
+      resolveReportAccess({ premium: false, startYmd: null, todayYmd: '2026-11-05' }).access,
       'none',
+    );
+  });
+
+  it('after Premium expires never offers free trial again', () => {
+    assert.deepEqual(
+      resolveReportAccess({
+        premium: false,
+        everPaid: true,
+        startYmd: null,
+        todayYmd: '2026-11-13',
+      }),
+      { access: 'ended', daysLeft: 0 },
+    );
+    assert.equal(
+      resolveReportAccess({
+        premium: false,
+        everPaid: true,
+        startYmd: '2026-11-01',
+        todayYmd: '2026-11-13',
+      }).access,
+      'ended',
     );
   });
 });

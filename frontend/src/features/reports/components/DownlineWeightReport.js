@@ -163,7 +163,7 @@ export default function DownlineWeightReport({
           })}
         </div>
 
-        {/* Status counts are weight details, so they stay hidden until the free trial unlocks them. */}
+        {/* Status counts are weight details, so they stay hidden until the trial or Premium. */}
         {hideDetails ? null : (
         <div
           className="flex gap-1.5 overflow-x-auto scrollbar-hide sm:flex-wrap sm:gap-2 sm:overflow-visible"

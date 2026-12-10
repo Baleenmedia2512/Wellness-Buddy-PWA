@@ -5,7 +5,7 @@ import { ValidationError } from '../../../shared/lib/ValidationError.js';
 import logger from '../../../shared/lib/logger.js';
 import { isEnabled } from '../../../shared/lib/feature-flags.js';
 import { createCashfreeOrder, fetchCashfreeOrder } from '../../payments/data/cashfree.client.js';
-import { parseCashfreeAmount } from '../../payments/domain/cashfree.rules.js';
+import { parsePremiumAmount } from '../../payments/domain/premium.rules.js';
 import * as submissionRepo from '../data/submission.repo.js';
 import * as entitlementsRepo from '../data/site-entitlements.repo.js';
 import {
@@ -272,7 +272,7 @@ export async function confirmPortfolioSiteOrder(input, deps = {}) {
     };
   }
 
-  const amount = parseCashfreeAmount(order.order_amount);
+  const amount = parsePremiumAmount(order.order_amount);
   if (amount == null) {
     return {
       httpStatus: 200,

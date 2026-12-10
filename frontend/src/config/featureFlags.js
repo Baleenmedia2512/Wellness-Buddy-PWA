@@ -236,6 +236,14 @@ const REGISTRY = Object.freeze({
     description: 'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
   },
 
+  // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
+  'ff.go-premium': {
+    envKey:         'REACT_APP_FF_GO_PREMIUM',
+    storageKey:     'ff.go-premium',
+    defaultEnabled: true,
+    description:    'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
+  },
+
   // Create Event — event form plus update, delete, postpone, and cancel.
   'ff.create-event': {
     envKey: 'REACT_APP_FF_CREATE_EVENT',
