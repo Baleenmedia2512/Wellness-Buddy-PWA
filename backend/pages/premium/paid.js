@@ -1,7 +1,7 @@
 /**
  * Cashfree return page after Premium payment on the website.
- * Confirms nothing itself — the app verifies the order when it resumes —
- * and tries to hand the member back into the installed app.
+ * Confirms nothing itself — the app verifies the order securely with the backend
+ * when it resumes — and automatically hands the member back into the installed app.
  */
 import Head from 'next/head';
 import { useEffect, useMemo } from 'react';
@@ -36,35 +36,41 @@ export default function PremiumPaidPage() {
     const isIos = /iPhone|iPad|iPod/i.test(ua);
     if (!isAndroid && !isIos) return undefined;
 
-    const appLink = buildAppLink(orderId);
-    const target = isAndroid ? buildAndroidIntent(orderId) : appLink;
+    const target = isAndroid ? buildAndroidIntent(orderId) : buildAppLink(orderId);
     const timer = setTimeout(() => {
       try {
         window.location.href = target;
       } catch {
-        // Member can tap Open app manually.
+        // Member can tap Return to Wellness Valley manually.
       }
-    }, 400);
+    }, 250);
     return () => clearTimeout(timer);
   }, [router.isReady, orderId]);
+
+  const primaryHref = useMemo(() => {
+    if (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')) {
+      return buildAndroidIntent(orderId);
+    }
+    return buildAppLink(orderId);
+  }, [orderId]);
 
   return (
     <>
       <Head>
-        <title>Premium payment complete — Wellness Valley</title>
+        <title>Returning to Wellness Valley</title>
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
         <meta name="robots" content="noindex" />
       </Head>
       <main style={page}>
         <div style={card}>
           <p style={brand}>Wellness Valley</p>
-          <h1 style={title}>Payment received</h1>
+          <h1 style={title}>Returning to the app</h1>
           <p style={body}>
-            Return to the Wellness Valley app. Premium will show on your profile after a moment.
+            We are taking you back to Wellness Valley to verify your payment status and activate Premium.
           </p>
           {orderId ? <p style={meta}>Order {orderId}</p> : null}
-          <a href={buildAppLink(orderId)} style={primaryBtn}>
-            Open Wellness Valley
+          <a href={primaryHref} style={primaryBtn}>
+            Return to Wellness Valley
           </a>
           <a href={PLAY_STORE_URL} style={secondaryBtn}>
             Get the Android app

@@ -10,6 +10,8 @@ import {
   buildPremiumPayPageUrl,
   buildPremiumAppReturnLink,
   buildPremiumAndroidIntentLink,
+  extractPremiumReturnFromUrl,
+  classifyPremiumConfirmOutcome,
   externalBrowserCheckoutResult,
 } from './externalPremiumCheckout.rules.js';
 
@@ -42,11 +44,42 @@ describe('externalPremiumCheckout.rules', () => {
       paymentSessionId: 'sess_1',
       orderId: 'premium_42_abc',
       mode: 'production',
+      baseAmount: 499,
+      amount: 589,
     });
     assert.match(payUrl, /^https:\/\/wellnessvalley\.in\/premium\/pay\?/);
     assert.match(payUrl, /payment_session_id=sess_1/);
     assert.match(payUrl, /order_id=premium_42_abc/);
     assert.match(payUrl, /mode=production/);
+    assert.match(payUrl, /base_amount=499/);
+    assert.match(payUrl, /amount=589/);
+  });
+
+  it('parses deep-link and universal-link return URLs', () => {
+    assert.deepEqual(
+      extractPremiumReturnFromUrl('wellnessvalley://premium/paid?order_id=premium_42_abc'),
+      { type: 'paid', orderId: 'premium_42_abc' },
+    );
+    assert.deepEqual(
+      extractPremiumReturnFromUrl('https://wellnessvalley.in/premium/paid?order_id=premium_42_xyz'),
+      { type: 'paid', orderId: 'premium_42_xyz' },
+    );
+    assert.deepEqual(
+      extractPremiumReturnFromUrl('wellnessvalley://premium/cancel'),
+      { type: 'cancel', orderId: '' },
+    );
+    assert.equal(extractPremiumReturnFromUrl('wellnessvalley://share/abc123'), null);
+    assert.equal(extractPremiumReturnFromUrl(''), null);
+  });
+
+  it('classifies backend confirm outcomes for paid, pending, failed, and network error', () => {
+    assert.equal(classifyPremiumConfirmOutcome({ premium: true, status: 'PAID' }), 'paid');
+    assert.equal(classifyPremiumConfirmOutcome({ premium: false, status: 'ACTIVE' }), 'pending');
+    assert.equal(classifyPremiumConfirmOutcome({ premium: false, status: 'PENDING' }), 'pending');
+    assert.equal(classifyPremiumConfirmOutcome({ premium: false, status: 'EXPIRED' }), 'failed');
+    assert.equal(classifyPremiumConfirmOutcome({ premium: false, status: 'TERMINATED' }), 'failed');
+    assert.equal(classifyPremiumConfirmOutcome({ premium: false, status: 'CANCELLED' }), 'failed');
+    assert.equal(classifyPremiumConfirmOutcome(null), 'network_error');
   });
 
   it('builds app return links for paid handoff', () => {

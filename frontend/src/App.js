@@ -217,6 +217,7 @@ import { DuplicateFoodModal } from "./features/nutrition";
 import { UserProfileModal } from "./features/user";
 import { UserProfilePage, ProfilePageErrorBoundary } from "./features/user";
 import PremiumSuccessHost from "./features/payments/components/PremiumSuccessHost";
+import { handlePremiumDeepLinkReturn } from "./features/payments/services/premiumStatus";
 import { CompleteProfilePage } from "./features/user";
 import { FieldCollectionHost } from "./features/field-collection";
 import { OnboardingIdentityPage } from "./features/user";
@@ -2089,9 +2090,7 @@ function WellnessValleyApp() {
         if (isShareUrl(event?.url) || isPremiumReturnUrl(event?.url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
-          if (isShareUrl(event?.url)) {
-            _pendingDeepLinkUrlRef.current = event?.url || null;
-          }
+          _pendingDeepLinkUrlRef.current = event?.url || null;
         }
         _launchUrlCheckedRef.current = true;
       })
@@ -2113,9 +2112,7 @@ function WellnessValleyApp() {
         if (isShareUrl(url) || isPremiumReturnUrl(url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
-          if (isShareUrl(url)) {
-            _pendingDeepLinkUrlRef.current = url;
-          }
+          _pendingDeepLinkUrlRef.current = url;
         }
         _launchUrlCheckedRef.current = true;
       })
@@ -2314,6 +2311,20 @@ function WellnessValleyApp() {
     };
 
     const handleUrl = async (rawUrl) => {
+      if (rawUrl) {
+        const premiumResult = await handlePremiumDeepLinkReturn({
+          userId: user.id,
+          rawUrl,
+          onNotify: (msg) => {
+            if (!cancelled && msg) showToast(msg);
+          },
+        });
+        if (premiumResult?.handled) {
+          _suppressAutoCameraOnDeepLinkRef.current = true;
+          return;
+        }
+      }
+
       const token = extractToken(rawUrl);
       if (!token || seenTokens.has(token)) return;
       _suppressAutoCameraOnDeepLinkRef.current = true;

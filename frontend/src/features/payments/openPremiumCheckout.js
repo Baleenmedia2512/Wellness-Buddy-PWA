@@ -125,6 +125,8 @@ export async function openPremiumCheckout({ userId }, deps = {}) {
       paymentSessionId: session.paymentSessionId,
       orderId: session.orderId,
       mode: session.mode,
+      baseAmount: session.baseAmount,
+      amount: session.amount,
     });
     if (!payUrl) throw new Error('Payment page could not open');
     await openBrowser(payUrl, deps.openUrl);

@@ -3,9 +3,11 @@ import {
   parsePendingPremiumOrder,
   shouldKeepPendingPremiumOrder,
 } from '../domain/pendingPremiumOrder.js';
+import { classifyPremiumConfirmOutcome } from '../domain/externalPremiumCheckout.rules.js';
 import { normalizePremiumQuote } from '../domain/premiumPlan.js';
 
 const PENDING_KEY = 'wv.pendingPremiumOrder';
+const inFlightConfirms = new Map();
 
 function storage() {
   try {
@@ -41,20 +43,56 @@ function readPendingPremiumOrder(userId) {
   return pending.userId === String(userId) ? pending : null;
 }
 
-/** Ask the server to check one order with Cashfree. Never throws. */
+/** Ask the server to check one order with Cashfree. Deduplicated per orderId. Never throws. */
 async function confirmPremiumOrder({ userId, orderId }) {
-  try {
-    const response = await apiFetch('/api/payments/confirm-premium-order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, orderId }),
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body?.data) return null;
-    return { premium: body.data.premium === true, status: String(body.data.status || '') };
-  } catch {
-    return null;
+  const key = `${String(userId)}:${String(orderId)}`;
+  if (inFlightConfirms.has(key)) {
+    return inFlightConfirms.get(key);
   }
+  const promise = (async () => {
+    try {
+      const response = await apiFetch('/api/payments/confirm-premium-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, orderId }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body?.data) return null;
+      return { premium: body.data.premium === true, status: String(body.data.status || '') };
+    } catch {
+      return null;
+    } finally {
+      inFlightConfirms.delete(key);
+    }
+  })();
+  inFlightConfirms.set(key, promise);
+  return promise;
+}
+
+/**
+ * Confirm one specific order (e.g. from a deep-link return) and classify the outcome.
+ * Updates pending order storage so failed/paid orders are cleared and pending ones retry later.
+ * @param {{ userId: string|number, orderId: string }} input
+ * @returns {Promise<{ outcome: 'paid'|'pending'|'failed'|'network_error', premium: boolean, status: string }>}
+ */
+export async function confirmPremiumOrderById({ userId, orderId }) {
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) {
+    return { outcome: 'failed', premium: false, status: '' };
+  }
+  const answer = await confirmPremiumOrder({ userId, orderId: cleanOrderId });
+  const outcome = classifyPremiumConfirmOutcome(answer);
+  if (answer && !shouldKeepPendingPremiumOrder(answer)) {
+    const current = readPendingPremiumOrder(userId);
+    if (!current || current.orderId === cleanOrderId) {
+      clearPendingPremiumOrder();
+    }
+  }
+  return {
+    outcome,
+    premium: answer?.premium === true,
+    status: String(answer?.status || ''),
+  };
 }
 
 /**
@@ -65,10 +103,12 @@ async function confirmPremiumOrder({ userId, orderId }) {
 export async function confirmPendingPremiumOrder(userId) {
   const pending = readPendingPremiumOrder(userId);
   if (!pending) return false;
-  const answer = await confirmPremiumOrder({ userId, orderId: pending.orderId });
-  if (!answer) return false; // Network problem: keep it and try next time.
-  if (!shouldKeepPendingPremiumOrder(answer)) clearPendingPremiumOrder();
-  return answer.premium;
+  const { outcome, premium } = await confirmPremiumOrderById({
+    userId,
+    orderId: pending.orderId,
+  });
+  if (outcome === 'network_error') return false; // Network problem: keep it and try next time.
+  return premium;
 }
 
 /** True while this device has a started payment that is not confirmed yet. */

@@ -3,6 +3,9 @@ import { Crown } from 'lucide-react';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import { canAccessNavPage } from '../../nav-page-access/domain/navAccess.rules.js';
+import { requestCommunityPositionFill } from '../../user/domain/communityPositionFocus';
+import { getCheckoutPlatform } from '../../../shared/plugins/cashfreeCheckoutPlugin';
+import { shouldUseExternalWebCheckout } from '../domain/externalPremiumCheckout.rules';
 import { openPremiumCheckout } from '../openPremiumCheckout';
 import { memberCheckoutErrorMessage } from '../domain/nativePremiumCheckout.rules';
 import { fetchPremiumQuote } from '../services/premiumApi';
@@ -31,16 +34,17 @@ export default function GoPremiumButton({
   openOnMount = false,
   onDismiss,
 }) {
+  const useExternalBrowser = shouldUseExternalWebCheckout(getCheckoutPlatform());
   const checkoutAllowed = isFlagEnabled('ff.go-premium')
     && canAccessNavPage(allowedPages, 'go-premium')
     && !(isPremium && !renew)
     && userId != null
     && String(userId).trim() !== '';
-  const [showPlan, setShowPlan] = useState(() => openOnMount && checkoutAllowed);
+  const [showPlan, setShowPlan] = useState(() => openOnMount && checkoutAllowed && !useExternalBrowser);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [quote, setQuote] = useState(null);
-  const [quoteLoading, setQuoteLoading] = useState(() => openOnMount && checkoutAllowed);
+  const [quoteLoading, setQuoteLoading] = useState(() => openOnMount && checkoutAllowed && !useExternalBrowser);
   const openedOnMountRef = useRef(false);
 
   const checkPremium = async (attempts) => {
@@ -56,10 +60,38 @@ export default function GoPremiumButton({
     return false;
   };
 
+  const openExternalPayPage = async () => {
+    if (busy) return;
+    if (userId == null || String(userId).trim() === '') {
+      setMessage('Sign in again before paying');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      await openPremiumCheckout({ userId });
+      if (openOnMount) onDismiss?.();
+    } catch (error) {
+      const msg = memberCheckoutErrorMessage(error);
+      if (/Community Position/i.test(msg)) {
+        requestCommunityPositionFill();
+      }
+      setMessage(msg);
+      if (openOnMount) onDismiss?.();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onOpenPlan = async () => {
     if (busy) return;
     if (userId == null || String(userId).trim() === '') {
       setMessage('Sign in again before paying');
+      return;
+    }
+    // Native iOS & Android: open the Premium plan page directly in the external browser.
+    if (useExternalBrowser) {
+      await openExternalPayPage();
       return;
     }
     setMessage('');

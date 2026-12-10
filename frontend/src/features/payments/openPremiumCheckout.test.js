@@ -13,6 +13,8 @@ function okSession() {
         orderId: 'premium_42_abc',
         paymentSessionId: 'session_abc',
         mode: 'production',
+        baseAmount: 499,
+        amount: 589,
       },
     }),
   };
@@ -76,6 +78,8 @@ describe('openPremiumCheckout', () => {
     assert.equal(opened.length, 1);
     assert.match(opened[0], /^https:\/\/wellnessvalley\.in\/premium\/pay\?/);
     assert.match(opened[0], /payment_session_id=session_abc/);
+    assert.match(opened[0], /base_amount=499/);
+    assert.match(opened[0], /amount=589/);
   });
 
   it('opens the website pay page on native Android', async () => {

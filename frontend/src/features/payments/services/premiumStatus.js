@@ -1,9 +1,12 @@
 import { createPremiumStatusStore } from '../domain/premiumStatusStore';
 import {
   confirmPendingPremiumOrder,
+  confirmPremiumOrderById,
   fetchPremiumStatus,
   hasPendingPremiumOrder,
+  savePendingPremiumOrder,
 } from './premiumApi';
+import { extractPremiumReturnFromUrl } from '../domain/externalPremiumCheckout.rules';
 import { fetchReportAccess } from '../../reports/services/reportAccessApi';
 import { markPremiumSuccessPending } from './premiumSuccess';
 import { addAppStateListener } from '../../../shared/services/nativeLifecycle/index.js';
@@ -101,6 +104,70 @@ export function watchEntitlementUser(userId) {
     if (next <= 0) watchCounts.delete(key);
     else watchCounts.set(key, next);
   };
+}
+
+const handledDeepLinkOrders = new Set();
+const DEEP_LINK_VERIFY_ATTEMPTS = 3;
+const DEEP_LINK_RETRY_DELAY_MS = 2000;
+
+const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Handle a return deep link from the external browser (/premium/paid or /premium/cancel).
+ * Always verifies payment status with the backend before unlocking Premium,
+ * prevents duplicate processing, and updates the shared status store + UI.
+ * @param {{ userId: string|number, rawUrl: string, onNotify?: (message: string) => void }} input
+ * @returns {Promise<{ handled: boolean, outcome?: string }>}
+ */
+export async function handlePremiumDeepLinkReturn({ userId, rawUrl, onNotify }) {
+  const parsed = extractPremiumReturnFromUrl(rawUrl);
+  if (!parsed) return { handled: false };
+
+  const uid = String(userId || '').trim();
+  if (!uid) return { handled: true, outcome: 'no_user' };
+
+  if (parsed.type === 'cancel') {
+    return { handled: true, outcome: 'cancelled' };
+  }
+
+  const orderId = parsed.orderId;
+  if (orderId) {
+    const dedupeKey = `${uid}:${orderId}`;
+    if (handledDeepLinkOrders.has(dedupeKey)) {
+      return { handled: true, outcome: 'duplicate' };
+    }
+    handledDeepLinkOrders.add(dedupeKey);
+    savePendingPremiumOrder({ userId: uid, orderId });
+
+    let lastOutcome = 'network_error';
+    for (let attempt = 0; attempt < DEEP_LINK_VERIFY_ATTEMPTS; attempt += 1) {
+      const result = await confirmPremiumOrderById({ userId: uid, orderId });
+      lastOutcome = result.outcome;
+      if (lastOutcome === 'paid') {
+        markPremiumSuccessPending(uid);
+        await premiumStatusStore.load(uid, { force: true });
+        return { handled: true, outcome: 'paid' };
+      }
+      if (lastOutcome === 'failed') {
+        await premiumStatusStore.load(uid, { force: true });
+        onNotify?.('Payment was not completed. You can try again anytime.');
+        return { handled: true, outcome: 'failed' };
+      }
+      if (attempt < DEEP_LINK_VERIFY_ATTEMPTS - 1) {
+        await waitMs(DEEP_LINK_RETRY_DELAY_MS);
+      }
+    }
+
+    await premiumStatusStore.load(uid, { force: true });
+    if (lastOutcome === 'pending') {
+      onNotify?.('Payment is still being confirmed. Premium will unlock automatically once completed.');
+    }
+    return { handled: true, outcome: lastOutcome };
+  }
+
+  // Return URL without order_id: fall back to verifying any pending order saved on this device.
+  await premiumStatusStore.load(uid, { force: true });
+  return { handled: true, outcome: 'refreshed' };
 }
 
 /** Drop the blue theme without deleting the saved membership of any member. */

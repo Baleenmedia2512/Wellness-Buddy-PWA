@@ -44,6 +44,8 @@ export function buildPremiumPaidReturnUrl(webOrigin) {
  *   paymentSessionId: string,
  *   orderId: string,
  *   mode?: string,
+ *   baseAmount?: number|string|null,
+ *   amount?: number|string|null,
  * }} input
  * @returns {string|null}
  */
@@ -57,7 +59,57 @@ export function buildPremiumPayPageUrl(input) {
   url.searchParams.set('payment_session_id', paymentSessionId);
   url.searchParams.set('order_id', orderId);
   url.searchParams.set('mode', mode);
+  const baseAmount = Number(input?.baseAmount);
+  if (Number.isFinite(baseAmount) && baseAmount > 0) {
+    url.searchParams.set('base_amount', String(baseAmount));
+  }
+  const amount = Number(input?.amount);
+  if (Number.isFinite(amount) && amount > 0) {
+    url.searchParams.set('amount', String(amount));
+  }
   return url.toString();
+}
+
+/**
+ * Parse a deep link or universal link returning from /premium/paid or /premium/pay.
+ * @param {unknown} rawUrl
+ * @returns {{ type: 'paid'|'cancel', orderId: string }|null}
+ */
+export function extractPremiumReturnFromUrl(rawUrl) {
+  const text = String(rawUrl || '').trim();
+  if (!text) return null;
+  const isCustomPaid = /^wellnessvalley:\/\/premium\/paid(?:[/?#]|$)/i.test(text);
+  const isHttpsPaid = /^https?:\/\/[^/]+\/premium\/paid(?:[/?#]|$)/i.test(text);
+  const isCustomCancel = /^wellnessvalley:\/\/premium\/cancel(?:[/?#]|$)/i.test(text);
+  if (!isCustomPaid && !isHttpsPaid && !isCustomCancel) return null;
+
+  if (isCustomCancel) {
+    return { type: 'cancel', orderId: '' };
+  }
+  try {
+    const parsed = new URL(text);
+    const orderId = String(parsed.searchParams.get('order_id') || '').trim();
+    return { type: 'paid', orderId };
+  } catch {
+    const match = text.match(/[?&]order_id=([^&#]+)/i);
+    const orderId = match ? decodeURIComponent(match[1]).trim() : '';
+    return { type: 'paid', orderId };
+  }
+}
+
+/**
+ * Classify a backend confirm-premium-order answer into a user-facing outcome.
+ * @param {{ premium?: boolean, status?: string }|null|undefined} answer
+ * @returns {'paid'|'pending'|'failed'|'network_error'}
+ */
+export function classifyPremiumConfirmOutcome(answer) {
+  if (!answer || typeof answer !== 'object') return 'network_error';
+  if (answer.premium === true) return 'paid';
+  const status = String(answer.status || '').trim().toUpperCase();
+  if (status === 'ACTIVE' || status === 'PENDING' || status === 'FLAGGED') {
+    return 'pending';
+  }
+  return 'failed';
 }
 
 /**
