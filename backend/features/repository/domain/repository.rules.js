@@ -280,3 +280,104 @@ export function toPublicRepositoryFile(row, extras = {}) {
 export function listAllowedExtensions() {
   return Object.keys(ALLOWED_EXTENSIONS);
 }
+
+/**
+ * Evaluate whether `viewerUserId` may delete a Repository file owned by `ownerUserId`.
+ * Only the uploader (`owner`) or an upline ancestor on the uploader's CoachId chain
+ * (`upline`) can delete; downlines and sidelines are always denied.
+ *
+ * @param {{ viewerUserId: number, ownerUserId: number, uplineUserIds?: Iterable<number> }} args
+ * @returns {{ allowed: boolean, reason: 'owner'|'upline'|'forbidden', notifyOwner: boolean }}
+ */
+export function evaluateRepositoryDeleteAccess({
+  viewerUserId,
+  ownerUserId,
+  uplineUserIds = [],
+} = {}) {
+  const viewerId = Number(viewerUserId);
+  const ownerId = Number(ownerUserId);
+  if (!Number.isFinite(viewerId) || viewerId <= 0 || !Number.isFinite(ownerId) || ownerId <= 0) {
+    return { allowed: false, reason: 'forbidden', notifyOwner: false };
+  }
+  if (viewerId === ownerId) {
+    return { allowed: true, reason: 'owner', notifyOwner: false };
+  }
+  const uplineSet = uplineUserIds instanceof Set
+    ? uplineUserIds
+    : new Set(Array.from(uplineUserIds || [], (id) => Number(id)).filter(Number.isFinite));
+  if (uplineSet.has(viewerId)) {
+    return { allowed: true, reason: 'upline', notifyOwner: true };
+  }
+  return { allowed: false, reason: 'forbidden', notifyOwner: false };
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Build email notice sent to the uploader when an upline coach deletes their file.
+ */
+export function buildRepositoryUplineDeleteEmail({
+  ownerName,
+  actorName,
+  actorEmail,
+  actorUserId,
+  fileName,
+  deletedAtLabel,
+} = {}) {
+  const safeOwner = String(ownerName || 'Member').trim() || 'Member';
+  const safeActor = String(actorName || '').trim() || `Coach #${actorUserId || ''}`.trim();
+  const safeEmail = String(actorEmail || '').trim();
+  const safeFile = String(fileName || 'your document').trim() || 'your document';
+  const contactLine = safeEmail ? `${safeActor} (${safeEmail})` : safeActor;
+
+  const subject = `Repository file deleted: ${safeFile}`;
+  const textLines = [
+    `Hi ${safeOwner},`,
+    '',
+    `Your uploaded repository document "${safeFile}" was deleted by your upline coach ${contactLine}.`,
+    `Please contact ${safeActor} directly to know their reason for removing this file.`,
+  ];
+  if (deletedAtLabel) {
+    textLines.push('', `Deleted at: ${deletedAtLabel}`);
+  }
+  textLines.push('', 'Wellness Valley');
+  const text = textLines.join('\n');
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1e293b;line-height:1.5;">
+      <div style="background:#0f766e;color:#ffffff;padding:14px 20px;border-radius:10px 10px 0 0;">
+        <h2 style="margin:0;font-size:17px;">Repository File Deleted</h2>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#ffffff;">
+        <p style="margin:0 0 12px;">Hi ${escapeHtml(safeOwner)},</p>
+        <p style="margin:0 0 14px;">
+          Your uploaded repository file <strong>${escapeHtml(safeFile)}</strong> was deleted by your upline coach
+          <strong>${escapeHtml(contactLine)}</strong>.
+        </p>
+        <p style="margin:0 0 16px;">
+          Please contact <strong>${escapeHtml(safeActor)}</strong> directly to know their reason for removing this file.
+        </p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;background:#f8fafc;border-radius:8px;">
+          <tr>
+            <td style="padding:8px 12px;color:#64748b;width:110px;">File</td>
+            <td style="padding:8px 12px;font-weight:600;">${escapeHtml(safeFile)}</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 12px;color:#64748b;">Deleted by</td>
+            <td style="padding:8px 12px;font-weight:600;">${escapeHtml(contactLine)}</td>
+          </tr>
+          ${deletedAtLabel ? `<tr><td style="padding:8px 12px;color:#64748b;">Time</td><td style="padding:8px 12px;">${escapeHtml(deletedAtLabel)}</td></tr>` : ''}
+        </table>
+      </div>
+    </div>
+  `.trim();
+
+  return { subject, text, html };
+}

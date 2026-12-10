@@ -6,7 +6,9 @@ import {
   REPOSITORY_QUOTA_BYTES,
   assertQuotaAllows,
   buildRepositoryStorageKey,
+  buildRepositoryUplineDeleteEmail,
   canUploadRepository,
+  evaluateRepositoryDeleteAccess,
   normalizeAccessRule,
   positionAllowsAccess,
 } from '../domain/repository.rules.js';
@@ -125,5 +127,51 @@ describe('repository.rules', () => {
     assert.equal(k1, 'repository/42/abc123def456-m1abc-01ff.pdf');
     assert.equal(k2, 'repository/42/abc123def456-m1abc-02ee.pdf');
     assert.notEqual(k1, k2);
+  });
+
+  it('allows delete for uploader and upline only (blocks downlines and sidelines)', () => {
+    const ownerRes = evaluateRepositoryDeleteAccess({
+      viewerUserId: 100,
+      ownerUserId: 100,
+      uplineUserIds: [50, 10],
+    });
+    assert.deepEqual(ownerRes, { allowed: true, reason: 'owner', notifyOwner: false });
+
+    const uplineRes = evaluateRepositoryDeleteAccess({
+      viewerUserId: 50,
+      ownerUserId: 100,
+      uplineUserIds: [50, 10],
+    });
+    assert.deepEqual(uplineRes, { allowed: true, reason: 'upline', notifyOwner: true });
+
+    const downlineRes = evaluateRepositoryDeleteAccess({
+      viewerUserId: 200,
+      ownerUserId: 100,
+      uplineUserIds: [50, 10],
+    });
+    assert.deepEqual(downlineRes, { allowed: false, reason: 'forbidden', notifyOwner: false });
+
+    const sidelineRes = evaluateRepositoryDeleteAccess({
+      viewerUserId: 101,
+      ownerUserId: 100,
+      uplineUserIds: [50, 10],
+    });
+    assert.deepEqual(sidelineRes, { allowed: false, reason: 'forbidden', notifyOwner: false });
+  });
+
+  it('builds sanitized upline deletion intimation email', () => {
+    const mail = buildRepositoryUplineDeleteEmail({
+      ownerName: 'Adithya',
+      actorName: 'Balaji <Coach>',
+      actorEmail: 'balaji@example.com',
+      actorUserId: 50,
+      fileName: 'Plan & <Diet>.pdf',
+      deletedAtLabel: '10 Dec 2026, 1:45 pm IST',
+    });
+    assert.equal(mail.subject, 'Repository file deleted: Plan & <Diet>.pdf');
+    assert.ok(mail.text.includes('Balaji <Coach> (balaji@example.com)'));
+    assert.ok(mail.text.includes('Please contact Balaji <Coach> directly to know their reason'));
+    assert.ok(mail.html.includes('Plan &amp; &lt;Diet&gt;.pdf'));
+    assert.ok(!mail.html.includes('<Diet>'));
   });
 });

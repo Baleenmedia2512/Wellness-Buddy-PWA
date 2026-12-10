@@ -11,24 +11,38 @@ import {
 } from '../../../../utils/reportingHierarchyService.js';
 import {
   canUploadRepository,
+  evaluateRepositoryDeleteAccess,
   positionAllowsAccess,
   skipsHierarchyVisibility,
 } from '../repository.rules.js';
+
+export async function loadRepositoryHierarchyContext(viewerUserId) {
+  const db = getMysqlClient();
+  return loadReportingContextForCoach(db, Number(viewerUserId));
+}
+
+export function getUplineUserIdsForOwner(ownerUserId, context) {
+  const ownerId = Number(ownerUserId);
+  if (!Number.isFinite(ownerId) || !context) return [];
+  return getUplineMembers(ownerId, context)
+    .map((row) => Number(row.UserId))
+    .filter((id) => Number.isFinite(id) && id > 0);
+}
 
 /**
  * Candidate file owners the viewer may see (before position filter).
  * @param {number} viewerUserId
  * @param {{ role?: string }} viewer
- * @returns {Promise<{ ownerIds: number[], seeAll: boolean }>}
+ * @returns {Promise<{ ownerIds: number[], seeAll: boolean, context: object|null }>}
  */
 export async function resolveVisibleOwnerIds(viewerUserId, viewer = {}) {
   const viewerId = Number(viewerUserId);
   if (!Number.isFinite(viewerId) || viewerId <= 0) {
-    return { ownerIds: [], seeAll: false };
+    return { ownerIds: [], seeAll: false, context: null };
   }
 
   if (canUploadRepository(viewer.role)) {
-    return { ownerIds: [], seeAll: true };
+    return { ownerIds: [], seeAll: true, context: null };
   }
 
   const db = getMysqlClient();
@@ -45,7 +59,7 @@ export async function resolveVisibleOwnerIds(viewerUserId, viewer = {}) {
     if (Number.isFinite(n) && n > 0) ownerIds.add(n);
   }
 
-  return { ownerIds: [...ownerIds], seeAll: false };
+  return { ownerIds: [...ownerIds], seeAll: false, context: ctx };
 }
 
 /**
@@ -108,9 +122,24 @@ export function assertCanUpload(role) {
   }
 }
 
-export function assertCanDelete({ viewerUserId, viewerRole, file }) {
+export async function assertCanDelete({ viewerUserId, file, ctx = null }) {
   if (!file) throw new ValidationError(404, 'File not found');
-  if (canUploadRepository(viewerRole)) return;
-  if (Number(viewerUserId) === Number(file.ownerUserId)) return;
-  throw new ValidationError(403, 'Only the uploader can delete this file');
+  const viewerId = Number(viewerUserId);
+  const ownerId = Number(file.ownerUserId);
+
+  let uplineUserIds = [];
+  if (viewerId !== ownerId) {
+    const context = ctx || (await loadRepositoryHierarchyContext(ownerId));
+    uplineUserIds = getUplineUserIdsForOwner(ownerId, context);
+  }
+
+  const access = evaluateRepositoryDeleteAccess({
+    viewerUserId: viewerId,
+    ownerUserId: ownerId,
+    uplineUserIds,
+  });
+  if (!access.allowed) {
+    throw new ValidationError(403, 'Only the uploader or their upline coach can delete this file');
+  }
+  return access;
 }
