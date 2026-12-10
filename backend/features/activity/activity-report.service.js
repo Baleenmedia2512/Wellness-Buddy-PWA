@@ -400,7 +400,7 @@ async function attachSponsorsToRecords(records, { viewerUserId, membersById }) {
         role: member.Role,
       });
     } else {
-      pageMembers.push({ userId: uid, coachId: null, role: 'member' });
+      pageMembers.push({ userId: uid, coachId: undefined, role: 'member' });
     }
   }
 
@@ -672,13 +672,13 @@ async function buildDetailRecordsFromBundle({
           const existingMeta = inTree
             ? sponsorCoachRowFields(inTree)
             : {
-                coachName: sponsorResolved?.sponsorName || 'N/A',
-                sponsorName: sponsorResolved?.sponsorName || 'N/A',
-                idealCoachId: sponsorResolved?.idealCoachId || null,
-                idealCoachName: sponsorResolved?.idealCoachName || null,
-                level: fallbackLevel,
-                memberType: outTree?.memberType || 'member',
-              };
+              coachName: sponsorResolved?.sponsorName || 'N/A',
+              sponsorName: sponsorResolved?.sponsorName || 'N/A',
+              idealCoachId: sponsorResolved?.idealCoachId || null,
+              idealCoachName: sponsorResolved?.idealCoachName || null,
+              level: fallbackLevel,
+              memberType: outTree?.memberType || 'member',
+            };
           return {
             userId: record.userId,
             memberName: inTree?.name || outTree?.name || record.qrName || 'N/A',
@@ -787,10 +787,10 @@ async function buildDetailRecordsFromBundle({
       });
       const qrEduPosts = qrGuests.length > 0
         ? collectAttendanceFirstPostsPerMemberPerDay({
-            qrAttendanceRecords: qrGuests,
-            timezoneIana,
-            timezoneByUserId,
-          })
+          qrAttendanceRecords: qrGuests,
+          timezoneIana,
+          timezoneByUserId,
+        })
         : [];
       const qrEduRows = qrEduPosts.map((record) => {
         const sponsorResolved = record.sponsorUserId != null
@@ -1337,8 +1337,8 @@ async function getActivityReportBootstrapUncached({
     repo.fetchTimeWindows(),
     hasScopeUsers
       ? repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
-          includeAnalysisData: true,
-        })
+        includeAnalysisData: true,
+      })
       : Promise.resolve([]),
     loadScopedQrAttendanceRecords({
       startDate: startStr,
@@ -1421,9 +1421,9 @@ async function getActivityReportBootstrapUncached({
     if (tableUserIds.length > 0 || hasQrRows) {
       const members = tableUserIds.length > 0
         ? filterPublicAggregateUsers(
-            await repo.fetchMemberDetails(tableUserIds),
-            { viewerUserId: userId },
-          )
+          await repo.fetchMemberDetails(tableUserIds),
+          { viewerUserId: userId },
+        )
         : [];
       const paged = await buildPagedActivityRecords({
         activityType: detailActivity,
@@ -1521,7 +1521,7 @@ export async function getActivitySummary({
   const { userIds, teamScope: resolvedScope, teamScopeCounts } = await resolveVisibleActivityReportUserIds({
     userId, role, teamScope, labelId,
   });
-  
+
   if (userIds.length === 0 && labelId) {
     return {
       httpStatus: 200,
@@ -1546,8 +1546,8 @@ export async function getActivitySummary({
     hasScopeUsers ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     hasScopeUsers
       ? repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
-          includeAnalysisData: true,
-        })
+        includeAnalysisData: true,
+      })
       : Promise.resolve([]),
     repo.fetchTimeWindows(),
     loadScopedQrAttendanceRecords({
@@ -1593,7 +1593,7 @@ export async function getActivitySummary({
     timezoneIana,
     timezoneByUserId,
   }, userIds);
-  
+
   return {
     httpStatus: 200,
     body: {
@@ -1850,23 +1850,23 @@ export async function getActivityDetails({
     hasScopeUsers && (isAttendance || activityType === 'education') ? repo.fetchEducationRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     hasScopeUsers && needsFood
       ? repo.fetchFoodRecords(userIds, startStr, endStr, timezoneIana, {
-          includeAnalysisData: isAttendance || needsFoodAnalysisData(activityType),
-        })
+        includeAnalysisData: isAttendance || needsFoodAnalysisData(activityType),
+      })
       : Promise.resolve([]),
     hasScopeUsers && (isAttendance || activityType === 'calories') ? repo.fetchStepRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     hasScopeUsers && (isAttendance || activityType === 'calories') ? repo.fetchWatchCalorieRecords(userIds, startStr, endStr, timezoneIana) : Promise.resolve([]),
     repo.fetchTimeWindows(),
     (isAttendance || activityType === 'education')
       ? loadScopedQrAttendanceRecords({
-          startDate: startStr,
-          endDate: endStr,
-          timezoneIana,
-          teamScope: resolvedScope,
-          viewerUserId: userId,
-          scopeUserIds: userIds,
-          hiddenIds: scope.hiddenIds,
-          labelId,
-        })
+        startDate: startStr,
+        endDate: endStr,
+        timezoneIana,
+        teamScope: resolvedScope,
+        viewerUserId: userId,
+        scopeUserIds: userIds,
+        hiddenIds: scope.hiddenIds,
+        labelId,
+      })
       : Promise.resolve([]),
   ]);
   perf.mark('activity_table');
@@ -1932,9 +1932,9 @@ export async function getActivityDetails({
   // Enrich only members who appear in this tab — not the full team.
   const members = tableUserIds.length > 0
     ? filterPublicAggregateUsers(
-        await repo.fetchMemberDetails(tableUserIds),
-        { viewerUserId: userId },
-      )
+      await repo.fetchMemberDetails(tableUserIds),
+      { viewerUserId: userId },
+    )
     : [];
   perf.mark('member_fetch');
 
