@@ -211,6 +211,7 @@ const SmartFoodSearchModal = ({
       return [...without, selectable];
     });
     voiceProcessedNamesRef.current.add(key);
+    setSearchQuery("");
     if (!already) {
       showAddToast(`Added ${foodName}`);
     }
@@ -256,9 +257,10 @@ const SmartFoodSearchModal = ({
     return Array.from(byKey.values());
   }, []);
 
-  const handleVoiceResult = useCallback(async ({ items, transcript, fullTranscript }) => {
+  const handleVoiceResult = useCallback(async ({ items, transcript }) => {
+    // Only the current phrase goes to the search box — never the whole session.
     const segment = String(transcript || "").trim();
-    const heard = String(fullTranscript || segment).trim();
+    const heard = segment;
     setSearchQuery(heard);
     setVoiceTranscript(heard);
     setVoiceReplacingId(null);

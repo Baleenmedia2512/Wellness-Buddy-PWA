@@ -312,8 +312,8 @@ export default function useFoodVoiceInput(options = {}) {
       if (newFinals.length === 0 && interim.trim()) {
         setStatus(`Hearing “${interim.trim()}”… keep speaking`);
         try {
-          const live = `${transcriptRef.current} ${interim}`.trim();
-          onInterimRef.current?.(live);
+          // Current phrase only — the search box must not accumulate earlier foods.
+          onInterimRef.current?.(interim.trim());
         } catch {
           // ignore interim UI errors
         }
