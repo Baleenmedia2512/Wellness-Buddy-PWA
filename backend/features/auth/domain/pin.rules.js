@@ -36,6 +36,15 @@ export function isValidPin(pin) {
 }
 
 /**
+ * True iff `otp` is exactly PIN_RESET_OTP_LENGTH ASCII digits (email reset code).
+ * @param {unknown} otp
+ * @returns {boolean}
+ */
+export function isValidPinResetOtp(otp) {
+  return typeof otp === 'string' && new RegExp(`^\\d{${PIN_RESET_OTP_LENGTH}}$`).test(otp);
+}
+
+/**
  * Validate a new PIN + confirmation pair.
  * @param {unknown} pin
  * @param {unknown} confirmPin
