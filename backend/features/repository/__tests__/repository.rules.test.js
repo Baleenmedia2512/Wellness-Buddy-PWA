@@ -109,5 +109,21 @@ describe('repository.rules', () => {
       extension: 'pdf',
     });
     assert.equal(key, 'repository/42/abc123def456.pdf');
+
+    const k1 = buildRepositoryStorageKey({
+      ownerUserId: 42,
+      hash: 'abc123def456',
+      extension: 'pdf',
+      uniqueId: 'm1abc-01ff',
+    });
+    const k2 = buildRepositoryStorageKey({
+      ownerUserId: 42,
+      hash: 'abc123def456',
+      extension: 'pdf',
+      uniqueId: 'm1abc-02ee',
+    });
+    assert.equal(k1, 'repository/42/abc123def456-m1abc-01ff.pdf');
+    assert.equal(k2, 'repository/42/abc123def456-m1abc-02ee.pdf');
+    assert.notEqual(k1, k2);
   });
 });

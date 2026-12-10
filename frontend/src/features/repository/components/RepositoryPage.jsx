@@ -10,6 +10,7 @@ import {
   Trash2,
   Download,
   Eye,
+  Loader2,
 } from 'lucide-react';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import {
@@ -50,6 +51,8 @@ export default function RepositoryPage({ userId }) {
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [previewFile, setPreviewFile] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [downloadNotice, setDownloadNotice] = useState(null);
 
   const canUpload = Boolean(meta?.canUpload);
 
@@ -115,15 +118,28 @@ export default function RepositoryPage({ userId }) {
   };
 
   const handleDownload = async (file) => {
+    if (!file || downloadingId === file.id) return;
     setError('');
+    setDownloadNotice(null);
+    setDownloadingId(file.id);
     try {
-      await downloadRepositoryFile({
+      const res = await downloadRepositoryFile({
         userId,
         fileId: file.id,
         fileName: file.originalFileName,
+        mimeType: file.mimeType,
       });
+      if (res?.mode === 'downloads') {
+        setDownloadNotice({ type: 'success', text: `Saved to ${res.location}` });
+      } else if (res?.mode === 'web') {
+        setDownloadNotice({ type: 'success', text: `Downloading ${file.originalFileName}…` });
+      }
     } catch (err) {
-      setError(err?.message || 'Download failed');
+      const msg = err?.message || 'Download failed';
+      setError(msg);
+      setDownloadNotice({ type: 'error', text: msg });
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -212,6 +228,12 @@ export default function RepositoryPage({ userId }) {
         <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       ) : null}
 
+      {downloadNotice?.type === 'success' ? (
+        <p className="mb-3 rounded-xl bg-teal-50 px-3 py-2 text-sm font-medium text-teal-800">
+          {downloadNotice.text}
+        </p>
+      ) : null}
+
       {loading ? (
         <p className="py-10 text-center text-sm text-slate-500">Loading files…</p>
       ) : files.length === 0 ? (
@@ -263,11 +285,16 @@ export default function RepositoryPage({ userId }) {
                   ) : null}
                   <button
                     type="button"
+                    disabled={downloadingId === file.id}
                     onClick={() => handleDownload(file)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
                   >
-                    <Download className="h-3.5 w-3.5" />
-                    Download
+                    {downloadingId === file.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    {downloadingId === file.id ? 'Downloading…' : 'Download'}
                   </button>
                   {file.canDelete ? (
                     <button
@@ -297,8 +324,13 @@ export default function RepositoryPage({ userId }) {
       <RepositoryPreviewModal
         file={previewFile}
         userId={userId}
-        onClose={() => setPreviewFile(null)}
+        onClose={() => {
+          setPreviewFile(null);
+          setDownloadNotice(null);
+        }}
         onDownload={handleDownload}
+        downloading={Boolean(previewFile && downloadingId === previewFile.id)}
+        downloadNotice={previewFile ? downloadNotice : null}
       />
     </div>
   );

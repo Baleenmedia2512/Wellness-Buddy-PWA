@@ -1,6 +1,7 @@
 /**
  * Repository use-cases — list / upload / delete / download meta.
  */
+import crypto from 'node:crypto';
 import { ValidationError } from '../../../shared/lib/ValidationError.js';
 import { isEnabled } from '../../../shared/lib/feature-flags.js';
 import { findByUserId } from '../../user/user.repository.js';
@@ -201,10 +202,12 @@ export async function uploadRepositoryFile({
 
     const hash = sha256.slice(0, 20);
     const verifiedExt = sniff.ext || ext;
+    const uniqueId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
     const storageKey = buildRepositoryStorageKey({
       ownerUserId: userId,
       hash,
       extension: verifiedExt,
+      uniqueId,
     });
     if (!storageKey || !isAllowedUploadKey(storageKey)) {
       throw new ValidationError(500, 'Could not build a valid storage key');
@@ -236,12 +239,66 @@ export async function uploadRepositoryFile({
         accessPositionCode: access.positionCode,
       });
     } catch (err) {
-      try {
-        await deleteMileswebObject(storageKey);
-      } catch {
-        /* ignore cleanup */
+        const isDuplicateKey =
+          err?.code === 'P2010' && /1062|uq_repository_storage_key/i.test(String(err?.meta?.message || err?.message || ''));
+        if (!isDuplicateKey) {
+          try {
+            await deleteMileswebObject(storageKey);
+          } catch {
+            /* ignore cleanup */
+          }
+        }
+        throw err;
       }
-      throw err;
+
+      return {
+        httpStatus: 200,
+        body: {
+          ok: true,
+          data: {
+            file: toPublicRepositoryFile(row, { canDelete: true }),
+            usedBytes: await repo.sumBytesForOwner(userId),
+            quotaBytes: REPOSITORY_QUOTA_BYTES,
+          },
+        },
+      };
+    } finally {
+      await unlinkQuietly(file?.filepath);
+    }
+  }
+
+export async function deleteRepositoryFile({
+    userId: rawUserId,
+    fileId: rawFileId,
+  }) {
+    assertFeature();
+    const userId = validateUserId(rawUserId);
+    const person = await loadPerson(userId);
+    const fileId = Number(rawFileId);
+    if (!Number.isFinite(fileId) || fileId <= 0) {
+      throw new ValidationError(400, 'fileId is required');
+    }
+
+    const existing = await repo.findById(fileId);
+    assertCanDelete({
+      viewerUserId: userId,
+      viewerRole: person.Role,
+      file: existing,
+    });
+
+    const deleted = canUploadRepository(person.Role)
+      ? await repo.deleteById(fileId)
+      : await repo.deleteByIdForOwner(fileId, existing.ownerUserId);
+
+    if (!deleted) throw new ValidationError(404, 'File not found');
+
+    try {
+      await deleteMileswebObject(deleted.storageKey);
+    } catch (err) {
+      // Metadata already removed; log-equivalent via throw only if unexpected
+      if (!/550|not found|no such file/i.test(err?.message || '')) {
+        throw err;
+      }
     }
 
     return {
@@ -249,118 +306,68 @@ export async function uploadRepositoryFile({
       body: {
         ok: true,
         data: {
-          file: toPublicRepositoryFile(row, { canDelete: true }),
+          deletedId: fileId,
           usedBytes: await repo.sumBytesForOwner(userId),
           quotaBytes: REPOSITORY_QUOTA_BYTES,
         },
       },
     };
-  } finally {
-    await unlinkQuietly(file?.filepath);
-  }
-}
-
-export async function deleteRepositoryFile({
-  userId: rawUserId,
-  fileId: rawFileId,
-}) {
-  assertFeature();
-  const userId = validateUserId(rawUserId);
-  const person = await loadPerson(userId);
-  const fileId = Number(rawFileId);
-  if (!Number.isFinite(fileId) || fileId <= 0) {
-    throw new ValidationError(400, 'fileId is required');
   }
 
-  const existing = await repo.findById(fileId);
-  assertCanDelete({
-    viewerUserId: userId,
-    viewerRole: person.Role,
-    file: existing,
-  });
-
-  const deleted = canUploadRepository(person.Role)
-    ? await repo.deleteById(fileId)
-    : await repo.deleteByIdForOwner(fileId, existing.ownerUserId);
-
-  if (!deleted) throw new ValidationError(404, 'File not found');
-
-  try {
-    await deleteMileswebObject(deleted.storageKey);
-  } catch (err) {
-    // Metadata already removed; log-equivalent via throw only if unexpected
-    if (!/550|not found|no such file/i.test(err?.message || '')) {
-      throw err;
+  /**
+   * AuthZ + load bytes for download (supports up to REPOSITORY_MAX_FILE_BYTES).
+   */
+  export async function prepareRepositoryDownload({
+    userId: rawUserId,
+    fileId: rawFileId,
+  }) {
+    assertFeature();
+    const userId = validateUserId(rawUserId);
+    const person = await loadPerson(userId);
+    const fileId = Number(rawFileId);
+    if (!Number.isFinite(fileId) || fileId <= 0) {
+      throw new ValidationError(400, 'fileId is required');
     }
-  }
 
-  return {
-    httpStatus: 200,
-    body: {
-      ok: true,
-      data: {
-        deletedId: fileId,
-        usedBytes: await repo.sumBytesForOwner(userId),
-        quotaBytes: REPOSITORY_QUOTA_BYTES,
-      },
-    },
-  };
-}
+    const file = await repo.findById(fileId);
+    await assertCanViewFile({
+      viewerUserId: userId,
+      viewerRole: person.Role,
+      viewerPositionCode: viewerPosition(person),
+      file,
+    });
 
-/**
- * AuthZ + load bytes for download (supports up to REPOSITORY_MAX_FILE_BYTES).
- */
-export async function prepareRepositoryDownload({
-  userId: rawUserId,
-  fileId: rawFileId,
-}) {
-  assertFeature();
-  const userId = validateUserId(rawUserId);
-  const person = await loadPerson(userId);
-  const fileId = Number(rawFileId);
-  if (!Number.isFinite(fileId) || fileId <= 0) {
-    throw new ValidationError(400, 'fileId is required');
-  }
+    if (!isMileswebStorageEnabled()) {
+      throw new ValidationError(503, 'File storage is not configured on this server');
+    }
 
-  const file = await repo.findById(fileId);
-  await assertCanViewFile({
-    viewerUserId: userId,
-    viewerRole: person.Role,
-    viewerPositionCode: viewerPosition(person),
-    file,
-  });
+    const downloadName = file.originalFileName || `file.${file.extension || 'bin'}`;
+    const contentType = file.mimeType || mimeForExtension(file.extension);
 
-  if (!isMileswebStorageEnabled()) {
-    throw new ValidationError(503, 'File storage is not configured on this server');
-  }
+    const localStat = await localFileStat(file.storageKey);
+    if (localStat) {
+      return {
+        file,
+        isLocal: true,
+        storageKey: file.storageKey,
+        size: localStat.size,
+        downloadName,
+        contentType,
+      };
+    }
 
-  const downloadName = file.originalFileName || `file.${file.extension || 'bin'}`;
-  const contentType = file.mimeType || mimeForExtension(file.extension);
+    const bytes = await readMileswebObject(file.storageKey, {
+      maxBytes: REPOSITORY_MAX_FILE_BYTES,
+    });
+    if (!bytes) {
+      throw new ValidationError(404, 'File bytes not found on storage');
+    }
 
-  const localStat = await localFileStat(file.storageKey);
-  if (localStat) {
     return {
       file,
-      isLocal: true,
-      storageKey: file.storageKey,
-      size: localStat.size,
+      isLocal: false,
+      bytes,
       downloadName,
       contentType,
     };
   }
-
-  const bytes = await readMileswebObject(file.storageKey, {
-    maxBytes: REPOSITORY_MAX_FILE_BYTES,
-  });
-  if (!bytes) {
-    throw new ValidationError(404, 'File bytes not found on storage');
-  }
-
-  return {
-    file,
-    isLocal: false,
-    bytes,
-    downloadName,
-    contentType,
-  };
-}

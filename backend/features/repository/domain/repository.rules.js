@@ -243,15 +243,19 @@ function formatMb(bytes) {
 }
 
 /**
- * Build FTP key under repository/{ownerId}/...
- * @param {{ ownerUserId: number, hash: string, extension: string }} args
+ * Build storage key under repository/{ownerId}/...
+ * Optional `uniqueId` ensures repeated uploads of identical file bytes
+ * receive distinct storage keys instead of colliding or overwriting.
+ * @param {{ ownerUserId: number, hash: string, extension: string, uniqueId?: string }} args
  */
-export function buildRepositoryStorageKey({ ownerUserId, hash, extension }) {
+export function buildRepositoryStorageKey({ ownerUserId, hash, extension, uniqueId = '' }) {
   const id = Number(ownerUserId);
   const safeHash = String(hash || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  const safeUnique = String(uniqueId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
   const ext = String(extension || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
   if (!Number.isFinite(id) || id <= 0 || !safeHash) return null;
-  return `repository/${id}/${safeHash}.${ext}`;
+  const fileBase = safeUnique ? `${safeHash}-${safeUnique}` : safeHash;
+  return `repository/${id}/${fileBase}.${ext}`;
 }
 
 export function toPublicRepositoryFile(row, extras = {}) {
