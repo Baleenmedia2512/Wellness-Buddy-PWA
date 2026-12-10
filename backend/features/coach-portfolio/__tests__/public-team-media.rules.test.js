@@ -22,9 +22,13 @@ function collageRow(id, opts = {}) {
     afterWeightKg = null,
     video_status = 'none',
     health_video_path = null,
+    website_display_consent_at = '2026-11-09T10:00:00Z',
+    website_display_consent_revoked_at = null,
+    portfolioLiked = true,
   } = opts;
   return {
     publicBand,
+    portfolioLiked,
     user: { UserId: id, UserName: name, EventYourCity: city || null },
     testimonial: {
       status,
@@ -34,6 +38,8 @@ function collageRow(id, opts = {}) {
       before_weight_kg: beforeWeightKg,
       after_weight_kg: afterWeightKg,
       health_video_path,
+      website_display_consent_at,
+      website_display_consent_revoked_at,
     },
   };
 }
@@ -50,6 +56,7 @@ describe('public-team-media.rules', () => {
   it('maps verified health videos to What We Say; What We Do only collage/manual', () => {
     const { sayCandidates, doCandidates } = selectPublicTeamMediaCandidates([
       {
+        portfolioLiked: true,
         user: { UserId: 1, UserName: 'Priya', EventYourCity: 'Chennai' },
         testimonial: {
           status: 'verified',
@@ -59,9 +66,11 @@ describe('public-team-media.rules', () => {
           before_weight_kg: 80,
           after_weight_kg: 70,
           health_video_path: '1/health.mp4',
+          website_display_consent_at: '2026-11-09T10:00:00Z',
         },
       },
       {
+        portfolioLiked: true,
         user: { UserId: 2, UserName: 'Karthik' },
         testimonial: {
           status: 'pending',
@@ -69,9 +78,11 @@ describe('public-team-media.rules', () => {
           before_image_path: '2/collage_before_2.jpg',
           after_image_path: '2/collage_after_2.jpg',
           health_video_path: '2/health.mp4',
+          website_display_consent_at: '2026-11-09T10:00:00Z',
         },
       },
       {
+        portfolioLiked: true,
         user: { UserId: 3, UserName: 'Anitha', EventYourCity: 'Madurai' },
         testimonial: {
           status: 'verified',
@@ -81,9 +92,11 @@ describe('public-team-media.rules', () => {
           before_weight_kg: 90,
           after_weight_kg: 85,
           health_video_path: null,
+          website_display_consent_at: '2026-11-09T10:00:00Z',
         },
       },
       {
+        portfolioLiked: true,
         user: { UserId: 4, UserName: 'Legacy' },
         testimonial: {
           status: 'verified',
@@ -93,6 +106,7 @@ describe('public-team-media.rules', () => {
           before_weight_kg: 100,
           after_weight_kg: 80,
           health_video_path: null,
+          website_display_consent_at: '2026-11-09T10:00:00Z',
         },
       },
     ]);
@@ -108,8 +122,9 @@ describe('public-team-media.rules', () => {
     assert.equal(doCandidates[1].imagePath, '3/manual_before_3.jpg');
   });
 
-  it('does not require website display consent; verified collage rows show with or without consent_at', () => {
-    const verified = (id, city, consent) => ({
+  it('requires website display consent and coach portfolio like; excludes unconsented, revoked, or unliked', () => {
+    const verified = (id, city, consent, revoked = false, portfolioLiked = true) => ({
+      portfolioLiked,
       user: { UserId: id, UserName: `U${id}`, EventYourCity: city },
       testimonial: {
         status: 'verified',
@@ -119,13 +134,16 @@ describe('public-team-media.rules', () => {
         before_weight_kg: 80,
         after_weight_kg: 70 - id,
         ...(consent ? { website_display_consent_at: '2026-11-09T10:00:00Z' } : {}),
+        ...(revoked ? { website_display_consent_revoked_at: '2026-11-10T10:00:00Z' } : {}),
       },
     });
     const { doCandidates } = selectPublicTeamMediaCandidates([
-      verified(1, 'ConsentedCity', true),
-      verified(2, 'NoConsentCity', false),
+      verified(1, 'ConsentedLikedCity', true, false, true),
+      verified(2, 'NoConsentCity', false, false, true),
+      verified(3, 'RevokedCity', true, true, true),
+      verified(4, 'NotLikedCity', true, false, false),
     ]);
-    assert.deepEqual(doCandidates.map((d) => d.livingCity), ['NoConsentCity', 'ConsentedCity']);
+    assert.deepEqual(doCandidates.map((d) => d.livingCity), ['ConsentedLikedCity']);
   });
 
   it('ranks by abs weight change then applies What We Do limit', () => {

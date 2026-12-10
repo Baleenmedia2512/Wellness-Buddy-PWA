@@ -401,14 +401,20 @@ export async function updateTestimonial(id, payload) {
   if (payload.coachId                !== undefined) updates.coach_id                 = payload.coachId;
   if (payload.verifiedAt             !== undefined) updates.verified_at              = payload.verifiedAt;
   if (payload.recoveredHealthIssues  !== undefined) updates.recovered_health_issues  = payload.recoveredHealthIssues;
+  const toMysqlTimestamp = (val) => {
+    if (val == null) return null;
+    const d = val instanceof Date ? val : new Date(val);
+    if (Number.isNaN(d.getTime())) return val;
+    return d.toISOString().slice(0, 19).replace('T', ' ');
+  };
   if (payload.websiteDisplayAgreed !== undefined) {
-    updates.website_display_agreed = payload.websiteDisplayAgreed === true;
+    updates.website_display_agreed = payload.websiteDisplayAgreed === true ? 1 : 0;
   }
   if (payload.websiteDisplayConsentAt !== undefined) {
-    updates.website_display_consent_at = payload.websiteDisplayConsentAt;
+    updates.website_display_consent_at = toMysqlTimestamp(payload.websiteDisplayConsentAt);
   }
   if (payload.websiteDisplayConsentRevokedAt !== undefined) {
-    updates.website_display_consent_revoked_at = payload.websiteDisplayConsentRevokedAt;
+    updates.website_display_consent_revoked_at = toMysqlTimestamp(payload.websiteDisplayConsentRevokedAt);
   }
 
   const { data, error } = await db
@@ -420,7 +426,7 @@ export async function updateTestimonial(id, payload) {
   if (error) {
     // Migration not applied yet — strip consent fields and retry core updates.
     if (
-      /website_display|does not exist|unknown column|42703/i.test(String(error.message || error))
+      /does not exist|unknown column|42703/i.test(String(error.message || error))
       && (
         updates.website_display_agreed !== undefined
         || updates.website_display_consent_at !== undefined
@@ -632,6 +638,65 @@ export async function listForCoach(coachId, scope = 'direct') {
   return rows;
 }
 
+const PORTFOLIO_LIKES_TABLE = 'coach_portfolio_testimonial_likes_table';
+
+/**
+ * Fetch the set of member_user_id values liked by a coach for their Digital Portfolio.
+ * Returns an empty Set if the migration has not been applied yet.
+ * @param {number} coachId
+ * @returns {Promise<Set<number>>}
+ */
+export async function getPortfolioLikedMemberIds(coachId) {
+  const id = Number(coachId);
+  if (!Number.isFinite(id) || id <= 0) return new Set();
+  try {
+    const db = getMysqlClient();
+    const { data, error } = await db
+      .from(PORTFOLIO_LIKES_TABLE)
+      .select('member_user_id')
+      .eq('coach_id', id);
+    if (error) {
+      if (/doesn't exist|does not exist|no such table|42P01/i.test(String(error.message || error))) {
+        return new Set();
+      }
+      throw error;
+    }
+    return new Set((data || []).map((r) => Number(r.member_user_id)).filter((n) => Number.isFinite(n)));
+  } catch (err) {
+    logger.warn('[testimonials.getPortfolioLikedMemberIds] failed', {
+      coachId: id,
+      message: err?.message || String(err),
+    });
+    return new Set();
+  }
+}
+
+/**
+ * Insert or remove a coach's portfolio like for a member.
+ * @param {number} coachId
+ * @param {number} memberUserId
+ * @param {boolean} liked
+ */
+export async function setPortfolioTestimonialLike(coachId, memberUserId, liked) {
+  const cId = Number(coachId);
+  const mId = Number(memberUserId);
+  const db = getMysqlClient();
+  if (liked) {
+    const { error } = await db
+      .from(PORTFOLIO_LIKES_TABLE)
+      .upsert({ coach_id: cId, member_user_id: mId }, { onConflict: 'coach_id,member_user_id' });
+    if (error) throw error;
+    return { liked: true };
+  }
+  const { error } = await db
+    .from(PORTFOLIO_LIKES_TABLE)
+    .delete()
+    .eq('coach_id', cId)
+    .eq('member_user_id', mId);
+  if (error) throw error;
+  return { liked: false };
+}
+
 /**
  * Rows for the public coach website (What We Say / What We Do).
  * Order: portfolio owner → uplines (nearest first) → downline (direct first).
@@ -678,6 +743,11 @@ export async function listForPublicPortfolio(coachId) {
     ...uplineRows.map((entry) => entry.row),
     ...downlineRows,
   ];
+  const likedIds = await getPortfolioLikedMemberIds(ownerId);
+  for (const row of merged) {
+    const uid = Number(row?.user?.UserId || row?.user?.userId);
+    row.portfolioLiked = Number.isFinite(uid) && likedIds.has(uid);
+  }
   await attachEventYourCityToPortfolioRows(merged);
   return merged;
 }

@@ -85,6 +85,13 @@ export function sortWhatWeDoByAbsWeightChange(candidates) {
  * @param {Array<{ user?: object, testimonial?: object|null, publicBand?: string }>} rows
  * @returns {{ sayCandidates: object[], doCandidates: object[] }}
  */
+function hasWebsiteDisplayConsent(t) {
+  if (!t) return false;
+  const consentedAt = t.website_display_consent_at || t.websiteDisplayConsentAt;
+  const revokedAt = t.website_display_consent_revoked_at || t.websiteDisplayConsentRevokedAt;
+  return Boolean(consentedAt) && !revokedAt;
+}
+
 export function selectPublicTeamMediaCandidates(rows) {
   const sayCandidates = [];
   const doCandidates = [];
@@ -92,7 +99,7 @@ export function selectPublicTeamMediaCandidates(rows) {
   for (const row of rows || []) {
     const user = row?.user || {};
     const t = row?.testimonial || row?.testimonialRaw || null;
-    if (!t) continue;
+    if (!t || !hasWebsiteDisplayConsent(t) || row?.portfolioLiked !== true) continue;
     const band = PUBLIC_MEDIA_BANDS[row?.publicBand] || PUBLIC_MEDIA_BANDS.downline;
 
     const userId = Number(user.UserId || user.userId || t.user_id || t.userId) || null;
