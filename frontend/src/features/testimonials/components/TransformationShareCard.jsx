@@ -19,7 +19,18 @@
 import React, { useRef, useState, useCallback, forwardRef, useEffect } from 'react';
 import { X, Download, Share2, CheckCircle } from 'lucide-react';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
-import { shareCachedDataUrl, shareImageDirectly } from '../../../shared/utils/shareUtils';
+import {
+  shareCachedDataUrl,
+  shareImageDirectly,
+  waitForElementCaptureReady,
+} from '../../../shared/utils/shareUtils';
+import {
+  captureWithRetryAndFallback,
+  prepareClonedShareElement,
+  validateCapturedCanvas,
+  validateShareBlob,
+  validateShareDataUrl,
+} from '../../../shared/utils/shareCaptureGuards';
 import { saveImageBlobToGallery } from '../../../shared/plugins/saveToGalleryPlugin';
 import { APP_VERSION, getVersionString } from '../../../config/version';
 import {
@@ -245,8 +256,15 @@ function waitForPacifico(maxMs) {
 }
 
 async function renderTransformationCardCanvas(el) {
+  if (!el) throw new Error('Transformation card is not ready');
   ensureShareCardFonts();
   await waitForPacifico(400);
+  if (typeof document !== 'undefined' && document.fonts?.ready && document.fonts.status !== 'loaded') {
+    await Promise.race([
+      document.fonts.ready.catch(() => {}),
+      new Promise((resolve) => { setTimeout(resolve, 400); }),
+    ]);
+  }
   el.querySelectorAll('[data-brush-label]').forEach((node) => {
     const word = node.getAttribute('data-brush-label') || '';
     const img = node.querySelector('img[data-brush-word]');
@@ -263,33 +281,78 @@ async function renderTransformationCardCanvas(el) {
   const photos = Array.from(el.querySelectorAll('img[data-keep-ratio]'));
   await bakeKeepRatioPhotos(el, CAPTURE_SCALE);
   await Promise.all(photos.map(waitForImage));
-  const html2canvas = (await import('html2canvas')).default;
-  return html2canvas(el, {
-    useCORS: true,
-    allowTaint: false,
-    scale: CAPTURE_SCALE,
-    backgroundColor: '#ffffff',
-    logging: false,
-    imageTimeout: 2000,
-    removeContainer: true,
-    foreignObjectRendering: false,
+
+  const readyCheck = await waitForElementCaptureReady(el, {
+    maxImageWaitMs: 1200,
+    maxFontWaitMs: 300,
+    waitFrames: 2,
   });
+  if (!readyCheck.ok) {
+    throw new Error(`Transformation card is not ready (${readyCheck.reason})`);
+  }
+
+  const html2canvas = (await import('html2canvas')).default;
+  const retryScales = CAPTURE_SCALE > 1 ? [CAPTURE_SCALE, 1] : [1];
+  const recovery = await captureWithRetryAndFallback({
+    retryScales,
+    primaryCapture: async (scale, { attemptIndex }) => {
+      if (attemptIndex > 0) {
+        await new Promise((r) => { setTimeout(r, 60); });
+      }
+      const markerId = `wv-tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      el.setAttribute('data-wv-share-target', markerId);
+      try {
+        return await html2canvas(el, {
+          useCORS: true,
+          allowTaint: false,
+          scale,
+          backgroundColor: '#ffffff',
+          logging: false,
+          imageTimeout: 2000,
+          removeContainer: true,
+          foreignObjectRendering: false,
+          onclone: (clonedDoc) => {
+            const clonedTarget = clonedDoc.querySelector(`[data-wv-share-target="${markerId}"]`);
+            prepareClonedShareElement(clonedTarget);
+          },
+        });
+      } finally {
+        el.removeAttribute('data-wv-share-target');
+      }
+    },
+    validateCanvas: (canvas) => validateCapturedCanvas(canvas, { minWidth: 100, minHeight: 100 }),
+  });
+
+  if (!recovery.ok) {
+    throw new Error('Could not generate the share image. Please try again.');
+  }
+  return recovery.canvas;
 }
 
 export async function captureTransformationCardAsBlob(el) {
   const canvas = await renderTransformationCardCanvas(el);
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob((b) => {
+      if (b) resolve(b);
       else reject(new Error('Failed to create image from transformation card'));
     }, 'image/png');
   });
+  const blobCheck = validateShareBlob(blob);
+  if (!blobCheck.ok) {
+    throw new Error(`Invalid transformation image blob (${blobCheck.reason})`);
+  }
+  return blob;
 }
 
 /** JPEG data URL used by the share sheet. One encode — no PNG round-trip. */
 export async function captureTransformationCardShareDataUrl(el) {
   const canvas = await renderTransformationCardCanvas(el);
-  return canvas.toDataURL('image/jpeg', SHARE_JPEG_QUALITY);
+  const dataUrl = canvas.toDataURL('image/jpeg', SHARE_JPEG_QUALITY);
+  const dataUrlCheck = validateShareDataUrl(dataUrl);
+  if (!dataUrlCheck.ok) {
+    throw new Error(`Invalid transformation image (${dataUrlCheck.reason})`);
+  }
+  return dataUrl;
 }
 
 /**
@@ -416,6 +479,10 @@ export async function captureTransformationCardAsJpegDataUrl(el, opts = {}) {
       q = Math.max(0.45, q - 0.08);
       dataUrl = canvas.toDataURL('image/jpeg', q);
     }
+    const dataUrlCheck = validateShareDataUrl(dataUrl);
+    if (!dataUrlCheck.ok) {
+      throw new Error(`Invalid transformation JPEG (${dataUrlCheck.reason})`);
+    }
     return dataUrl;
   } finally {
     host.remove();
@@ -435,6 +502,10 @@ function transformationShareOptions(userName) {
 }
 
 export async function sharePreparedTransformationCard(dataUrl, userName) {
+  const dataUrlCheck = validateShareDataUrl(dataUrl);
+  if (!dataUrlCheck.ok) {
+    throw new Error(`Cannot share invalid transformation image (${dataUrlCheck.reason})`);
+  }
   const opts = transformationShareOptions(userName);
   const shared = await shareCachedDataUrl(dataUrl, opts);
   if (!shared) await shareImageDirectly(dataUrl, opts);

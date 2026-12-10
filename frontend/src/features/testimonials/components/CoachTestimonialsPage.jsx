@@ -13,8 +13,8 @@
 import React, { useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlertCircle, ArrowLeft, CheckCircle, CircleDot, Clock, Crop, HelpCircle,
-  Images, Mail, Pencil, Plus, RefreshCw, Save, Share2, ShieldCheck, Trash2,
+  AlertCircle, ArrowLeft, CheckCircle, CircleDot, Clock, Crop, Heart, HelpCircle,
+  Images, Loader2, Mail, Pencil, Plus, RefreshCw, Save, Share2, ShieldCheck, Trash2,
   Upload, Users, Video, X,
 } from 'lucide-react';
 import CustomAlertModal from '../../../shared/components/CustomAlertModal';
@@ -26,7 +26,7 @@ import LoadingSpinner from '../../../shared/components/LoadingSpinner';
 import {
   listForCoach, getMyTestimonial, getMyVideoTestimonial, getTeamTestimonialReport,
   getTestimonialDetail, submitAllEdits, resendUnifiedOtp, cancelUnifiedOtp,
-  prepareTestimonialVideoUpload, deleteTestimonialPhoto,
+  prepareTestimonialVideoUpload, deleteTestimonialPhoto, togglePortfolioLike,
 } from '../services/testimonialApi.js';
 import {
   clearCancelledPhotoHidden,
@@ -105,6 +105,7 @@ import {
   openChatGptCollageWindow,
 } from '../utils/transformationCollagePrompt.js';
 import HowToCreateCollageModal from './HowToCreateCollageModal.jsx';
+import WebsiteDisplayConsentCard from './WebsiteDisplayConsentCard.jsx';
 const COLLAGE_IMAGE_CLASS =
   'w-full h-auto max-h-[70vh] object-contain block overflow-hidden rounded-xl border border-gray-200 bg-white';
 
@@ -279,7 +280,7 @@ function VisibleTransformationCard({ testimonial, userName }) {
  * Submit-for-approval status under the member name (replaces Partial x/y slot count).
  * Verified shows green tick + "Verified" text here — not on the photo.
  */
-function ApprovalStatusBadge({ testimonial }) {
+function ApprovalStatusBadge({ testimonial, compact = false }) {
   const status = String(testimonial?.status || '').toLowerCase();
   const awaiting = status === 'pending'
     || Boolean(testimonial?.hasPendingOtp)
@@ -305,8 +306,12 @@ function ApprovalStatusBadge({ testimonial }) {
   }
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide border ${badgeCls}`}>
-      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+    <span
+      className={compact
+        ? `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-normal whitespace-nowrap border ${badgeCls}`
+        : `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide border ${badgeCls}`}
+    >
+      <Icon className={compact ? 'h-2.5 w-2.5 shrink-0' : 'h-3.5 w-3.5 shrink-0'} aria-hidden />
       {label}
     </span>
   );
@@ -758,6 +763,8 @@ function MemberCard({
   coachId = null,
   onMineRefresh,
   onOtpVerified,
+  onRefresh = null,
+  refreshing = false,
 }) {
   const { user } = row;
   const [detailTestimonial, setDetailTestimonial] = useState(null);
@@ -788,20 +795,10 @@ function MemberCard({
     return promise;
   }, [detailTestimonial, editable, row, coachId]);
 
-  // Lazy-load full media when list row only has thumbs / video paths.
-  useEffect(() => {
-    if (editable) return undefined;
-    const t = row.testimonial;
-    if (!t) return undefined;
-    const needsVideo = (t.healthVideoPath || t.businessVideoPath)
-      && !t.healthVideoUrl && !t.businessVideoUrl;
-    if (needsVideo) {
-      void ensureDetail();
-    }
-    return undefined;
-  }, [editable, row.testimonial, ensureDetail]);
+  // Video URLs are loaded on demand via onNeedUrl (loadHealthVideoUrl / loadBusinessVideoUrl)
+  // and Share actions instead of eagerly calling getTestimonialDetail on every card mount.
 
-  // Download result videos to cache in the background so Share Video is instant.
+  // Download result videos to cache in the background once URLs are loaded.
   useEffect(() => {
     if (!testimonial?.healthVideoUrl && !testimonial?.businessVideoUrl) return undefined;
     void prefetchNativeResultVideos(testimonial);
@@ -810,6 +807,26 @@ function MemberCard({
 
   const [expandedPhoto, setExpandedPhoto] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [portfolioLiked, setPortfolioLiked] = useState(Boolean(row.portfolioLiked));
+  const [togglingLike, setTogglingLike] = useState(false);
+
+  useEffect(() => {
+    setPortfolioLiked(Boolean(row.portfolioLiked));
+  }, [row.portfolioLiked]);
+
+  const handleTogglePortfolioLike = async () => {
+    if (togglingLike || !coachId || !userId) return;
+    const next = !portfolioLiked;
+    setPortfolioLiked(next);
+    setTogglingLike(true);
+    try {
+      await togglePortfolioLike({ coachId, memberUserId: userId, liked: next });
+    } catch {
+      setPortfolioLiked(!next);
+    } finally {
+      setTogglingLike(false);
+    }
+  };
   // After is shown only when it is a different file from Before.
   const hasAfterImage = hasDistinctTransformationAfter(testimonial);
   const hasAfter = hasAfterImage
@@ -2023,7 +2040,7 @@ function MemberCard({
               type="button"
               onClick={handleSubmitAll}
               disabled={isSubmitting || anyVideoUploading || anyPhotoCompressing}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold shadow-sm disabled:opacity-60 transition-colors"
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-2xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold shadow-sm disabled:opacity-60 transition-colors"
             >
               {anyPhotoCompressing
                 ? <><div className="h-4 w-4 rounded-full border-2 border-white/40 border-t-white animate-spin" /> Preparing photo…</>
@@ -2046,8 +2063,8 @@ function MemberCard({
   return (
     <div className={`rounded-3xl border ${borderCls} ${bgCls} shadow-md overflow-visible`}>
       {coverCrop.overlay}
-      {/* Header strip — Direct/Full photo share top-right (Mine uses Transformation card row) */}
-      <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+      {/* Header strip — Direct/Full photo share top-right (Mine uses compact header + refresh) */}
+      <div className={`flex items-center gap-3 ${editable ? 'px-3.5 pt-2.5 pb-2' : 'px-4 pt-4 pb-3'}`}>
         <MemberAvatar
           user={user}
           onViewProfile={user?.userId != null ? () => setProfileOpen(true) : undefined}
@@ -2058,11 +2075,35 @@ function MemberCard({
             teamStats={teamStats}
             onProfileClick={user?.userId != null ? () => setProfileOpen(true) : undefined}
           />
-          <div className="mt-0.5">
-            <ApprovalStatusBadge testimonial={testimonial} />
-          </div>
+          {!editable && (
+            <div className="mt-0.5">
+              <ApprovalStatusBadge testimonial={testimonial} />
+            </div>
+          )}
         </div>
-        {!editable && canSharePhoto && (
+        {editable && onRefresh && (
+          <TouchFeedbackButton
+            onClick={onRefresh}
+            disabled={refreshing}
+            className="p-1.5 rounded-full text-gray-500 hover:text-green-700 hover:bg-green-50 transition-colors shrink-0"
+            ariaLabel="Refresh"
+          >
+            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          </TouchFeedbackButton>
+        )}
+        {!editable && (
+          <button
+            type="button"
+            onClick={() => { void handleTogglePortfolioLike(); }}
+            disabled={togglingLike}
+            className="p-1.5 rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0 disabled:opacity-50"
+            aria-label={portfolioLiked ? 'Remove from portfolio' : 'Add to portfolio'}
+            title={portfolioLiked ? 'Liked for portfolio' : 'Like to show on portfolio'}
+          >
+            <Heart className={`h-4 w-4 ${portfolioLiked ? 'fill-red-500 text-red-500' : ''}`} />
+          </button>
+        )}
+        {canSharePhoto && (
           <TransformationShareActions
             variant="icon"
             kind="photo"
@@ -2073,30 +2114,45 @@ function MemberCard({
           />
         )}
       </div>
-      <div className="px-4 pb-4 space-y-3">
+      <div className={editable ? 'px-3.5 pb-3 space-y-2' : 'px-4 pb-4 space-y-3'}>
 
         {/* Transformation collage — + → weight form → ChatGPT prompt → upload */}
         {(editable || (!showBrandedCard && testimonial && (testimonial.beforeImageUrl || testimonial.afterImageUrl))) && (
           <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
-            <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-1.5 px-2.5 pt-2 pb-1.5 flex-nowrap">
+              <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1 min-w-0 truncate">
                 <Images className="h-3 w-3 shrink-0" />
-                Before and after picture
+                <span className="truncate">Before &amp; After Picture</span>
               </p>
-              {editable && !isPhotoPendingApproval && (hasCollageMeta || hasCollageImage) ? (
-                <button
-                  type="button"
-                  onClick={() => { void handleDeleteCollage(); }}
-                  disabled={deletingCollage}
-                  className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full bg-red-50 text-red-600 border border-red-100 disabled:opacity-50"
-                  aria-label="Delete before and after picture"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              ) : null}
+              <div className="flex items-center gap-1 shrink-0">
+                {editable && (
+                  <ApprovalStatusBadge testimonial={testimonial} compact />
+                )}
+                {editable && canSharePhoto && (
+                  <TransformationShareActions
+                    variant="icon"
+                    kind="photo"
+                    cardRef={shareCardRef}
+                    userName={user.userName}
+                    testimonial={shareCardTestimonial}
+                    onBeforeAction={prepareShareCard}
+                  />
+                )}
+                {editable && !isPhotoPendingApproval && (hasCollageMeta || hasCollageImage) ? (
+                  <button
+                    type="button"
+                    onClick={() => { void handleDeleteCollage(); }}
+                    disabled={deletingCollage}
+                    className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-full bg-red-50 text-red-600 border border-red-100 disabled:opacity-50"
+                    aria-label="Delete before and after picture"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
             </div>
 
-            <div className="relative px-3 pb-3">
+            <div className="relative px-2.5 pb-2">
               {hasCollageImage ? (
                 <button
                   type="button"
@@ -2110,7 +2166,7 @@ function MemberCard({
                     key={`collage-${beforeImageSrc || afterImageSrc}`}
                     src={beforeImageSrc || afterImageSrc}
                     alt=""
-                    className={`${COLLAGE_IMAGE_CLASS} w-full cursor-zoom-in`}
+                    className={`${COLLAGE_IMAGE_CLASS} w-full max-h-44 cursor-zoom-in`}
                     onError={() => setCollageImageBroken(true)}
                     onLoad={() => setCollageImageBroken(false)}
                   />
@@ -2119,7 +2175,7 @@ function MemberCard({
                 <button
                   type="button"
                   onClick={editable ? () => openPhotoPicker(collageGalRef) : undefined}
-                  className={`${COLLAGE_IMAGE_CLASS} w-full min-h-[9rem] flex flex-col items-center justify-center gap-1 border-2 border-dashed ${editable ? 'border-green-300 hover:bg-green-50' : 'border-gray-200'} transition-colors`}
+                  className={`${COLLAGE_IMAGE_CLASS} w-full min-h-[4.5rem] py-2 flex flex-col items-center justify-center gap-0.5 border-2 border-dashed ${editable ? 'border-green-300 hover:bg-green-50' : 'border-gray-200'} transition-colors`}
                 >
                   {editable ? (
                     <>
@@ -2289,7 +2345,7 @@ function MemberCard({
                     onClick={() => { void submitCollageMetaForm(); }}
                     className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold"
                   >
-                    Create ChatGPT Image Button
+                    Create Using ChatGPT
                   </button>
                 </div>
               </div>
@@ -2373,7 +2429,7 @@ function MemberCard({
                 <p className="text-xs text-amber-800 leading-relaxed">{videoUploadError}</p>
               </div>
             )}
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2">
               <div className="space-y-1">
                 <p className="text-[10px] font-medium text-gray-400 uppercase tracking-wide">Health Video</p>
                 {editable ? (
@@ -2505,10 +2561,17 @@ function MemberCard({
           </div>
         )}
 
-        {/* Branded Transformation Results card + videos.
-          Mine: divider + share next to TRANSFORMATION CARD.
-          Direct/Full: no divider; photo share stays in the member header. */}
-        {showBrandedCard && (
+        {editable && (
+          <WebsiteDisplayConsentCard
+            userId={userId}
+            testimonial={testimonial}
+            onChanged={onMineRefresh}
+            showOwnerHint={false}
+          />
+        )}
+
+        {/* Branded Transformation Results card + videos — shown in Team Testimony cards only (not inside Mine upload card). */}
+        {!editable && showBrandedCard && (
           <div className="space-y-3 pt-1">
             {editable && (
               <div className="flex items-center gap-2" role="separator" aria-label="Transformation card">
@@ -2821,13 +2884,30 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
 
       if (teamOutcome.status === 'fulfilled') {
         const teamResult = teamOutcome.value;
-        const team = Array.isArray(teamResult?.data) ? teamResult.data : [];
-        pageCacheRef.current.set(`priority||${UPLOAD_FILTERS.ALL}|1`, teamResult);
+        let team = Array.isArray(teamResult?.data) ? teamResult.data : [];
+        let pagination = teamResult?.pagination || {
+          page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: team.length,
+        };
+        if (team.length < TEAM_PAGE_SIZE && pagination.hasMore) {
+          try {
+            const page2 = await listForCoach(coachId, {
+              scope: 'team',
+              page: 2,
+              limit: TEAM_PAGE_SIZE,
+              order: 'upload-priority',
+            });
+            if (generation !== loadGenerationRef.current) return;
+            const p2Data = Array.isArray(page2?.data) ? page2.data : [];
+            team = mergeUniqueMemberRows(team, p2Data).slice(0, TEAM_PAGE_SIZE);
+            pagination = page2?.pagination || pagination;
+          } catch {
+            /* keep page 1 rows */
+          }
+        }
+        pageCacheRef.current.set(`priority||${UPLOAD_FILTERS.ALL}|1`, { ...teamResult, data: team, pagination });
         setTeamRows(team);
         setCoCoachRow(teamResult?.coCoach || null);
-        setTeamPagination(teamResult?.pagination || {
-          page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: team.length,
-        });
+        setTeamPagination(pagination);
         setTeamUploadCounts(teamResult?.uploadCounts || {
           fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
         });
@@ -2888,8 +2968,11 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     return () => { cancelled = true; };
   }, [reloadSignal, buildMineRow, hasDownline, coachId]);
 
+  const [selectedSearchRow, setSelectedSearchRow] = useState(null);
+
   const resetTeamSearch = useCallback(() => {
     setSearchQuery('');
+    setSelectedSearchRow(null);
     setIsSearchOpen(false);
     setHighlightedSuggestion(-1);
     setUploadFilter(UPLOAD_FILTERS.ALL);
@@ -2990,17 +3073,37 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     const timer = setTimeout(async () => {
       try {
         const result = await listForCoach(coachId, {
-          scope: 'team',
+          scope: normalizedSearch ? 'full' : 'team',
           page: 1,
-          limit: TEAM_PAGE_SIZE,
+          limit: normalizedSearch ? 20 : TEAM_PAGE_SIZE,
           search: normalizedSearch,
           uploadFilter,
-          order: 'upload-priority',
+          ...(normalizedSearch ? {} : { order: 'upload-priority' }),
         });
         if (cancelled) return;
-        pageCacheRef.current.set(cacheKey, result);
-        const pageData = Array.isArray(result?.data) ? result.data : [];
-        const pagination = result.pagination || { page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 };
+        let pageData = Array.isArray(result?.data) ? result.data : [];
+        let pagination = result.pagination || { page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 };
+        // Direct section may have < 5 members; fetch page 2 once so default view shows 5 cards.
+        if (!normalizedSearch && pageData.length < TEAM_PAGE_SIZE && pagination.hasMore) {
+          try {
+            const page2 = await listForCoach(coachId, {
+              scope: 'team',
+              page: 2,
+              limit: TEAM_PAGE_SIZE,
+              uploadFilter,
+              order: 'upload-priority',
+            });
+            if (!cancelled) {
+              const p2Data = Array.isArray(page2?.data) ? page2.data : [];
+              pageData = mergeUniqueMemberRows(pageData, p2Data).slice(0, TEAM_PAGE_SIZE);
+              pagination = page2?.pagination || pagination;
+            }
+          } catch {
+            /* keep page 1 rows */
+          }
+        }
+        if (cancelled) return;
+        pageCacheRef.current.set(cacheKey, { ...result, data: pageData, pagination });
         const isUnfilteredList = (!uploadFilter || uploadFilter === UPLOAD_FILTERS.ALL)
           && !normalizedSearch;
         setTeamRows(pageData);
@@ -3084,12 +3187,14 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
 
   const handleSearchChange = useCallback((value) => {
     setSearchQuery(value);
+    setSelectedSearchRow(null);
     setIsSearchOpen(true);
     setHighlightedSuggestion(-1);
   }, []);
 
   const handleSelectNameSuggestion = useCallback((row) => {
     const name = row?.user?.userName || '';
+    setSelectedSearchRow(row || null);
     setSearchQuery(name);
     setIsSearchOpen(false);
     setHighlightedSuggestion(-1);
@@ -3139,22 +3244,6 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
   return (
     <div className="max-w-lg mx-auto px-4 pt-4 pb-24 space-y-4">
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Users className="h-5 w-5 text-green-700" />
-          <h1 className="text-lg font-bold text-gray-900">Transformation</h1>
-        </div>
-        <TouchFeedbackButton
-          onClick={() => { loadDirectAndMine(); }}
-          disabled={loading || teamLoading}
-          className="p-2 rounded-full text-gray-500 hover:text-green-700 hover:bg-green-50 transition-colors"
-          ariaLabel="Refresh"
-        >
-          <RefreshCw className={`h-4 w-4 ${loading || teamLoading ? 'animate-spin' : ''}`} />
-        </TouchFeedbackButton>
-      </div>
-
       {/* States */}
       {showPageSkeleton && (
         <div className="space-y-3 animate-pulse">
@@ -3185,6 +3274,8 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
           coachId={coachId}
           onMineRefresh={refreshMineRow}
           onOtpVerified={() => loadDirectAndMine()}
+          onRefresh={() => { loadDirectAndMine(); }}
+          refreshing={loading || teamLoading}
         />
       )}
 
@@ -3195,34 +3286,18 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         </div>
       )}
 
-      {!showPageSkeleton && coCoachRow && (
-        <MemberCard
-          key={`co-coach-${coCoachRow.user.userId}`}
-          row={coCoachRow}
-          teamStats={resolveRowTeamUploadPerformance({
-            row: coCoachRow,
-            teamScope: TEAM_SCOPES.DIRECT,
-            loggedInCoachId: coachId,
-            teamPerformanceByUserId,
-            reportType: 'photo',
-          })}
-          editable={false}
-          userId={coCoachRow.user.userId}
-          coachId={coachId}
-        />
-      )}
-
-      {/* Team Members right after Mine and co-coach (only when downline members exist) */}
-      {!showPageSkeleton && showTeamChrome && (
+      {/* Team Testimony right after Mine — visible only after Mine consent is confirmed */}
+      {!showPageSkeleton && Boolean(mineRow?.testimonial?.websiteDisplayConsentAt) && (
+        showTeamChrome
+        || Boolean(coCoachRow)
+        || Boolean(mineRow?.testimonial?.beforeImageUrl || mineRow?.testimonial?.afterImageUrl)
+      ) && (
         <div className="pt-2 space-y-3">
           <div className="flex items-center justify-between border-t border-gray-200 pt-4">
             <div>
               <h2 className="text-base font-bold text-gray-900">
-                Team Members{teamMemberCount != null ? ` (${teamMemberCount})` : ''}
+                Team Testimony{teamMemberCount != null ? ` (${teamMemberCount})` : ''}
               </h2>
-              <p className="text-[11px] text-gray-400 leading-snug">
-                Direct team is shown first. Scroll to load the full team.
-              </p>
             </div>
           </div>
 
@@ -3260,58 +3335,104 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
             </div>
           )}
 
-          {!showSearchLoading && !error && filteredRows.length === 0 && !activePagination.hasMore && (
+          {!showSearchLoading && !hasActiveSearch && !error && filteredRows.length === 0 && !activePagination.hasMore && (
             <div className="text-center py-10 text-gray-400">
               <Users className="h-10 w-10 mx-auto mb-2 opacity-30" />
               <p className="font-medium text-sm">
-                {hasActiveSearch
-                  ? 'No matching members found.'
-                  : hasActiveUploadFilter
-                    ? 'No records match the selected filter.'
-                    : 'No team members found.'}
+                {hasActiveUploadFilter
+                  ? 'No records match the selected filter.'
+                  : 'No team members found.'}
               </p>
-              {hasActiveSearch ? (
-                <button
-                  type="button"
-                  onClick={resetTeamSearch}
-                  className="mt-3 text-sm font-semibold text-green-700 hover:text-green-800"
-                >
-                  Clear search
-                </button>
-              ) : null}
             </div>
           )}
 
-          {!showSearchLoading && filteredRows.map((row) => (
+          {!showSearchLoading && hasActiveSearch && !selectedSearchRow && (
+            <p className="py-4 text-center text-xs font-medium text-gray-400">
+              {nameSuggestions.length > 0
+                ? 'Select a name from the list above to view their card'
+                : 'No matching members found.'}
+            </p>
+          )}
+
+          {!showSearchLoading && hasActiveSearch && selectedSearchRow && (
             <MemberCard
-              key={row.user.userId}
-              row={row}
+              key={`selected-${selectedSearchRow.user.userId}`}
+              row={selectedSearchRow}
               teamStats={resolveRowTeamUploadPerformance({
-                row,
+                row: selectedSearchRow,
                 teamScope: TEAM_SCOPES.TEAM,
                 loggedInCoachId: coachId,
                 teamPerformanceByUserId,
                 reportType: 'photo',
               })}
               editable={false}
-              userId={row.user.userId}
+              userId={selectedSearchRow.user.userId}
               coachId={coachId}
             />
-          ))}
+          )}
 
-          {!showSearchLoading && activePagination.hasMore && (
-            <div ref={loadMoreSentinelRef} className="py-4 flex flex-col items-center gap-1 text-center">
+          {!showSearchLoading && !hasActiveSearch && (() => {
+            const isSubmittedRow = (row) => {
+              const t = row?.testimonial;
+              if (!t) return false;
+              const st = String(t.status || '').toLowerCase();
+              const vst = String(t.videoStatus || t.video_status || '').toLowerCase();
+              return (
+                st === 'verified' || st === 'pending' || st === 'rejected'
+                || Boolean(t.hasPendingOtp || t.otpPending || t.coachRejected)
+                || vst === 'verified' || vst === 'pending' || vst === 'rejected'
+              );
+            };
+            const seen = new Set();
+            const prioritized = [];
+            const push = (row, teamScope, keyPrefix) => {
+              const uid = row?.user?.userId;
+              if (!row || uid == null || seen.has(uid) || !isSubmittedRow(row)) return;
+              seen.add(uid);
+              prioritized.push({ row, teamScope, key: `${keyPrefix}-${uid}` });
+            };
+            if (mineRow) {
+              push(mineRow, TEAM_SCOPES.MINE, 'mine-testimony');
+            }
+            if (coCoachRow) {
+              push(coCoachRow, TEAM_SCOPES.DIRECT, 'co-coach');
+            }
+            for (const row of filteredRows) {
+              push(row, TEAM_SCOPES.TEAM, 'team');
+            }
+            return prioritized.map(({ row, teamScope, key }) => (
+              <MemberCard
+                key={key}
+                row={row}
+                teamStats={resolveRowTeamUploadPerformance({
+                  row,
+                  teamScope,
+                  loggedInCoachId: coachId,
+                  teamPerformanceByUserId,
+                  reportType: 'photo',
+                })}
+                editable={false}
+                userId={row.user.userId}
+                coachId={coachId}
+              />
+            ));
+          })()}
+
+          {!showSearchLoading && !hasActiveSearch && activePagination.hasMore && (
+            <div ref={loadMoreSentinelRef} className="py-4 text-center">
               {loadingMore ? (
-                <>
-                  <LoadingSpinner context="normal" />
-                  <p className="text-xs text-gray-500">Loading next 5 members…</p>
-                </>
+                <span className="inline-flex items-center gap-2 text-xs font-medium text-emerald-700">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading next 5 members...
+                </span>
               ) : (
-                <p className="text-xs font-medium text-gray-400">
-                  {activePagination.section === 'direct'
-                    ? 'Direct team shown. Scroll to load the full team.'
-                    : `Showing ${filteredRows.length} of ${totalMembers} · scroll down for next ${Math.min(TEAM_PAGE_SIZE, Math.max(1, totalMembers - filteredRows.length))}`}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => { void loadMoreTeam(); }}
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  Load next 5
+                </button>
               )}
             </div>
           )}

@@ -1,5 +1,5 @@
 # Wellness Valley SPA (CRA) — DS6C (reverse proxy to Node wellness-api)
-# /api, /coach, /_next, /share and the logo/sitemap aliases go to Node on 127.0.0.1:3000.
+# /api, /coach, /share/* and the logo/sitemap aliases go to Node; /_next/static is served from disk.
 # Requires Apache mod_proxy + mod_proxy_http enabled on the host.
 # Do NOT rewrite those paths to index.html.
 
@@ -8,7 +8,7 @@
   RewriteBase /
 
   # Pretty sitemap URL → Node /coach/sitemap.xml
-  RewriteRule ^coach-sitemap\.xml$ http://127.0.0.1:3000/coach/sitemap.xml [P,L]
+  RewriteRule ^coach-sitemap\.xml$ /coach/sitemap.xml [R=301,L]
 
   # Brand assets live in Node public/ (SPA root may not have the PNG)
   RewriteRule ^wellness-valley-(logo|icon)\.png$ http://127.0.0.1:3000/wellness-valley-$1.png [P,L]
@@ -18,8 +18,8 @@
   RewriteRule ^share/index\.html$ - [L]
   RewriteRule ^share/?$ /share/index.html [L]
 
-  # Node paths: proxy to wellness-api (no SPA fallback)
-  RewriteRule ^(api|coach|_next)(/.*)?$ http://127.0.0.1:3000/$1$2 [P,L]
+  # Node paths: proxy to wellness-api (no SPA fallback); _next/static is served from disk
+  RewriteRule ^(api|coach)(/.*)?$ http://127.0.0.1:3000/$1$2 [P,L]
   RewriteRule ^share/(.+)$ http://127.0.0.1:3000/share/$1 [P,L]
 
   # Do not SPA-fallback Google Search Console verification files.

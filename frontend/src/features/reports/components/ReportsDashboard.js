@@ -221,6 +221,10 @@ export default function ReportsDashboard({
               onStartTrial={reportAccess.startTrial}
               onRetry={reportAccess.refresh}
               userId={reportUserId}
+              onPremiumCheck={async () => {
+                const next = await reportAccess.refresh();
+                return next?.access === 'premium';
+              }}
             />
           ) : null}
 
@@ -251,6 +255,10 @@ export default function ReportsDashboard({
             onStartTrial={reportAccess.startTrial}
             onRetry={reportAccess.refresh}
             userId={reportUserId}
+            onPremiumCheck={async () => {
+              const next = await reportAccess.refresh();
+              return next?.access === 'premium';
+            }}
             onLeave={onLeave}
           />
         </div>

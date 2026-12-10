@@ -83,14 +83,14 @@ export const APP_VERSION = {
   VERSION_CODE: 91,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store upload (3.5.6 build 90). 91/92 were prior local builds.
-  IOS_BUILD_NUMBER: 94,
+  // Must be > last App Store upload (3.5.8 build 94). 91/92 were prior local builds.
+  IOS_BUILD_NUMBER: 95,
 
   // Release name (for Play Store / App Store)
   RELEASE_NAME: 'Version 3.6.0',
 
   // Build date
-  BUILD_DATE: '2026-12-06',
+  BUILD_DATE: '2026-12-07',
 
   // Platform release notes..
   PLATFORMS: {
@@ -101,6 +101,10 @@ export const APP_VERSION = {
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.5.9 (iOS build 95) - 2026-12-07 [iOS App Store Transporter]
+ *   🍎 App Store release — version 3.5.9 build 95
+ *   ⚠️ 3.5.9+: first-fill profile fields also need coach OTP (ADR-0018)
  *
  * Version 3.5.8 (iOS build 94) - 2026-12-06 [iOS App Store Transporter]
  *   🍎 App Store release — version 3.5.8 build 94
@@ -131,7 +135,7 @@ export const APP_VERSION = {
  *   🔒 App Store 5.1.2 — Contacts asked only at BCM save; usage string says not uploaded
  *
  * Version 3.5.7 (Code 88 / iOS build 86) - 2026-11-20 [ANDROID + iOS — not yet released]
- *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open on trial/site credits
+ *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open without Premium
  *   ✨ Public coach page live-syncs profile about/title/photo + club media/location
  *
  * Version 3.5.6 (Code 87 / iOS build 85) - 2026-11-18 [ANDROID + iOS — not yet released]

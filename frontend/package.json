@@ -21,6 +21,7 @@
     "@capawesome/capacitor-android-edge-to-edge-support": "^8.0.8",
     "@capawesome/capacitor-android-sms-retriever": "^0.1.2",
     "@capgo/capacitor-navigation-bar": "^8.2.6",
+    "@fontsource/noto-sans-tamil": "^5.3.1",
     "@ionic/react": "^8.6.4",
     "@southdevs/capacitor-google-auth": "^7.0.0",
     "axios": "^1.13.2",

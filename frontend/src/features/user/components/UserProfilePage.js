@@ -9,6 +9,7 @@
 //   3. Transformation photos (Left / Centre / Right — same as onboarding; do not update avatar)
 //   4. Settings  (auto camera toggle)
 //   5. Account actions (recover, sign out, delete account)
+// Go Premium sits on the green title row, not in Account.
 //
 // Lead pre-fill: on first load, if the profile has no name or phone and the
 // user has a phone number from auth, the app checks for a counselling lead
@@ -95,6 +96,12 @@ import {
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
 import { looksLikeEmail } from '../domain/onboardingEmail';
+import { EMAIL_OTP_LENGTH } from '../domain/otpLength';
+import useOtpInput from '../hooks/useOtpInput';
+import OtpInputCells from '../../../shared/components/OtpInputCells.jsx';
+import GoPremiumButton from '../../payments/components/GoPremiumButton';
+import { PremiumAvatarRing, PremiumCrownMark } from '../../payments/components/PremiumBadge';
+import usePremiumStatus from '../../payments/hooks/usePremiumStatus';
 import { buildHomePlanStatus } from '../../payments/domain/homePlanStatus.rules';
 import useReportAccess from '../../reports/hooks/useReportAccess';
 import { AdminGbpListingButton } from '../../gbp-listing';
@@ -139,13 +146,22 @@ const UserProfilePage = ({
   formRef.current = form;
   const loadedUserIdRef = useRef(null);
   const resolvedUserId = user?.id ?? user?._id ?? user?.UserId ?? user?.userId ?? form.userId ?? Session.getDbUserId() ?? null;
-  const profileUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
-  const trialAccess = useReportAccess(profileUserId);
-  const onTrial = trialAccess.access === 'trial';
+  const premiumUserId = user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const {
+    premium: isPremiumMember,
+    daysLeft: premiumDaysLeft,
+    expiresAtDisplay: premiumExpiresAtDisplay,
+    refresh: refreshPremium,
+  } = usePremiumStatus(premiumUserId);
+  const trialAccess = useReportAccess(isPremiumMember ? null : premiumUserId);
+  const onTrial = !isPremiumMember && trialAccess.access === 'trial';
   const planStatus = buildHomePlanStatus({
+    premium: isPremiumMember,
     trial: onTrial,
-    daysLeft: trialAccess.daysLeft,
-    expiresAtDisplay: trialAccess.expiresAtDisplay,
+    daysLeft: isPremiumMember ? premiumDaysLeft : trialAccess.daysLeft,
+    expiresAtDisplay: isPremiumMember
+      ? premiumExpiresAtDisplay
+      : trialAccess.expiresAtDisplay,
   });
   const transformationPhotos = useTransformationPhotos();
   const [profileImagePreview, setProfileImagePreview] = useState(null);
@@ -1081,22 +1097,35 @@ const UserProfilePage = ({
   return (
     <div className="min-h-full bg-gray-50 pb-8">
       {/* Page Header */}
-      <div className="px-4 pt-4 pb-6 bg-gradient-to-r from-green-600 to-green-700">
+      <div className={`px-4 pt-4 pb-6 ${
+        isPremiumMember
+          ? 'bg-[#E3F2FD]'
+          : 'bg-gradient-to-r from-green-600 to-green-700'
+      }`}>
         <div className="mb-4 flex items-center gap-3">
           <TouchFeedbackButton
             onClick={onBack}
-            className="p-2 rounded-full transition-colors text-white hover:bg-green-700"
+            className={`p-2 rounded-full transition-colors ${
+              isPremiumMember ? 'text-sky-950 hover:bg-sky-200/80' : 'text-white hover:bg-green-700'
+            }`}
             ariaLabel="Back"
           >
             <ArrowLeft className="w-5 h-5" />
           </TouchFeedbackButton>
-          <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-white">My Profile</h1>
+          <h1 className={`min-w-0 flex-1 truncate text-lg font-bold ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>My Profile</h1>
+          <GoPremiumButton
+            userId={premiumUserId}
+            isPremium={isPremiumMember}
+            onPremiumCheck={refreshPremium}
+            allowedPages={allowedPages}
+          />
         </div>
 
         {/* Avatar — tap photo to view; Edit badge to change */}
         <div className="flex items-center gap-4">
           <span className="relative inline-flex shrink-0">
-            <div className="relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg border-[3px] border-white">
+            <PremiumAvatarRing enabled={isPremiumMember}>
+            <div className={`relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg ${isPremiumMember ? '' : 'border-[3px] border-white'}`}>
               <TouchFeedbackButton
                 type="button"
                 onClick={() => {
@@ -1140,17 +1169,21 @@ const UserProfilePage = ({
                 {isUploadingPhoto ? '…' : 'Edit'}
               </TouchFeedbackButton>
             </div>
+            </PremiumAvatarRing>
+            {isPremiumMember ? <PremiumCrownMark size="lg" /> : null}
           </span>
           <div className="flex-1 min-w-0">
-            <p className="text-xl font-bold truncate text-white">{displayName}</p>
-            <p className="text-sm truncate text-green-100">{accountEmail || user?.email}</p>
+            <p className={`text-xl font-bold truncate ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>{displayName}</p>
+            <p className={`text-sm truncate ${isPremiumMember ? 'text-sky-700' : 'text-green-100'}`}>{accountEmail || user?.email}</p>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               {planStatus?.daysLabel ? (
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${planStatus.urgent
                       ? 'bg-red-50 border-red-300 text-red-700'
-                      : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                    }`}
+                      : isPremiumMember
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  }`}
                   title={planStatus.endsOn || undefined}
                   data-testid="profile-plan-days"
                 >
@@ -1178,12 +1211,20 @@ const UserProfilePage = ({
                 </span>
               )}
               {coachName && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/20 text-white border-white/40">
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
+                  isPremiumMember
+                    ? 'bg-white text-sky-950 border-sky-300'
+                    : 'bg-white/20 text-white border-white/40'
+                }`}>
                   Sponsor: {coachName}
                 </span>
               )}
               {idealCoachName && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border bg-white/20 text-white border-white/40">
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
+                  isPremiumMember
+                    ? 'bg-white text-sky-950 border-sky-300'
+                    : 'bg-white/20 text-white border-white/40'
+                }`}>
                   Coach: {idealCoachName}
                 </span>
               )}
@@ -1466,7 +1507,7 @@ const UserProfilePage = ({
             <h2 className="text-sm font-semibold text-gray-700">Account</h2>
           </div>
           <div className="divide-y divide-gray-100">
-            <AdminGbpListingButton userId={profileUserId} userRole={userRole} />
+            <AdminGbpListingButton userId={premiumUserId} userRole={userRole} />
             <TouchFeedbackButton
               onClick={() => {
                 setEmailKycMode('recover');

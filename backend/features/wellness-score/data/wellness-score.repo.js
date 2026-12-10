@@ -29,6 +29,26 @@ export async function getLatestConfig() {
   return data;
 }
 
+/**
+ * Daily score scoring path: a DB error must NOT look like "no config row",
+ * otherwise the code default (3500 pts) gets persisted as total_possible.
+ * Returns null only when the table is genuinely empty.
+ */
+export async function getLatestConfigOrThrow() {
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from('wellness_score_config_table')
+    .select('id, parameters, updated_at, updated_by_user_id')
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    logger.error('[wellness-score.repo] config fetch failed (scoring)', { err: error.message });
+    throw error;
+  }
+  return data ?? null;
+}
+
 export async function insertConfig({ parameters, updatedByUserId }) {
   const db = getMysqlClient();
   const now = nowUtc();

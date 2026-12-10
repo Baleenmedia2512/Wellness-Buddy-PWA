@@ -216,6 +216,8 @@ import { ManualWatchEntryModal } from "./features/activity";
 import { DuplicateFoodModal } from "./features/nutrition";
 import { UserProfileModal } from "./features/user";
 import { UserProfilePage, ProfilePageErrorBoundary } from "./features/user";
+import PremiumSuccessHost from "./features/payments/components/PremiumSuccessHost";
+import { handlePremiumDeepLinkReturn } from "./features/payments/services/premiumStatus";
 import { CompleteProfilePage } from "./features/user";
 import { FieldCollectionHost } from "./features/field-collection";
 import { OnboardingIdentityPage } from "./features/user";
@@ -2074,12 +2076,18 @@ function WellnessValleyApp() {
       // Accept both legacy UUID links and new short-code links.
       return /(?:^wellnessvalley:\/\/share\/)|(?:\/share(?:\/|$))/i.test(url);
     };
+    // Premium website checkout return — suppress camera; status refresh unlocks Premium.
+    const isPremiumReturnUrl = (url) => {
+      if (!url || typeof url !== "string") return false;
+      return /(?:^wellnessvalley:\/\/premium\/)|(?:\/premium\/paid)/i.test(url);
+    };
+
     // Part B n++ early appUrlOpen listener. Fires on cold starts where the OS
     // delivers the intent URL via the event bridge rather than getLaunchUrl().
     let earlyHandle = null;
     nativeLifecycle
       .addAppUrlOpenListener((event) => {
-        if (isShareUrl(event?.url)) {
+        if (isShareUrl(event?.url) || isPremiumReturnUrl(event?.url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
           _pendingDeepLinkUrlRef.current = event?.url || null;
@@ -2101,7 +2109,7 @@ function WellnessValleyApp() {
       .getLaunchUrl()
       .then((url) => {
         clearTimeout(fallbackTimer);
-        if (isShareUrl(url)) {
+        if (isShareUrl(url) || isPremiumReturnUrl(url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
           _pendingDeepLinkUrlRef.current = url;
@@ -2303,6 +2311,20 @@ function WellnessValleyApp() {
     };
 
     const handleUrl = async (rawUrl) => {
+      if (rawUrl) {
+        const premiumResult = await handlePremiumDeepLinkReturn({
+          userId: user.id,
+          rawUrl,
+          onNotify: (msg) => {
+            if (!cancelled && msg) showToast(msg);
+          },
+        });
+        if (premiumResult?.handled) {
+          _suppressAutoCameraOnDeepLinkRef.current = true;
+          return;
+        }
+      }
+
       const token = extractToken(rawUrl);
       if (!token || seenTokens.has(token)) return;
       _suppressAutoCameraOnDeepLinkRef.current = true;
@@ -7059,36 +7081,41 @@ function WellnessValleyApp() {
     let capturePersisted = false;
 
     // ? ANDROID PERFORMANCE: Use async FileReader for non-blocking operation
+    let instantBlobUrl = null;
     try {
       const readStart = Date.now();
-      const imageBase64 = await readPromise;
-      debugLog(`?? [PERF] File reading: ${Date.now() - readStart}ms`);
+      // On web upload, paint immediately with an object URL instead of blocking
+      // on FileReader.readAsDataURL for multi-MB photos.
+      if (!previewDataUrl && file && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        instantBlobUrl = URL.createObjectURL(file);
+      }
+      const initialPreview = previewDataUrl || instantBlobUrl || (await readPromise);
 
       // Open Manual Log immediately with the raw preview — do not wait for
-      // compress / account status / POST. Compression + upload continue below.
-      setImagePreview(imageBase64);
+      // FileReader / compress / account status / POST. Compression + upload continue below.
+      setImagePreview(initialPreview);
       setLoading(false);
       setLoadingState(null);
-      processedImageRef.current = imageBase64;
+      processedImageRef.current = initialPreview;
       foodCaptureIdRef.current = null;
       setFoodShareUrl(null);
       setDashboardInitialDate(null);
       imageProcessingInProgress.current = false;
 
       debugLog(
-        `?? [PERF] Opening Manual Entry ASAP (+${Date.now() - perfStart}ms) — compress + capture POST in background`,
+        `?? [PERF] Opening Manual Entry ASAP (+${Date.now() - perfStart}ms) — read + compress + capture POST in background`,
       );
 
       manualEntrySessionRef.current = {
         clientKey: instantToken,
         abandoned: false,
       };
-      // Open classify sync so Android paints the photo immediately.
+      // Open classify sync so Android/web paints the photo immediately.
       // Chunk is prefetched above; Suspense only flashes if the import is still pending.
       setManualEntryPayload({
         clientKey: instantToken,
         captureId: null,
-        imageBase64,
+        imageBase64: initialPreview,
         userId: user?.id ?? null,
       });
       showManualEntryRef.current = true;
@@ -7096,9 +7123,16 @@ function WellnessValleyApp() {
       navHistoryGuardRef.current.beginOpenPage("manual-entry");
       window.history.pushState({ wvPage: "manual-entry" }, "");
 
+      const imageBase64 = previewDataUrl ? previewDataUrl : await readPromise;
+      debugLog(`?? [PERF] File reading: ${Date.now() - readStart}ms`);
+
       // Soft account gate — if inactive, close classify and stop upload.
       const isActive = await statusPromise;
       if (!isActive) {
+        if (instantBlobUrl) {
+          URL.revokeObjectURL(instantBlobUrl);
+          instantBlobUrl = null;
+        }
         showManualEntryRef.current = false;
         setShowManualEntry(false);
         setManualEntryPayload(null);
@@ -7142,6 +7176,18 @@ function WellnessValleyApp() {
         });
       } else {
         debugLog(`?? [PERF] Compression skipped (fallback to original)`);
+        if (instantBlobUrl) {
+          setImagePreview(imageBase64);
+          processedImageRef.current = imageBase64;
+          setManualEntryPayload((prev) => {
+            if (!prev || prev.clientKey !== instantToken) return prev;
+            return { ...prev, imageBase64 };
+          });
+        }
+      }
+      if (instantBlobUrl) {
+        URL.revokeObjectURL(instantBlobUrl);
+        instantBlobUrl = null;
       }
 
       // Offline: queue the image locally and exit.
@@ -7992,6 +8038,9 @@ function WellnessValleyApp() {
       // ? Set React gate FIRST ? this immediately shows Login screen
       // and blocks any Firebase re-auth callbacks from re-logging in
       setForceLoggedOut(true);
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.remove('premium-theme');
+      }
 
       // Clear the fresh sign-in flag immediately to prevent re-login issues
       sessionStorage.removeItem("freshGoogleSignIn");
@@ -11221,6 +11270,9 @@ function WellnessValleyApp() {
           </div>
         </LocationGuard>
       </div>
+      <PremiumSuccessHost
+        userId={user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null}
+      />
       {keepAlivePanels}
       {exclusiveOverlay}
     </>
