@@ -18,6 +18,7 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'paid-features',
   'map-business',
   'repository',
+  'go-premium',
 ]);
 
 export const MATRIX_ROLES = Object.freeze(['user', 'coach', 'system_admin', 'admin', 'developer']);
@@ -37,6 +38,7 @@ export const NAV_PAGE_LABELS = Object.freeze({
   'paid-features': 'Paid Feature',
   'map-business': 'Google Map Business',
   repository: 'Repository',
+  'go-premium': 'Go Premium',
 });
 
 export const MATRIX_ROLE_LABELS = Object.freeze({

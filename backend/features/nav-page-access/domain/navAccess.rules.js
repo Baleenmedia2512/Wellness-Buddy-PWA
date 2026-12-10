@@ -18,6 +18,7 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'paid-features',
   'map-business',
   'repository',
+  'go-premium',
 ]);
 
 /**
@@ -50,6 +51,7 @@ const CUSTOMER_DEFAULT = Object.freeze({
   'map-business': true,
   // Repository starts admin/developer-only; turn on for Customer/Sponsor when ready.
   repository: false,
+  'go-premium': false,
 });
 
 /** Sponsor keeps every existing page. Check-in stays off until an admin turns it on. */
