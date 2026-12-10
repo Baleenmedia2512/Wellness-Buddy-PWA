@@ -8,7 +8,7 @@
   RewriteBase /
 
   # Pretty sitemap URL → Node /coach/sitemap.xml
-  RewriteRule ^coach-sitemap\.xml$ http://127.0.0.1:3000/coach/sitemap.xml [P,L]
+  RewriteRule ^coach-sitemap\.xml$ /coach/sitemap.xml [R=301,L]
 
   # Brand assets live in Node public/ (SPA root may not have the PNG)
   RewriteRule ^wellness-valley-(logo|icon)\.png$ http://127.0.0.1:3000/wellness-valley-$1.png [P,L]
