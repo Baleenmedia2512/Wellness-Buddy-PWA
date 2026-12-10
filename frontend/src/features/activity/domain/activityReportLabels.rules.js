@@ -20,7 +20,7 @@ export const ACTIVITY_REPORT_LABEL_TEAM_SCOPE_OPTIONS = Object.freeze([
  */
 export function buildActivityReportLabelSelectOptions(labels = []) {
   const options = [
-    { value: ACTIVITY_REPORT_NO_LABEL_VALUE, label: 'No label' },
+    { value: ACTIVITY_REPORT_NO_LABEL_VALUE, label: 'All' },
   ];
   for (const row of labels) {
     const id = Number(row?.id);
