@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '../../../config/api.config';
 import { apiFetch } from '../../../shared/services/apiFetch';
+import { saveDownloadedBlobToDevice } from '../../../shared/plugins/saveToGalleryPlugin';
 
 async function readJson(response) {
   const text = await response.text();
@@ -20,9 +21,12 @@ async function readJson(response) {
 }
 
 export async function fetchRepositoryMeta(userId) {
-  const response = await apiFetch(
-    `/api/repository/meta?userId=${encodeURIComponent(userId)}`,
-  );
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/meta?${params.toString()}`, {
+    cache: 'no-store',
+  });
   return readJson(response);
 }
 
@@ -32,7 +36,10 @@ export async function fetchRepositoryList(userId, { search, extension, sort } = 
   if (search) params.set('search', search);
   if (extension) params.set('extension', extension);
   if (sort) params.set('sort', sort);
-  const response = await apiFetch(`/api/repository/list?${params.toString()}`);
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/list?${params.toString()}`, {
+    cache: 'no-store',
+  });
   return readJson(response);
 }
 
@@ -85,6 +92,7 @@ export async function downloadRepositoryFile({
   userId,
   fileId,
   fileName = 'download',
+  mimeType = '',
 }) {
   const params = new URLSearchParams();
   params.set('userId', String(userId));
@@ -103,18 +111,11 @@ export async function downloadRepositoryFile({
     throw err;
   }
   const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = String(fileName || 'download').replace(/[/\\?%*:|"<>]/g, '_');
-    anchor.rel = 'noopener';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!blob || blob.size <= 0) {
+    throw new Error('Downloaded file was empty');
   }
+  const headerMime = String(response.headers.get('content-type') || '').split(';')[0].trim();
+  return saveDownloadedBlobToDevice(blob, fileName, mimeType || headerMime || blob.type);
 }
 
 export function repositoryStreamUrl({ userId, fileId, inline = true }) {
@@ -145,10 +146,16 @@ export async function fetchRepositoryPreview({ userId, fileId, kind, extension }
     throw err;
   }
   const ext = String(extension || '').toLowerCase();
-  if (kind === 'text' || (kind === 'sheet' && ext === 'csv')) {
+  const isSheet = kind === 'sheet' || kind === 'spreadsheet';
+  if (kind === 'text' || (isSheet && ext === 'csv')) {
     return { textContent: await response.text(), objectUrl: null, arrayBuffer: null };
   }
-  if (kind === 'sheet' && ext === 'xlsx') {
+  if (
+    kind === 'pdf'
+    || kind === 'document'
+    || kind === 'presentation'
+    || (isSheet && ext === 'xlsx')
+  ) {
     return { arrayBuffer: await response.arrayBuffer(), objectUrl: null, textContent: '' };
   }
   const blob = await response.blob();

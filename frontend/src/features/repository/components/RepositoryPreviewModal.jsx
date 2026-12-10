@@ -1,64 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, Loader2, X } from 'lucide-react';
+import {
+  extractOoxmlPreview,
+  parseCsvPreviewRows,
+} from '../../../shared/utils/filePreviewCache';
 import { formatBytes, previewKindForExtension } from '../domain/repository.rules';
 import { fetchRepositoryPreview, repositoryStreamUrl } from '../services/repositoryApi';
 
 const MAX_PREVIEW_ROWS = 500;
+const MAX_PDF_PAGES = 40;
 
 function parseCsvRows(rawText) {
-  const text = String(rawText || '').replace(/^\uFEFF/, '');
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (text[i + 1] === '"') {
-          cell += '"';
-          i += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        cell += ch;
-      }
-      continue;
-    }
-
-    if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ',') {
-      row.push(cell);
-      cell = '';
-    } else if (ch === '\r') {
-      if (text[i + 1] === '\n') i += 1;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-      if (rows.length > MAX_PREVIEW_ROWS) break;
-    } else if (ch === '\n') {
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-      if (rows.length > MAX_PREVIEW_ROWS) break;
-    } else {
-      cell += ch;
-    }
-  }
-
-  if ((cell.length > 0 || row.length > 0) && rows.length <= MAX_PREVIEW_ROWS) {
-    row.push(cell);
-    rows.push(row);
-  }
-
-  const truncated = rows.length > MAX_PREVIEW_ROWS;
-  const trimmed = truncated ? rows.slice(0, MAX_PREVIEW_ROWS) : rows;
-  return [{ name: 'CSV', rows: trimmed, truncated }];
+  return parseCsvPreviewRows(rawText, MAX_PREVIEW_ROWS);
 }
 
 function formatCellValue(value) {
@@ -101,26 +54,194 @@ async function parseXlsxSheets(arrayBuffer) {
   return sheets;
 }
 
+function PdfCanvasViewer({ arrayBuffer, fileName, onDownload, file, downloading }) {
+  const containerRef = useRef(null);
+  const canvasHostRef = useRef(null);
+  const [status, setStatus] = useState('loading'); // loading | ready | error
+  const [pageInfo, setPageInfo] = useState({ rendered: 0, total: 0 });
+  const [errMsg, setErrMsg] = useState('');
+
+  useEffect(() => {
+    if (!arrayBuffer) return undefined;
+    let cancelled = false;
+    let pdfDoc = null;
+    let activeRenderTask = null;
+
+    const hostEl = canvasHostRef.current;
+    if (hostEl) hostEl.innerHTML = '';
+    setStatus('loading');
+    setErrMsg('');
+    setPageInfo({ rendered: 0, total: 0 });
+
+    const run = async () => {
+      try {
+        const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf');
+        if (cancelled) return;
+        const workerPath = `${process.env.PUBLIC_URL || ''}/pdf.worker.min.js`;
+        pdfjsLib.GlobalWorkerOptions.workerSrc = workerPath;
+
+        const openDoc = async (disableWorker) => {
+          const loadingTask = pdfjsLib.getDocument({
+            data: new Uint8Array(arrayBuffer.slice(0)),
+            disableWorker,
+            isEvalSupported: false,
+          });
+          return loadingTask.promise;
+        };
+
+        try {
+          pdfDoc = await openDoc(false);
+        } catch (workerErr) {
+          if (cancelled) return;
+          pdfDoc = await openDoc(true);
+        }
+
+        if (cancelled) {
+          await pdfDoc.destroy().catch(() => {});
+          return;
+        }
+
+        const totalPages = pdfDoc.numPages || 0;
+        const renderLimit = Math.min(totalPages, MAX_PDF_PAGES);
+        setPageInfo({ rendered: 0, total: totalPages });
+
+        const targetCssWidth = Math.max(
+          260,
+          Math.min((containerRef.current?.clientWidth || 360) - 8, 720),
+        );
+        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+
+        for (let pageNum = 1; pageNum <= renderLimit; pageNum += 1) {
+          if (cancelled) break;
+          const page = await pdfDoc.getPage(pageNum);
+          if (cancelled) break;
+
+          const baseViewport = page.getViewport({ scale: 1 });
+          const fitScale = targetCssWidth / Math.max(baseViewport.width, 1);
+          const viewport = page.getViewport({ scale: fitScale });
+
+          const wrapper = document.createElement('div');
+          wrapper.className = 'overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm';
+
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
+          canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
+          canvas.style.width = `${Math.floor(viewport.width)}px`;
+          canvas.style.height = `${Math.floor(viewport.height)}px`;
+          canvas.style.display = 'block';
+          canvas.style.margin = '0 auto';
+
+          const caption = document.createElement('div');
+          caption.className = 'border-t border-slate-100 bg-slate-50 px-2.5 py-1 text-center text-[10px] font-medium text-slate-500';
+          caption.textContent = `Page ${pageNum} of ${totalPages}`;
+
+          wrapper.appendChild(canvas);
+          wrapper.appendChild(caption);
+
+          const ctx = canvas.getContext('2d');
+          const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
+          activeRenderTask = page.render({ canvasContext: ctx, transform, viewport });
+          await activeRenderTask.promise;
+          activeRenderTask = null;
+
+          if (cancelled) break;
+          if (canvasHostRef.current) {
+            canvasHostRef.current.appendChild(wrapper);
+          }
+          setPageInfo({ rendered: pageNum, total: totalPages });
+        }
+
+        if (!cancelled) setStatus('ready');
+      } catch (err) {
+        if (!cancelled) {
+          setErrMsg(err?.message || 'Could not display PDF inline.');
+          setStatus('error');
+        }
+      }
+    };
+
+    run();
+
+    return () => {
+      cancelled = true;
+      try {
+        activeRenderTask?.cancel();
+      } catch {
+        /* ignore */
+      }
+      if (pdfDoc) {
+        pdfDoc.destroy().catch(() => {});
+      }
+      if (hostEl) hostEl.innerHTML = '';
+    };
+  }, [arrayBuffer, fileName]);
+
+  if (status === 'error') {
+    return (
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-center">
+        <p className="text-sm text-slate-700">
+          {errMsg || 'Inline PDF preview is not supported on this device.'}
+        </p>
+        {onDownload && file ? (
+          <button
+            type="button"
+            disabled={downloading}
+            onClick={() => onDownload(file)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {downloading ? 'Downloading…' : 'Download / Open PDF'}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div ref={containerRef} className="space-y-3">
+      {status === 'loading' ? (
+        <p className="py-4 text-center text-xs font-medium text-slate-500">
+          {pageInfo.total > 0
+            ? `Rendering PDF (${pageInfo.rendered}/${Math.min(pageInfo.total, MAX_PDF_PAGES)})…`
+            : 'Rendering PDF…'}
+        </p>
+      ) : null}
+      <div ref={canvasHostRef} className="space-y-3" />
+      {status === 'ready' && pageInfo.total > MAX_PDF_PAGES ? (
+        <p className="text-center text-[11px] text-slate-500">
+          Showing first {MAX_PDF_PAGES} of {pageInfo.total} pages. Use Download to view the full PDF.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export default function RepositoryPreviewModal({
   file,
   userId,
   onClose,
   onDownload,
+  downloading = false,
+  downloadNotice = null,
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [objectUrl, setObjectUrl] = useState('');
+  const [pdfBuffer, setPdfBuffer] = useState(null);
   const [textContent, setTextContent] = useState('');
+  const [officePreview, setOfficePreview] = useState(null);
   const [sheets, setSheets] = useState([]);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
 
-  const kind = file ? previewKindForExtension(file.extension) : null;
+  const kind = file ? previewKindForExtension(file.extension, file.mimeType) : null;
   const ext = String(file?.extension || '').toLowerCase();
 
   useEffect(() => {
-    if (!file || !userId || !kind || kind === 'video') {
+    if (!file || !userId || !kind || kind === 'video' || kind === 'audio') {
       setObjectUrl('');
+      setPdfBuffer(null);
       setTextContent('');
+      setOfficePreview(null);
       setSheets([]);
       setActiveSheetIdx(0);
       setError('');
@@ -133,7 +254,9 @@ export default function RepositoryPreviewModal({
     setLoading(true);
     setError('');
     setObjectUrl('');
+    setPdfBuffer(null);
     setTextContent('');
+    setOfficePreview(null);
     setSheets([]);
     setActiveSheetIdx(0);
 
@@ -147,8 +270,13 @@ export default function RepositoryPreviewModal({
           createdUrl = res.objectUrl;
           setObjectUrl(res.objectUrl);
         }
-        if (kind === 'text') {
+        if (kind === 'pdf') {
+          setPdfBuffer(res?.arrayBuffer || null);
+        } else if (kind === 'text') {
           setTextContent(res?.textContent || '');
+        } else if ((kind === 'document' || kind === 'presentation') && res?.arrayBuffer) {
+          const parsed = await extractOoxmlPreview(res.arrayBuffer, kind);
+          if (!cancelled) setOfficePreview(parsed);
         } else if (kind === 'sheet') {
           if (ext === 'csv') {
             setSheets(parseCsvRows(res?.textContent || ''));
@@ -173,7 +301,11 @@ export default function RepositoryPreviewModal({
 
   if (!file) return null;
 
-  const videoUrl = kind === 'video' ? repositoryStreamUrl({ userId, fileId: file.id, inline: true }) : '';
+  const streamUrl = (kind === 'video' || kind === 'audio')
+    ? repositoryStreamUrl({ userId, fileId: file.id, inline: true })
+    : '';
+  const videoUrl = kind === 'video' ? streamUrl : '';
+  const audioUrl = kind === 'audio' ? streamUrl : '';
   const currentSheet = sheets[activeSheetIdx] || null;
   const maxCols = currentSheet
     ? Math.max(1, ...currentSheet.rows.map((r) => r.length))
@@ -204,11 +336,16 @@ export default function RepositoryPreviewModal({
             {onDownload ? (
               <button
                 type="button"
+                disabled={downloading}
                 onClick={() => onDownload(file)}
-                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
               >
-                <Download className="h-3.5 w-3.5" />
-                Download
+                {downloading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                {downloading ? 'Downloading…' : 'Download'}
               </button>
             ) : null}
             <button
@@ -221,6 +358,18 @@ export default function RepositoryPreviewModal({
             </button>
           </div>
         </div>
+
+        {downloadNotice?.text ? (
+          <div
+            className={`border-b px-4 py-2 text-xs font-medium ${
+              downloadNotice.type === 'error'
+                ? 'border-red-100 bg-red-50 text-red-700'
+                : 'border-teal-100 bg-teal-50 text-teal-800'
+            }`}
+          >
+            {downloadNotice.text}
+          </div>
+        ) : null}
 
         <div className="flex-1 overflow-auto bg-slate-50 p-3">
           {loading ? (
@@ -243,11 +392,38 @@ export default function RepositoryPreviewModal({
               playsInline
               className="max-h-[72vh] w-full rounded-lg bg-black"
             />
-          ) : kind === 'pdf' && objectUrl ? (
-            <iframe
-              src={objectUrl}
-              title={file.originalFileName}
-              className="h-[72vh] w-full rounded-lg border border-slate-200 bg-white"
+          ) : kind === 'audio' && audioUrl ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <audio src={audioUrl} controls autoPlay className="w-full" />
+            </div>
+          ) : (kind === 'document' || kind === 'presentation') ? (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+              {officePreview?.thumbnailUrl ? (
+                <img
+                  src={officePreview.thumbnailUrl}
+                  alt={file.originalFileName}
+                  className="max-h-[55vh] w-full rounded-lg border border-slate-100 object-contain"
+                />
+              ) : null}
+              {officePreview?.snippetLines?.length ? (
+                <div className="space-y-1.5 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                  {officePreview.snippetLines.map((line, idx) => (
+                    <p key={idx}>{line}</p>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-center text-sm text-slate-500">
+                  Full formatting preview is not available for .{file.extension} files. Use Download to open.
+                </p>
+              )}
+            </div>
+          ) : kind === 'pdf' && pdfBuffer ? (
+            <PdfCanvasViewer
+              arrayBuffer={pdfBuffer}
+              fileName={file.originalFileName}
+              onDownload={onDownload}
+              file={file}
+              downloading={downloading}
             />
           ) : kind === 'text' ? (
             <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-800">

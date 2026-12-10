@@ -22,7 +22,7 @@ describe('activityReportLabels.rules', () => {
         { id: 3, name: 'Batch A', memberCount: 10 },
       ]),
       [
-        { value: ACTIVITY_REPORT_NO_LABEL_VALUE, label: 'No label' },
+        { value: ACTIVITY_REPORT_NO_LABEL_VALUE, label: 'All' },
         { value: '3', label: 'Batch A (10)' },
       ],
     );

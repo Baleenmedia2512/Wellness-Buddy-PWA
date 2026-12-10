@@ -9,6 +9,7 @@ import {
   buildProfileChangeEmailDetailRows,
   buildProfileChangePhotoPreview,
   classifyProfileGatedChanges,
+  existingSnapshotFromUser,
   isFirstFillProfileOtpActive,
   isUnifiedProfileChangeOtpActive,
   stripGatedChangesFromInput,
@@ -97,6 +98,30 @@ describe('profileChange.rules', () => {
     assert.equal(result.needsOtp, true);
     assert.deepEqual(result.changedKeys.sort(), ['aboutMe', 'phoneNumber', 'profileImage']);
     assert.equal('professionalTitle' in result.changes, false);
+  });
+
+  it('does not lock profileImage when existing snapshot has no profile photo (false)', () => {
+    const existing = existingSnapshotFromUser({ ProfileImage: null });
+    assert.equal(existing.profileImage, false);
+
+    const firstUpload = classifyProfileGatedChanges({
+      existing,
+      incoming: { profileImage: 'data:image/jpeg;base64,abc' },
+      requireOtpForFirstFill: false,
+    });
+    assert.equal(firstUpload.needsOtp, false);
+    assert.deepEqual(firstUpload.changedKeys, []);
+    assert.equal(firstUpload.firstFills.profileImage, 'data:image/jpeg;base64,abc');
+
+    const withExistingPhoto = existingSnapshotFromUser({ ProfileImage: 'data:image/jpeg;base64,old' });
+    assert.equal(withExistingPhoto.profileImage, true);
+    const laterChange = classifyProfileGatedChanges({
+      existing: withExistingPhoto,
+      incoming: { profileImage: 'data:image/jpeg;base64,new' },
+      requireOtpForFirstFill: false,
+    });
+    assert.equal(laterChange.needsOtp, true);
+    assert.deepEqual(laterChange.changedKeys, ['profileImage']);
   });
 
   it('strips only change keys from an update input', () => {

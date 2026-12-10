@@ -1,3 +1,8 @@
+import {
+  ATTACHMENT_CATEGORIES,
+  detectAttachmentType,
+} from '../../../shared/utils/fileAttachmentMeta.js';
+
 export const REPOSITORY_FLAG = 'ff.repository';
 
 /** Match backend ACCESS_PRESETS — every catalog level as “& above”. */
@@ -55,20 +60,93 @@ export function formatShortDate(value) {
   });
 }
 
-const IMAGE_PREVIEW_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp']);
-const VIDEO_PREVIEW_EXTS = new Set(['mp4', 'mov', 'webm', 'm4v']);
-
 /**
  * Determine whether a file can be previewed inline inside the Repository modal.
  * @param {string|null|undefined} ext
- * @returns {'image'|'video'|'pdf'|'text'|null}
+ * @param {string|null|undefined} [mimeType]
+ * @returns {'image'|'video'|'audio'|'pdf'|'text'|'sheet'|'document'|'presentation'|null}
  */
-export function previewKindForExtension(ext) {
-  const e = String(ext || '').trim().toLowerCase();
-  if (IMAGE_PREVIEW_EXTS.has(e)) return 'image';
-  if (VIDEO_PREVIEW_EXTS.has(e)) return 'video';
-  if (e === 'pdf') return 'pdf';
-  if (e === 'txt') return 'text';
-  if (e === 'csv' || e === 'xlsx') return 'sheet';
-  return null;
+export function previewKindForExtension(ext, mimeType = '') {
+  const info = detectAttachmentType({ extension: ext, mimeType });
+  switch (info.category) {
+    case ATTACHMENT_CATEGORIES.IMAGE:
+      return 'image';
+    case ATTACHMENT_CATEGORIES.VIDEO:
+      return 'video';
+    case ATTACHMENT_CATEGORIES.AUDIO:
+      return 'audio';
+    case ATTACHMENT_CATEGORIES.PDF:
+      return 'pdf';
+    case ATTACHMENT_CATEGORIES.TEXT:
+      return 'text';
+    case ATTACHMENT_CATEGORIES.SPREADSHEET:
+      return info.extension === 'xls' ? null : 'sheet';
+    case ATTACHMENT_CATEGORIES.DOCUMENT:
+      return info.extension === 'docx' ? 'document' : null;
+    case ATTACHMENT_CATEGORIES.PRESENTATION:
+      return info.extension === 'pptx' ? 'presentation' : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Compact signature for silent real-time sync comparison so unchanged polls do
+ * not trigger redundant list re-renders.
+ */
+export function buildRepositoryListSignature(files) {
+  if (!Array.isArray(files) || files.length === 0) return '';
+  return files
+    .map((f) => [
+      f?.id ?? '',
+      f?.fileSizeBytes ?? '',
+      f?.description ?? '',
+      f?.accessMode ?? '',
+      f?.accessPositionCode ?? '',
+      f?.createdAt ?? '',
+    ].join(':'))
+    .join('|');
+}
+
+export function hasRepositoryListChanged(prevFiles, nextFiles) {
+  return buildRepositoryListSignature(prevFiles) !== buildRepositoryListSignature(nextFiles);
+}
+
+/**
+ * Optimistically insert a freshly uploaded file into the current list when
+ * active filters permit it, so the uploader sees it immediately.
+ */
+export function mergeUploadedRepositoryFile(
+  prevFiles,
+  uploadedFile,
+  { sort = 'newest', search = '', extension = '' } = {},
+) {
+  const list = Array.isArray(prevFiles) ? prevFiles : [];
+  if (!uploadedFile || uploadedFile.id == null) return list;
+
+  const extFilter = String(extension || '').trim().toLowerCase();
+  const fileExt = String(uploadedFile.extension || '').trim().toLowerCase();
+  if (extFilter && fileExt !== extFilter) return list;
+
+  const q = String(search || '').trim().toLowerCase();
+  if (q) {
+    const haystack = [
+      uploadedFile.originalFileName,
+      uploadedFile.description,
+      uploadedFile.ownerName,
+    ].map((v) => String(v || '').toLowerCase()).join(' ');
+    if (!haystack.includes(q)) return list;
+  }
+
+  const deduped = list.filter((item) => Number(item?.id) !== Number(uploadedFile.id));
+  if (String(sort || 'newest').toLowerCase() === 'oldest') {
+    return [...deduped, uploadedFile];
+  }
+  return [uploadedFile, ...deduped];
+}
+
+export function removeDeletedRepositoryFile(prevFiles, deletedId) {
+  if (!Array.isArray(prevFiles)) return [];
+  const targetId = Number(deletedId);
+  return prevFiles.filter((item) => Number(item?.id) !== targetId);
 }
