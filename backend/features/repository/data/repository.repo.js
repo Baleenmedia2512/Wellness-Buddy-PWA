@@ -4,6 +4,10 @@
  */
 import { getPrisma } from '../../../shared/lib/prisma.js';
 import logger from '../../../shared/lib/logger.js';
+import {
+  REPOSITORY_HARD_MAX_LIST_LIMIT,
+  buildRepositoryViewerAccessSql,
+} from '../domain/repository.rules.js';
 
 const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS repository_files_table (
   Id                   BIGINT        NOT NULL AUTO_INCREMENT,
@@ -14,6 +18,8 @@ const CREATE_TABLE_SQL = `CREATE TABLE IF NOT EXISTS repository_files_table (
   FileSizeBytes        BIGINT        NOT NULL DEFAULT 0,
   Description          VARCHAR(500)  NOT NULL DEFAULT '',
   StorageKey           VARCHAR(240)  NOT NULL,
+  ResourceType         VARCHAR(16)   NOT NULL DEFAULT 'file',
+  ExternalUrl          VARCHAR(2048) NULL,
   AccessMode           VARCHAR(16)   NOT NULL DEFAULT 'min',
   AccessPositionCode   VARCHAR(255)  NOT NULL DEFAULT 'ASSOCIATE',
   CreatedAt            DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -28,6 +34,7 @@ const SELECT_COLS = `f.Id AS id, f.OwnerUserId AS ownerUserId,
   f.OriginalFileName AS originalFileName, f.Extension AS extension,
   f.MimeType AS mimeType, f.FileSizeBytes AS fileSizeBytes,
   f.Description AS description, f.StorageKey AS storageKey,
+  f.ResourceType AS resourceType, f.ExternalUrl AS externalUrl,
   f.AccessMode AS accessMode, f.AccessPositionCode AS accessPositionCode,
   f.CreatedAt AS createdAt, f.UpdatedAt AS updatedAt,
   t.UserName AS ownerName, t.Role AS ownerRole, t.EventLevel AS ownerEventLevel`;
@@ -49,6 +56,31 @@ async function ensureSchema() {
           message: error?.message || String(error),
         });
       }
+      // Additive link-resource columns (safe if already present).
+      try {
+        await getPrisma().$executeRawUnsafe(
+          `ALTER TABLE repository_files_table
+           ADD COLUMN ResourceType VARCHAR(16) NOT NULL DEFAULT 'file'`,
+        );
+      } catch (error) {
+        if (!/Duplicate column|1060/i.test(String(error?.message || ''))) {
+          logger.warn('repository ResourceType column skipped', {
+            message: error?.message || String(error),
+          });
+        }
+      }
+      try {
+        await getPrisma().$executeRawUnsafe(
+          `ALTER TABLE repository_files_table
+           ADD COLUMN ExternalUrl VARCHAR(2048) NULL`,
+        );
+      } catch (error) {
+        if (!/Duplicate column|1060/i.test(String(error?.message || ''))) {
+          logger.warn('repository ExternalUrl column skipped', {
+            message: error?.message || String(error),
+          });
+        }
+      }
     })().catch((error) => {
       ensurePromise = null;
       logger.warn('repository_files_table could not be prepared', {
@@ -62,11 +94,16 @@ async function ensureSchema() {
 
 function mapRow(row) {
   if (!row) return null;
+  const resourceType = String(row.resourceType || 'file').trim().toLowerCase() === 'link'
+    ? 'link'
+    : 'file';
   return {
     ...row,
     id: Number(row.id),
     ownerUserId: Number(row.ownerUserId),
     fileSizeBytes: Number(row.fileSizeBytes) || 0,
+    resourceType,
+    externalUrl: resourceType === 'link' ? (String(row.externalUrl || '').trim() || null) : null,
   };
 }
 
@@ -102,52 +139,107 @@ export async function findById(id) {
   return mapRow(rows?.[0] || null);
 }
 
+function buildListWhere({ ownerIds = null, search, extension, access } = {}) {
+  const params = [];
+  let where = '1=1';
+
+  if (Array.isArray(ownerIds)) {
+    const ids = ownerIds
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (ids.length === 0) {
+      return { where: '1=0', params: [], empty: true };
+    }
+    where = `f.OwnerUserId IN (${ids.map(() => '?').join(',')})`;
+    params.push(...ids);
+  }
+
+  const searchText = String(search || '').trim();
+  if (searchText) {
+    where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ? OR t.UserName LIKE ? OR f.ExternalUrl LIKE ?)`;
+    const like = `%${searchText.replace(/[%_]/g, '')}%`;
+    params.push(like, like, like, like);
+  }
+
+  const ext = String(extension || '').trim().toLowerCase();
+  if (ext) {
+    where += ` AND f.Extension = ?`;
+    params.push(ext);
+  }
+
+  const accessSql = buildRepositoryViewerAccessSql(access || { skipPositionFilter: true });
+  where += accessSql.sql;
+  params.push(...accessSql.params);
+
+  return { where, params, empty: false };
+}
+
+function orderSqlForSort(sort) {
+  const key = String(sort || 'newest').toLowerCase();
+  if (key === 'oldest') return 'f.CreatedAt ASC, f.Id ASC';
+  if (key === 'name') return 'f.OriginalFileName ASC, f.Id DESC';
+  if (key === 'size') return 'f.FileSizeBytes DESC, f.Id DESC';
+  return 'f.CreatedAt DESC, f.Id DESC';
+}
+
+function clampListLimit(limit) {
+  return Math.min(
+    Math.max(Number(limit) || 100, 1),
+    REPOSITORY_HARD_MAX_LIST_LIMIT,
+  );
+}
+
 /**
  * @param {number[]} ownerIds
- * @param {{ search?: string, extension?: string, limit?: number, offset?: number }} [opts]
+ * @param {{ search?: string, extension?: string, limit?: number, offset?: number, sort?: string, access?: object }} [opts]
  */
 export async function listByOwnerIds(ownerIds, opts = {}) {
   await ensureSchema();
-  const ids = (ownerIds || [])
-    .map((n) => Number(n))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  if (ids.length === 0) return [];
+  const built = buildListWhere({
+    ownerIds,
+    search: opts.search,
+    extension: opts.extension,
+    access: opts.access,
+  });
+  if (built.empty) return [];
 
-  const limit = Math.min(Math.max(Number(opts.limit) || 100, 1), 200);
+  const limit = clampListLimit(opts.limit);
   const offset = Math.max(Number(opts.offset) || 0, 0);
-  const placeholders = ids.map(() => '?').join(',');
-  const params = [...ids];
-
-  let where = `f.OwnerUserId IN (${placeholders})`;
-  const search = String(opts.search || '').trim();
-  if (search) {
-    where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ? OR t.UserName LIKE ?)`;
-    const like = `%${search.replace(/[%_]/g, '')}%`;
-    params.push(like, like, like);
-  }
-  const extension = String(opts.extension || '').trim().toLowerCase();
-  if (extension) {
-    where += ` AND f.Extension = ?`;
-    params.push(extension);
-  }
-
-  const sort = String(opts.sort || 'newest').toLowerCase();
-  let orderSql = 'f.CreatedAt DESC, f.Id DESC';
-  if (sort === 'oldest') orderSql = 'f.CreatedAt ASC, f.Id ASC';
-  else if (sort === 'name') orderSql = 'f.OriginalFileName ASC, f.Id DESC';
-  else if (sort === 'size') orderSql = 'f.FileSizeBytes DESC, f.Id DESC';
-
-  params.push(limit, offset);
   const rows = await getPrisma().$queryRawUnsafe(
     `SELECT ${SELECT_COLS}
      FROM repository_files_table f
      LEFT JOIN team_table t ON t.UserId = f.OwnerUserId
-     WHERE ${where}
-     ORDER BY ${orderSql}
+     WHERE ${built.where}
+     ORDER BY ${orderSqlForSort(opts.sort)}
      LIMIT ? OFFSET ?`,
-    ...params,
+    ...built.params,
+    limit,
+    offset,
   );
   return (rows || []).map(mapRow);
+}
+
+/**
+ * @param {number[]} ownerIds
+ * @param {{ search?: string, extension?: string, access?: object }} [opts]
+ */
+export async function countByOwnerIds(ownerIds, opts = {}) {
+  await ensureSchema();
+  const built = buildListWhere({
+    ownerIds,
+    search: opts.search,
+    extension: opts.extension,
+    access: opts.access,
+  });
+  if (built.empty) return 0;
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT COUNT(*) AS total
+     FROM repository_files_table f
+     LEFT JOIN team_table t ON t.UserId = f.OwnerUserId
+     WHERE ${built.where}`,
+    ...built.params,
+  );
+  return Number(rows?.[0]?.total) || 0;
 }
 
 /**
@@ -155,47 +247,60 @@ export async function listByOwnerIds(ownerIds, opts = {}) {
  */
 export async function listAll(opts = {}) {
   await ensureSchema();
-  const limit = Math.min(Math.max(Number(opts.limit) || 100, 1), 200);
+  const built = buildListWhere({
+    search: opts.search,
+    extension: opts.extension,
+    access: opts.access,
+  });
+  const limit = clampListLimit(opts.limit);
   const offset = Math.max(Number(opts.offset) || 0, 0);
-  const params = [];
-  let where = '1=1';
-  const search = String(opts.search || '').trim();
-  if (search) {
-    where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ? OR t.UserName LIKE ?)`;
-    const like = `%${search.replace(/[%_]/g, '')}%`;
-    params.push(like, like, like);
-  }
-  const extension = String(opts.extension || '').trim().toLowerCase();
-  if (extension) {
-    where += ` AND f.Extension = ?`;
-    params.push(extension);
-  }
-  const sort = String(opts.sort || 'newest').toLowerCase();
-  let orderSql = 'f.CreatedAt DESC, f.Id DESC';
-  if (sort === 'oldest') orderSql = 'f.CreatedAt ASC, f.Id ASC';
-  else if (sort === 'name') orderSql = 'f.OriginalFileName ASC, f.Id DESC';
-  else if (sort === 'size') orderSql = 'f.FileSizeBytes DESC, f.Id DESC';
-
-  params.push(limit, offset);
   const rows = await getPrisma().$queryRawUnsafe(
     `SELECT ${SELECT_COLS}
      FROM repository_files_table f
      LEFT JOIN team_table t ON t.UserId = f.OwnerUserId
-     WHERE ${where}
-     ORDER BY ${orderSql}
+     WHERE ${built.where}
+     ORDER BY ${orderSqlForSort(opts.sort)}
      LIMIT ? OFFSET ?`,
-    ...params,
+    ...built.params,
+    limit,
+    offset,
   );
   return (rows || []).map(mapRow);
 }
 
+/**
+ * @param {{ search?: string, extension?: string, access?: object }} [opts]
+ */
+export async function countAll(opts = {}) {
+  await ensureSchema();
+  const built = buildListWhere({
+    search: opts.search,
+    extension: opts.extension,
+    access: opts.access,
+  });
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT COUNT(*) AS total
+     FROM repository_files_table f
+     LEFT JOIN team_table t ON t.UserId = f.OwnerUserId
+     WHERE ${built.where}`,
+    ...built.params,
+  );
+  return Number(rows?.[0]?.total) || 0;
+}
+
 export async function insertFile(row) {
   await ensureSchema();
+  const resourceType = String(row.resourceType || 'file').trim().toLowerCase() === 'link'
+    ? 'link'
+    : 'file';
+  const externalUrl = resourceType === 'link'
+    ? String(row.externalUrl || '').trim().slice(0, 2048) || null
+    : null;
   const result = await getPrisma().$executeRawUnsafe(
     `INSERT INTO repository_files_table
       (OwnerUserId, OriginalFileName, Extension, MimeType, FileSizeBytes,
-       Description, StorageKey, AccessMode, AccessPositionCode)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       Description, StorageKey, ResourceType, ExternalUrl, AccessMode, AccessPositionCode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     Number(row.ownerUserId),
     String(row.originalFileName || '').slice(0, 255),
     String(row.extension || '').slice(0, 16),
@@ -203,6 +308,8 @@ export async function insertFile(row) {
     Number(row.fileSizeBytes) || 0,
     String(row.description || '').slice(0, 500),
     String(row.storageKey || '').slice(0, 240),
+    resourceType,
+    externalUrl,
     String(row.accessMode || 'min').slice(0, 16),
     String(row.accessPositionCode || 'ASSOCIATE').slice(0, 255),
   );

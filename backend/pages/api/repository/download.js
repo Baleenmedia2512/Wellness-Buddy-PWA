@@ -20,6 +20,18 @@ export default async function handler(req, res) {
       userId: req.query.userId,
       fileId: req.query.fileId,
     });
+
+    if (prepared.isLink) {
+      return res.status(200).json({
+        ok: true,
+        data: {
+          resourceType: 'link',
+          externalUrl: prepared.externalUrl,
+          fileName: prepared.downloadName,
+        },
+      });
+    }
+
     const safeName = String(prepared.downloadName || 'download')
       .replace(/[^\w.\- ()[\]]+/g, '_')
       .slice(0, 180);

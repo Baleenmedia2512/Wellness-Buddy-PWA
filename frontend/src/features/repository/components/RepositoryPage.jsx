@@ -7,6 +7,10 @@ import {
   Download,
   Eye,
   Loader2,
+  ExternalLink,
+  Link2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import FileAttachmentPreview from '../../../shared/components/FileAttachmentPreview';
@@ -14,21 +18,27 @@ import FullscreenProfilePhotoViewer from '../../../shared/components/FullscreenP
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { setVisibilityAwareInterval } from '../../../shared/utils/visibilityAwareInterval';
 import {
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
   REPOSITORY_FLAG,
   SORT_OPTIONS,
   formatBytes,
   formatShortDate,
   hasRepositoryListChanged,
+  isRepositoryLink,
   mergeUploadedRepositoryFile,
   previewKindForExtension,
   removeDeletedRepositoryFile,
+  repositoryLinkHost,
 } from '../domain/repository.rules';
 import {
+  addRepositoryLink,
   deleteRepositoryFile,
   downloadRepositoryFile,
   fetchRepositoryList,
   fetchRepositoryMeta,
   fetchRepositoryPreview,
+  openRepositoryExternalUrl,
   repositoryStreamUrl,
   uploadRepositoryFile,
 } from '../services/repositoryApi';
@@ -36,7 +46,9 @@ import RepositoryUploadSheet from './RepositoryUploadSheet';
 import RepositoryPreviewModal from './RepositoryPreviewModal';
 
 const REPO_SYNC_CHANNEL = 'wv-repository-sync';
-const REPO_REALTIME_POLL_MS = 8000;
+/** Slower poll under multi-user load; still refreshes on focus / BroadcastChannel. */
+const REPO_REALTIME_POLL_MS = 20000;
+const SEARCH_DEBOUNCE_MS = 300;
 
 function notifyRepositoryChanged() {
   if (typeof BroadcastChannel === 'undefined') return;
@@ -55,9 +67,20 @@ export default function RepositoryPage({ userId }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [extension, setExtension] = useState('');
   const [sort, setSort] = useState('newest');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    pageSize: DEFAULT_PAGE_SIZE,
+    total: 0,
+    totalPages: 0,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
   const [sheetOpen, setSheetOpen] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -77,6 +100,14 @@ export default function RepositoryPage({ userId }) {
 
   const canUpload = Boolean(meta?.canUpload);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
   const load = useCallback(async ({ silent = false, manual = false } = {}) => {
     if (userId == null) return;
     if (silent && syncInFlightRef.current) return;
@@ -93,28 +124,55 @@ export default function RepositoryPage({ userId }) {
     }
 
     try {
-      const [metaRes, listRes] = await Promise.all([
-        fetchRepositoryMeta(userId),
-        fetchRepositoryList(userId, { search, extension, sort }),
-      ]);
+      const listPromise = fetchRepositoryList(userId, {
+        search,
+        extension,
+        sort,
+        page,
+        pageSize,
+      });
+      // Skip meta on silent polls to cut DB/API load for concurrent viewers.
+      const metaPromise = silent && metaRef.current
+        ? Promise.resolve(null)
+        : fetchRepositoryMeta(userId);
+      const [metaRes, listRes] = await Promise.all([metaPromise, listPromise]);
       if (seq !== requestSeqRef.current) return;
 
       const nextMeta = metaRes?.data || null;
       const nextFiles = listRes?.data?.files || [];
+      const nextPagination = listRes?.data?.pagination || null;
       const prevFiles = filesRef.current;
       const listChanged = hasRepositoryListChanged(prevFiles, nextFiles);
 
-      if (
-        !metaRef.current
-        || nextMeta?.usedBytes !== metaRef.current?.usedBytes
-        || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
-        || nextMeta?.canUpload !== metaRef.current?.canUpload
-      ) {
-        setMeta(nextMeta);
+      if (nextMeta) {
+        if (
+          !metaRef.current
+          || nextMeta?.usedBytes !== metaRef.current?.usedBytes
+          || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
+          || nextMeta?.canUpload !== metaRef.current?.canUpload
+        ) {
+          setMeta(nextMeta);
+        }
+      } else if (listRes?.data?.usedBytes != null) {
+        setMeta((prev) => (prev
+          ? {
+            ...prev,
+            usedBytes: listRes.data.usedBytes,
+            quotaBytes: listRes.data.quotaBytes ?? prev.quotaBytes,
+            canUpload: listRes.data.canUpload ?? prev.canUpload,
+          }
+          : prev));
+      }
+
+      if (nextPagination) {
+        setPagination(nextPagination);
+        if (nextPagination.page && nextPagination.page !== page) {
+          setPage(nextPagination.page);
+        }
       }
 
       if (!silent || listChanged) {
-        if (silent && hasLoadedOnceRef.current && listChanged) {
+        if (silent && hasLoadedOnceRef.current && listChanged && page === 1) {
           const prevIds = new Set(prevFiles.map((f) => Number(f.id)));
           const addedCount = nextFiles.filter((f) => !prevIds.has(Number(f.id))).length;
           if (addedCount > 0) {
@@ -137,7 +195,7 @@ export default function RepositoryPage({ userId }) {
         if (!silent) setLoading(false);
       }
     }
-  }, [userId, search, extension, sort]);
+  }, [userId, search, extension, sort, page, pageSize]);
 
   useEffect(() => {
     hasLoadedOnceRef.current = false;
@@ -215,24 +273,62 @@ export default function RepositoryPage({ userId }) {
     setUploadBusy(true);
     setUploadError('');
     try {
-      const res = await uploadRepositoryFile({
-        userId,
-        ...payload,
-      });
+      const isLink = payload?.kind === 'link';
+      const res = isLink
+        ? await addRepositoryLink({
+          userId,
+          url: payload.url,
+          title: payload.title,
+          description: payload.description,
+          presetId: payload.presetId,
+          accessMode: payload.accessMode,
+          accessPositionCode: payload.accessPositionCode,
+          accessPositionCodes: payload.accessPositionCodes,
+        })
+        : await uploadRepositoryFile({
+          userId,
+          file: payload.file,
+          description: payload.description,
+          presetId: payload.presetId,
+          accessMode: payload.accessMode,
+          accessPositionCode: payload.accessPositionCode,
+          accessPositionCodes: payload.accessPositionCodes,
+        });
       const uploadedFile = res?.data?.file || null;
-      if (uploadedFile) {
-        setFiles((prev) => mergeUploadedRepositoryFile(prev, uploadedFile, { sort, search, extension }));
+      if (uploadedFile && page === 1 && sort === 'newest') {
+        setFiles((prev) => mergeUploadedRepositoryFile(prev, uploadedFile, {
+          sort,
+          search,
+          extension,
+        }).slice(0, pageSize));
       }
       if (res?.data?.usedBytes != null) {
         setMeta((prev) => (prev ? { ...prev, usedBytes: res.data.usedBytes } : prev));
       }
       setSheetOpen(false);
       notifyRepositoryChanged();
-      await load({ silent: true });
+      if (page !== 1) {
+        setPage(1);
+      } else {
+        await load({ silent: true });
+      }
     } catch (err) {
-      setUploadError(err?.message || 'Upload failed');
+      setUploadError(err?.message || (payload?.kind === 'link' ? 'Could not save link' : 'Upload failed'));
     } finally {
       setUploadBusy(false);
+    }
+  };
+
+  const handleOpenLink = async (file) => {
+    if (!file?.externalUrl) {
+      setError('Link is missing');
+      return;
+    }
+    setError('');
+    try {
+      await openRepositoryExternalUrl(file.externalUrl);
+    } catch (err) {
+      setError(err?.message || 'Could not open link');
     }
   };
 
@@ -242,12 +338,17 @@ export default function RepositoryPage({ userId }) {
     if (!ok) return;
     try {
       const res = await deleteRepositoryFile({ userId, fileId: file.id });
-      setFiles((prev) => removeDeletedRepositoryFile(prev, file.id));
+      const remaining = removeDeletedRepositoryFile(files, file.id);
+      setFiles(remaining);
       if (res?.data?.usedBytes != null) {
         setMeta((prev) => (prev ? { ...prev, usedBytes: res.data.usedBytes } : prev));
       }
       notifyRepositoryChanged();
-      await load({ silent: true });
+      if (remaining.length === 0 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+      } else {
+        await load({ silent: true });
+      }
     } catch (err) {
       setError(err?.message || 'Delete failed');
     }
@@ -328,7 +429,7 @@ export default function RepositoryPage({ userId }) {
                 setSheetOpen(true);
               }}
               className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-teal-700 text-white shadow-md"
-              aria-label="Upload file"
+              aria-label="Add file or link"
             >
               <Plus className="h-6 w-6" />
             </button>
@@ -346,8 +447,8 @@ export default function RepositoryPage({ userId }) {
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search name, description, person"
             className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-teal-400"
           />
@@ -355,7 +456,10 @@ export default function RepositoryPage({ userId }) {
         <div className="flex gap-2">
           <select
             value={extension}
-            onChange={(e) => setExtension(e.target.value)}
+            onChange={(e) => {
+              setExtension(e.target.value);
+              setPage(1);
+            }}
             className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
             aria-label="Filter by type"
           >
@@ -366,12 +470,29 @@ export default function RepositoryPage({ userId }) {
           </select>
           <select
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onChange={(e) => {
+              setSort(e.target.value);
+              setPage(1);
+            }}
             className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
             aria-label="Sort"
           >
             {SORT_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>{opt.label}</option>
+            ))}
+          </select>
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value) || DEFAULT_PAGE_SIZE);
+              setPage(1);
+            }}
+            className="w-[5.5rem] rounded-xl border border-slate-200 bg-white px-2 py-2 text-sm"
+            aria-label="Rows per page"
+            title="Rows per page"
+          >
+            {PAGE_SIZE_OPTIONS.map((size) => (
+              <option key={size} value={size}>{size}</option>
             ))}
           </select>
         </div>
@@ -391,13 +512,80 @@ export default function RepositoryPage({ userId }) {
         <p className="py-10 text-center text-sm text-slate-500">Loading files…</p>
       ) : files.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">
-          No files yet.
+          No files or links yet.
         </p>
       ) : (
         <div className="space-y-3">
           {files.map((file) => {
-            const canPreview = Boolean(previewKindForExtension(file.extension, file.mimeType));
             const subtitle = `${formatShortDate(file.createdAt)} · ${file.ownerName || `User ${file.ownerUserId}`}`;
+
+            if (isRepositoryLink(file)) {
+              const host = repositoryLinkHost(file.externalUrl);
+              return (
+                <article
+                  key={file.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenLink(file)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      handleOpenLink(file);
+                    }
+                  }}
+                  className="cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-colors hover:border-teal-200 hover:bg-teal-50/30 active:bg-teal-50/50"
+                  aria-label={`Open link ${file.originalFileName || host || ''}`.trim()}
+                >
+                  <div className="flex items-start gap-3 px-4 pt-4">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+                      <Link2 className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-sm font-semibold text-slate-900">
+                        {file.originalFileName || host || 'Link'}
+                      </h3>
+                      <p className="mt-0.5 truncate text-xs text-teal-700">
+                        {host || file.externalUrl || 'External link'}
+                      </p>
+                      {file.description ? (
+                        <p className="mt-1 line-clamp-2 text-xs text-slate-600">{file.description}</p>
+                      ) : null}
+                      <p className="mt-1 text-[11px] text-slate-500">{subtitle}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleOpenLink(file);
+                      }}
+                      title="Open link"
+                      aria-label="Open link"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 shadow-sm hover:bg-teal-100"
+                    >
+                      <ExternalLink className="h-5 w-5" strokeWidth={2.25} />
+                    </button>
+                    {file.canDelete ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleDelete(file);
+                        }}
+                        title="Delete"
+                        aria-label="Delete"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 shadow-sm hover:bg-red-100"
+                      >
+                        <Trash2 className="h-5 w-5" strokeWidth={2.25} />
+                      </button>
+                    ) : null}
+                  </div>
+                </article>
+              );
+            }
+
+            const canPreview = Boolean(previewKindForExtension(file.extension, file.mimeType));
             const streamUrl = repositoryStreamUrl({ userId, fileId: file.id, inline: true });
 
             const handleOpenAttachment = (targetFile, meta) => {
@@ -440,33 +628,36 @@ export default function RepositoryPage({ userId }) {
                         onClick={() => handleOpenAttachment(file, {
                           category: previewKindForExtension(file.extension, file.mimeType),
                         })}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        title="View"
+                        aria-label="View"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        View
+                        <Eye className="h-5 w-5" strokeWidth={2.25} />
                       </button>
                     ) : null}
                     <button
                       type="button"
                       disabled={downloadingId === file.id}
                       onClick={() => handleDownload(file)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+                      title={downloadingId === file.id ? 'Downloading…' : 'Download'}
+                      aria-label={downloadingId === file.id ? 'Downloading' : 'Download'}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 shadow-sm hover:bg-teal-100 disabled:opacity-60"
                     >
                       {downloadingId === file.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.25} />
                       ) : (
-                        <Download className="h-3.5 w-3.5" />
+                        <Download className="h-5 w-5" strokeWidth={2.25} />
                       )}
-                      {downloadingId === file.id ? 'Downloading…' : 'Download'}
                     </button>
                     {file.canDelete ? (
                       <button
                         type="button"
                         onClick={() => handleDelete(file)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                        title="Delete"
+                        aria-label="Delete"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 shadow-sm hover:bg-red-100"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Delete
+                        <Trash2 className="h-5 w-5" strokeWidth={2.25} />
                       </button>
                     ) : null}
                   </>
@@ -476,6 +667,46 @@ export default function RepositoryPage({ userId }) {
           })}
         </div>
       )}
+
+      {!loading && pagination.total > 0 ? (
+        <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5">
+          <p className="text-xs text-slate-600">
+            {(() => {
+              const total = pagination.total || 0;
+              const size = pagination.pageSize || pageSize;
+              const current = pagination.page || page;
+              const from = total === 0 ? 0 : (current - 1) * size + 1;
+              const to = Math.min(current * size, total);
+              return `${from}–${to} of ${total}`;
+            })()}
+          </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!pagination.hasPreviousPage || loading || refreshing}
+              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              aria-label="Previous page"
+              title="Previous"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[4.5rem] text-center text-xs font-medium text-slate-700">
+              {pagination.page || page}/{pagination.totalPages || 1}
+            </span>
+            <button
+              type="button"
+              disabled={!pagination.hasNextPage || loading || refreshing}
+              onClick={() => setPage((prev) => prev + 1)}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              aria-label="Next page"
+              title="Next"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <FullscreenProfilePhotoViewer
         isOpen={Boolean(lightboxImage)}

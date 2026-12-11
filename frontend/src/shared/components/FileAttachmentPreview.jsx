@@ -93,7 +93,7 @@ export function ImageFilePreview({
         alt={alt}
         loading="lazy"
         onError={() => setImgFailed(true)}
-        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+        className="h-full w-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.02]"
       />
       <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
         Tap to view
@@ -211,7 +211,7 @@ export function VideoFilePreview({
           }}
           onLoadedData={() => setPosterReady(true)}
           onError={() => setVideoFailed(true)}
-          className={`h-full w-full object-cover transition-opacity duration-200 ${posterReady ? 'opacity-90' : 'opacity-40'}`}
+          className={`h-full w-full object-cover object-top transition-opacity duration-200 ${posterReady ? 'opacity-90' : 'opacity-40'}`}
         />
       ) : null}
 
@@ -513,7 +513,7 @@ export function PresentationFilePreview({
         <img
           src={thumbnailUrl}
           alt={`${meta.fileName} slide 1`}
-          className="h-full w-full object-cover"
+          className="h-full w-full object-cover object-top"
         />
         <span className="absolute bottom-2 left-2.5 rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
           {meta.extensionLabel}{effectiveSlides ? ` · ${effectiveSlides} slides` : ''}

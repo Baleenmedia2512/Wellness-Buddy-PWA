@@ -17,5 +17,7 @@ export default async function handler(req, res) {
     sort: req.query.sort,
     limit: req.query.limit,
     offset: req.query.offset,
+    page: req.query.page,
+    pageSize: req.query.pageSize,
   }));
 }

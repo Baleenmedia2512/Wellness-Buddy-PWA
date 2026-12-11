@@ -24,19 +24,28 @@ import * as repo from '../data/repository.repo.js';
 import {
   ACCESS_PRESETS,
   REPOSITORY_FLAG,
+  REPOSITORY_LINK_EXTENSION,
+  REPOSITORY_LINK_MIME,
   REPOSITORY_MAX_FILE_BYTES,
   REPOSITORY_QUOTA_BYTES,
+  REPOSITORY_RESOURCE_LINK,
   assertQuotaAllows,
+  buildRepositoryLinkStorageKey,
+  buildRepositoryPaginationMeta,
   buildRepositoryStorageKey,
   buildRepositoryUplineDeleteEmail,
   canUploadRepository,
   evaluateRepositoryDeleteAccess,
   extensionFromFileName,
   isAllowedRepositoryExtension,
+  isRepositoryLinkRow,
   listAllowedExtensions,
   mimeForExtension,
   normalizeAccessRule,
   normalizeDescription,
+  normalizeExternalUrl,
+  normalizeLinkTitle,
+  normalizeRepositoryPagination,
   positionAllowsAccess,
   toPublicRepositoryFile,
 } from '../domain/repository.rules.js';
@@ -106,64 +115,156 @@ export async function listRepositoryFiles({
   sort,
   limit,
   offset,
+  page,
+  pageSize,
 }) {
   assertFeature();
   const userId = validateUserId(rawUserId);
   const person = await loadPerson(userId);
-    const { ownerIds, seeAll, context: visibleContext } = await resolveVisibleOwnerIds(userId, {
-      role: person.Role,
-    });
+  const { ownerIds, seeAll, context: visibleContext } = await resolveVisibleOwnerIds(userId, {
+    role: person.Role,
+  });
 
-    const rows = seeAll
-      ? await repo.listAll({ search, extension, sort, limit, offset })
-      : await repo.listByOwnerIds(ownerIds, { search, extension, sort, limit, offset });
+  const paging = normalizeRepositoryPagination({ page, pageSize, limit, offset });
+  const position = viewerPosition(person);
+  const isUploaderRole = canUploadRepository(person.Role);
+  const access = {
+    viewerUserId: userId,
+    viewerPositionCode: position,
+    skipPositionFilter: isUploaderRole,
+  };
+  const listOpts = {
+    search,
+    extension,
+    sort,
+    limit: paging.limit,
+    offset: paging.offset,
+    access,
+  };
 
-    const needsUplineLookup = rows.some((row) => Number(row.ownerUserId) !== userId);
-    const hierarchyCtx = needsUplineLookup
-      ? (visibleContext || (await loadRepositoryHierarchyContext(userId)))
-      : null;
+  const [rows, total] = await Promise.all([
+    seeAll ? repo.listAll(listOpts) : repo.listByOwnerIds(ownerIds, listOpts),
+    seeAll ? repo.countAll({ search, extension, access }) : repo.countByOwnerIds(ownerIds, { search, extension, access }),
+  ]);
 
-    const position = viewerPosition(person);
-    const isUploaderRole = canUploadRepository(person.Role);
-    const files = [];
-    for(const row of rows) {
-      const isOwner = Number(row.ownerUserId) === userId;
-      if (!isOwner && !isUploaderRole) {
-        if (!positionAllowsAccess(position, {
-          accessMode: row.accessMode,
-          accessPositionCode: row.accessPositionCode,
-        })) {
-          continue;
-        }
+  const needsUplineLookup = rows.some((row) => Number(row.ownerUserId) !== userId);
+  const hierarchyCtx = needsUplineLookup
+    ? (visibleContext || (await loadRepositoryHierarchyContext(userId)))
+    : null;
+
+  const files = [];
+  for (const row of rows) {
+    const isOwner = Number(row.ownerUserId) === userId;
+    // Defense-in-depth: SQL already applies access for non-uploaders.
+    if (!isOwner && !isUploaderRole) {
+      if (!positionAllowsAccess(position, {
+        accessMode: row.accessMode,
+        accessPositionCode: row.accessPositionCode,
+      })) {
+        continue;
       }
-      const uplineUserIds = isOwner
-        ? []
-        : getUplineUserIdsForOwner(row.ownerUserId, hierarchyCtx);
-      const { allowed: canDelete } = evaluateRepositoryDeleteAccess({
-        viewerUserId: userId,
-        ownerUserId: row.ownerUserId,
-        uplineUserIds,
-      });
-      files.push(
-        toPublicRepositoryFile(row, {
-          canDelete,
-        }),
-      );
     }
+    const uplineUserIds = isOwner
+      ? []
+      : getUplineUserIdsForOwner(row.ownerUserId, hierarchyCtx);
+    const { allowed: canDelete } = evaluateRepositoryDeleteAccess({
+      viewerUserId: userId,
+      ownerUserId: row.ownerUserId,
+      uplineUserIds,
+    });
+    files.push(
+      toPublicRepositoryFile(row, {
+        canDelete,
+      }),
+    );
+  }
+
+  const pagination = buildRepositoryPaginationMeta({
+    page: paging.page,
+    pageSize: paging.pageSize,
+    total,
+  });
 
   return {
-      httpStatus: 200,
-      body: {
-        ok: true,
-        data: {
-          files,
-          canUpload: isUploaderRole,
-          usedBytes: await repo.sumBytesForOwner(userId),
-          quotaBytes: REPOSITORY_QUOTA_BYTES,
-        },
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        files,
+        pagination,
+        canUpload: isUploaderRole,
+        usedBytes: await repo.sumBytesForOwner(userId),
+        quotaBytes: REPOSITORY_QUOTA_BYTES,
       },
-    };
+    },
+  };
+}
+
+/**
+ * Add an external http(s) link as a Repository resource (no file bytes / no quota).
+ */
+export async function addRepositoryLink({
+  userId: rawUserId,
+  url,
+  title,
+  description,
+  accessMode,
+  accessPositionCode,
+  accessPositionCodes,
+  presetId,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const person = await loadPerson(userId);
+  assertCanUpload(person.Role);
+
+  const normalizedUrl = normalizeExternalUrl(url);
+  if (!normalizedUrl.ok) throw new ValidationError(400, normalizedUrl.message);
+
+  const access = normalizeAccessRule({
+    mode: accessMode,
+    positionCode: accessPositionCode,
+    positionCodes: accessPositionCodes,
+    presetId,
+  });
+  if (!access.ok) throw new ValidationError(400, access.message);
+
+  const uniqueId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
+  const storageKey = buildRepositoryLinkStorageKey({
+    ownerUserId: userId,
+    uniqueId,
+  });
+  if (!storageKey || !isAllowedUploadKey(storageKey)) {
+    throw new ValidationError(500, 'Could not build a valid storage key');
   }
+
+  const displayName = normalizeLinkTitle(title, normalizedUrl.host);
+  const row = await repo.insertFile({
+    ownerUserId: userId,
+    originalFileName: displayName,
+    extension: REPOSITORY_LINK_EXTENSION,
+    mimeType: REPOSITORY_LINK_MIME,
+    fileSizeBytes: 0,
+    description: normalizeDescription(description),
+    storageKey,
+    resourceType: REPOSITORY_RESOURCE_LINK,
+    externalUrl: normalizedUrl.url,
+    accessMode: access.mode,
+    accessPositionCode: access.positionCode,
+  });
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        file: toPublicRepositoryFile(row, { canDelete: true }),
+        usedBytes: await repo.sumBytesForOwner(userId),
+        quotaBytes: REPOSITORY_QUOTA_BYTES,
+      },
+    },
+  };
+}
 
 export async function uploadRepositoryFile({
     userId: rawUserId,
@@ -307,12 +408,14 @@ export async function uploadRepositoryFile({
       const deleted = await repo.deleteById(fileId);
       if(!deleted) throw new ValidationError(404, 'File not found');
 
-      try {
-        await deleteMileswebObject(deleted.storageKey);
-      } catch(err) {
-        // Metadata already removed; log-equivalent via throw only if unexpected
-        if (!/550|not found|no such file/i.test(err?.message || '')) {
-          throw err;
+      if (!isRepositoryLinkRow(deleted)) {
+        try {
+          await deleteMileswebObject(deleted.storageKey);
+        } catch(err) {
+          // Metadata already removed; log-equivalent via throw only if unexpected
+          if (!/550|not found|no such file/i.test(err?.message || '')) {
+            throw err;
+          }
         }
       }
 
@@ -403,6 +506,20 @@ export async function uploadRepositoryFile({
       viewerPositionCode: viewerPosition(person),
       file,
     });
+
+    if (isRepositoryLinkRow(file)) {
+      const externalUrl = String(file.externalUrl || '').trim();
+      if (!externalUrl) {
+        throw new ValidationError(404, 'Link URL is missing');
+      }
+      return {
+        file,
+        isLink: true,
+        externalUrl,
+        downloadName: file.originalFileName || 'link',
+        contentType: file.mimeType || REPOSITORY_LINK_MIME,
+      };
+    }
 
     if (!isMileswebStorageEnabled()) {
       throw new ValidationError(503, 'File storage is not configured on this server');

@@ -42,11 +42,28 @@ export const SORT_OPTIONS = Object.freeze([
   { id: 'size', label: 'Size' },
 ]);
 
+/** Must match backend REPOSITORY_PAGE_SIZES. */
+export const PAGE_SIZE_OPTIONS = Object.freeze([5, 10, 20]);
+export const DEFAULT_PAGE_SIZE = 5;
+
 export function formatBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function isRepositoryLink(file) {
+  return String(file?.resourceType || '').toLowerCase() === 'link'
+    || String(file?.extension || '').toLowerCase() === 'url';
+}
+
+export function repositoryLinkHost(url) {
+  try {
+    return new URL(String(url || '').trim()).hostname || '';
+  } catch {
+    return '';
+  }
 }
 
 export function formatShortDate(value) {
@@ -101,6 +118,8 @@ export function buildRepositoryListSignature(files) {
       f?.id ?? '',
       f?.fileSizeBytes ?? '',
       f?.description ?? '',
+      f?.resourceType ?? '',
+      f?.externalUrl ?? '',
       f?.accessMode ?? '',
       f?.accessPositionCode ?? '',
       f?.createdAt ?? '',

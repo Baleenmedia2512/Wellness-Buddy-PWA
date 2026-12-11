@@ -18,6 +18,21 @@ export const REPOSITORY_MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export const REPOSITORY_MAX_DESCRIPTION = 500;
 
+export const REPOSITORY_MAX_EXTERNAL_URL = 2048;
+export const REPOSITORY_MAX_LINK_TITLE = 255;
+
+export const REPOSITORY_RESOURCE_FILE = 'file';
+export const REPOSITORY_RESOURCE_LINK = 'link';
+export const REPOSITORY_LINK_EXTENSION = 'url';
+export const REPOSITORY_LINK_MIME = 'text/uri-list';
+
+/** Allowed client page sizes for Repository list pagination. */
+export const REPOSITORY_PAGE_SIZES = Object.freeze([5, 10, 20]);
+export const REPOSITORY_DEFAULT_PAGE_SIZE = 5;
+/** Legacy clients that omit page/pageSize still get this many rows. */
+export const REPOSITORY_LEGACY_LIST_LIMIT = 100;
+export const REPOSITORY_HARD_MAX_LIST_LIMIT = 200;
+
 export const ACCESS_MODE_MIN = 'min';
 export const ACCESS_MODE_EXACT = 'exact';
 
@@ -110,6 +125,169 @@ export function mimeForExtension(ext) {
 
 export function normalizeDescription(value) {
   return String(value ?? '').trim().slice(0, REPOSITORY_MAX_DESCRIPTION);
+}
+
+/**
+ * Normalize Repository list paging.
+ * New clients send page + pageSize (5|10|20). Missing both → legacy limit 100
+ * so older apps are not silently truncated to 5.
+ * @param {{ page?: unknown, pageSize?: unknown, limit?: unknown, offset?: unknown }} input
+ */
+export function normalizeRepositoryPagination(input = {}) {
+  const hasPagedParams = input.page != null || input.pageSize != null;
+  if (!hasPagedParams) {
+    const limitRaw = Number(input.limit);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0
+      ? Math.min(Math.max(Math.floor(limitRaw), 1), REPOSITORY_HARD_MAX_LIST_LIMIT)
+      : REPOSITORY_LEGACY_LIST_LIMIT;
+    const offset = Math.max(Math.floor(Number(input.offset) || 0), 0);
+    const page = Math.floor(offset / limit) + 1;
+    return {
+      mode: 'legacy',
+      page,
+      pageSize: limit,
+      limit,
+      offset,
+    };
+  }
+
+  let pageSize = Number(input.pageSize);
+  if (!REPOSITORY_PAGE_SIZES.includes(pageSize)) {
+    pageSize = REPOSITORY_DEFAULT_PAGE_SIZE;
+  }
+  const page = Math.max(1, Math.floor(Number(input.page) || 1));
+  return {
+    mode: 'paged',
+    page,
+    pageSize,
+    limit: pageSize,
+    offset: (page - 1) * pageSize,
+  };
+}
+
+export function buildRepositoryPaginationMeta({ page, pageSize, total }) {
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeSize = Math.max(1, Number(pageSize) || REPOSITORY_DEFAULT_PAGE_SIZE);
+  const safeTotal = Math.max(0, Number(total) || 0);
+  const totalPages = safeTotal === 0 ? 0 : Math.ceil(safeTotal / safeSize);
+  const currentPage = totalPages === 0 ? 1 : Math.min(safePage, totalPages);
+  return {
+    page: currentPage,
+    pageSize: safeSize,
+    total: safeTotal,
+    totalPages,
+    hasNextPage: currentPage < totalPages,
+    hasPreviousPage: currentPage > 1 && totalPages > 0,
+  };
+}
+
+/**
+ * SQL CASE rank for community position codes (min-access comparisons).
+ * @param {string} columnSql
+ */
+export function sqlRepositoryPositionRankExpr(columnSql) {
+  const col = String(columnSql || '').trim();
+  if (!col) return '0';
+  const whens = LEGACY_COMMUNITY_POSITIONS.map((row) => {
+    const code = String(row.code || '').replace(/'/g, "''");
+    return `WHEN '${code}' THEN ${Number(row.sortOrder) || 0}`;
+  }).join(' ');
+  return `(CASE UPPER(TRIM(${col})) ${whens} ELSE 0 END)`;
+}
+
+/**
+ * Extra WHERE + params so LIMIT/OFFSET match rows the viewer may actually see.
+ * Uploaders skip position rules; owners always see their own rows.
+ * @param {{ viewerUserId: number, viewerPositionCode?: string, skipPositionFilter?: boolean }} args
+ */
+export function buildRepositoryViewerAccessSql({
+  viewerUserId,
+  viewerPositionCode,
+  skipPositionFilter = false,
+} = {}) {
+  if (skipPositionFilter) {
+    return { sql: '', params: [] };
+  }
+  const viewerId = Number(viewerUserId);
+  if (!Number.isFinite(viewerId) || viewerId <= 0) {
+    return { sql: ' AND 1=0', params: [] };
+  }
+  const code = canonicalizePositionCode(viewerPositionCode || 'GUEST') || 'GUEST';
+  const viewerRank = sortOrderForPosition(code);
+  const exactLike = `%,${code},%`;
+  const sql = ` AND (
+    f.OwnerUserId = ?
+    OR (
+      LOWER(f.AccessMode) = 'exact'
+      AND CONCAT(',', f.AccessPositionCode, ',') LIKE ?
+    )
+    OR (
+      LOWER(IFNULL(f.AccessMode, 'min')) <> 'exact'
+      AND ${sqlRepositoryPositionRankExpr('f.AccessPositionCode')} <= ?
+    )
+  )`;
+  return { sql, params: [viewerId, exactLike, viewerRank] };
+}
+
+export function isRepositoryLinkRow(row) {
+  const type = String(row?.resourceType || row?.ResourceType || REPOSITORY_RESOURCE_FILE)
+    .trim()
+    .toLowerCase();
+  return type === REPOSITORY_RESOURCE_LINK;
+}
+
+/**
+ * Normalize and validate an external resource URL for Repository links.
+ * Only http(s) URLs are accepted.
+ * @param {unknown} raw
+ * @returns {{ ok: true, url: string, host: string } | { ok: false, message: string }}
+ */
+export function normalizeExternalUrl(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) {
+    return { ok: false, message: 'A link URL is required' };
+  }
+  if (trimmed.length > REPOSITORY_MAX_EXTERNAL_URL) {
+    return { ok: false, message: `Link must be ${REPOSITORY_MAX_EXTERNAL_URL} characters or fewer` };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, message: 'Enter a valid http(s) link' };
+  }
+  const protocol = String(parsed.protocol || '').toLowerCase();
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    return { ok: false, message: 'Only http and https links are allowed' };
+  }
+  const host = String(parsed.hostname || '').trim().toLowerCase();
+  if (!host) {
+    return { ok: false, message: 'Enter a valid http(s) link' };
+  }
+  return { ok: true, url: parsed.toString(), host };
+}
+
+/**
+ * Display title for a link resource (optional user title, else hostname).
+ * @param {unknown} title
+ * @param {string} [fallbackHost]
+ */
+export function normalizeLinkTitle(title, fallbackHost = '') {
+  const named = String(title ?? '').trim().slice(0, REPOSITORY_MAX_LINK_TITLE);
+  if (named) return named;
+  const host = String(fallbackHost || '').trim().slice(0, REPOSITORY_MAX_LINK_TITLE);
+  return host || 'Link';
+}
+
+/**
+ * Storage key placeholder for link rows (no FTP object).
+ * @param {{ ownerUserId: number, uniqueId: string }} args
+ */
+export function buildRepositoryLinkStorageKey({ ownerUserId, uniqueId }) {
+  const id = Number(ownerUserId);
+  const safeUnique = String(uniqueId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+  if (!Number.isFinite(id) || id <= 0 || !safeUnique) return null;
+  return `repository/${id}/link-${safeUnique}.url`;
 }
 
 /**
@@ -260,6 +438,12 @@ export function buildRepositoryStorageKey({ ownerUserId, hash, extension, unique
 
 export function toPublicRepositoryFile(row, extras = {}) {
   if (!row) return null;
+  const resourceType = isRepositoryLinkRow(row)
+    ? REPOSITORY_RESOURCE_LINK
+    : REPOSITORY_RESOURCE_FILE;
+  const externalUrl = resourceType === REPOSITORY_RESOURCE_LINK
+    ? (String(row.externalUrl || '').trim() || null)
+    : null;
   return {
     id: Number(row.id),
     ownerUserId: Number(row.ownerUserId),
@@ -269,6 +453,8 @@ export function toPublicRepositoryFile(row, extras = {}) {
     mimeType: row.mimeType,
     fileSizeBytes: Number(row.fileSizeBytes) || 0,
     description: row.description || '',
+    resourceType,
+    externalUrl,
     accessMode: row.accessMode,
     accessPositionCode: row.accessPositionCode,
     accessPositionCodes: parseAccessPositionCodes(row.accessPositionCode),

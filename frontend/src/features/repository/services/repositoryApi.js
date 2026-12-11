@@ -30,12 +30,17 @@ export async function fetchRepositoryMeta(userId) {
   return readJson(response);
 }
 
-export async function fetchRepositoryList(userId, { search, extension, sort } = {}) {
+export async function fetchRepositoryList(
+  userId,
+  { search, extension, sort, page = 1, pageSize = 5 } = {},
+) {
   const params = new URLSearchParams();
   params.set('userId', String(userId));
   if (search) params.set('search', search);
   if (extension) params.set('extension', extension);
   if (sort) params.set('sort', sort);
+  params.set('page', String(Math.max(1, Number(page) || 1)));
+  params.set('pageSize', String(pageSize));
   params.set('_t', String(Date.now()));
   const response = await apiFetch(`/api/repository/list?${params.toString()}`, {
     cache: 'no-store',
@@ -72,6 +77,75 @@ export async function uploadRepositoryFile({
     body,
   });
   return readJson(response);
+}
+
+export async function addRepositoryLink({
+  userId,
+  url,
+  title,
+  description,
+  presetId,
+  accessMode,
+  accessPositionCode,
+  accessPositionCodes,
+}) {
+  const codes = Array.isArray(accessPositionCodes)
+    ? accessPositionCodes.filter(Boolean)
+    : null;
+  const payload = {
+    userId,
+    url,
+    title: title || '',
+    description: description || '',
+  };
+  if (presetId) payload.presetId = presetId;
+  if (accessMode) payload.accessMode = accessMode;
+  if (codes?.length) {
+    payload.accessPositionCodes = codes.join(',');
+    payload.accessPositionCode = codes.join(',');
+  } else if (accessPositionCode) {
+    payload.accessPositionCode = accessPositionCode;
+  }
+  const response = await apiFetch('/api/repository/add-link', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+/**
+ * Open an external Repository link in the system browser / new tab.
+ * Native APK uses Capacitor App.openUrl; web/mobile browser uses an <a> click
+ * (window.open + noopener often returns null even after a successful open).
+ */
+export async function openRepositoryExternalUrl(url) {
+  const target = String(url || '').trim();
+  if (!target) throw new Error('Link is missing');
+
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor?.isNativePlatform?.()) {
+      const { App } = await import('@capacitor/app');
+      await App.openUrl({ url: target });
+      return;
+    }
+  } catch {
+    /* fall through to web open */
+  }
+
+  if (typeof document === 'undefined') {
+    throw new Error('Could not open link');
+  }
+
+  const anchor = document.createElement('a');
+  anchor.href = target;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
 }
 
 export async function deleteRepositoryFile({ userId, fileId }) {
