@@ -1,5 +1,5 @@
 /**
- * Admin Config — customize field collection Input timing, Recurrence, and Positions.
+ * Admin Config — customize field collection Input timing and Repeat schedule.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -33,7 +33,8 @@ const INPUT_OPTIONS = [
   { value: 'after_1_year', label: 'After 1 Year' },
 ];
 
-const RECURRENCE_OPTIONS = [
+const REPEAT_OPTIONS = [
+  { value: 'one_time', label: '1 Time' },
   { value: 'every_1_day', label: 'Every 1 Day' },
   { value: 'every_2_days', label: 'Every 2 Days' },
   { value: 'every_3_days', label: 'Every 3 Days' },
@@ -47,7 +48,7 @@ const RECURRENCE_OPTIONS = [
 ];
 
 const SELECT_CLASS =
-  'mt-1.5 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm font-medium text-gray-800 shadow-xs transition-colors hover:border-gray-300 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20';
+  'mt-1 w-full rounded-xl border border-gray-200 bg-gray-50/60 px-2 py-2 sm:px-3 sm:py-2.5 text-xs sm:text-sm font-medium text-gray-800 shadow-xs transition-colors hover:border-gray-300 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20';
 
 function defaultInputValue(field) {
   if (field.input) return field.input;
@@ -130,8 +131,8 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
   const visibleFields = fields.filter((field) => !HIDDEN_ADMIN_FIELD_KEYS.has(field.key));
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-5 space-y-4 pb-28">
-      <div className="space-y-4">
+    <div className="mx-auto max-w-4xl px-4 py-5 space-y-3 pb-28">
+      <div className="space-y-3">
         {visibleFields.map((field) => {
           const inputValue = defaultInputValue(field);
           const showRecurrence = inputValue !== 'optional';
@@ -139,16 +140,16 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
           return (
             <section
               key={field.key}
-              className="rounded-2xl border border-gray-200/90 bg-white p-4 sm:p-5 space-y-4 shadow-sm transition-shadow hover:shadow-md"
+              className="rounded-2xl border border-gray-200/90 bg-white px-3 py-3 sm:px-5 sm:py-3.5 shadow-sm transition-shadow hover:shadow-md"
             >
-              <div className="border-b border-gray-100 pb-3">
-                <h3 className="text-sm sm:text-base font-bold text-gray-900">{field.label}</h3>
-              </div>
+              <div className="grid grid-cols-12 items-end gap-2 sm:gap-3">
+                <div className="col-span-4 pb-2 sm:pb-2.5 min-w-0">
+                  <h3 className="text-xs sm:text-base font-bold text-gray-900 leading-snug break-words">{field.label}</h3>
+                </div>
 
-              <div className={`grid grid-cols-1 gap-3.5 ${showRecurrence ? 'sm:grid-cols-2' : ''}`}>
-                <label className="block text-xs font-semibold text-gray-600">
-                  <span className="inline-flex items-center gap-1.5">
-                    <CalendarClock className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+                <label className={`block min-w-0 text-[11px] sm:text-xs font-semibold text-gray-600 ${showRecurrence ? 'col-span-4' : 'col-span-8'}`}>
+                  <span className="inline-flex items-center gap-1 sm:gap-1.5">
+                    <CalendarClock className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-600 shrink-0" aria-hidden />
                     Input
                   </span>
                   <select
@@ -166,18 +167,18 @@ export default function FieldCollectionSetup({ user, apiBaseUrl }) {
                 </label>
 
                 {showRecurrence && (
-                  <label className="block text-xs font-semibold text-gray-600">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Repeat className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                      Recurrence
+                  <label className="block min-w-0 col-span-4 text-[11px] sm:text-xs font-semibold text-gray-600">
+                    <span className="inline-flex items-center gap-1 sm:gap-1.5">
+                      <Repeat className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-600 shrink-0" aria-hidden />
+                      Repeat
                     </span>
                     <select
-                      aria-label={`${field.label} Recurrence`}
+                      aria-label={`${field.label} Repeat`}
                       value={defaultRecurrenceValue(field)}
                       onChange={(e) => updateField(field.key, { recurrence: e.target.value })}
                       className={SELECT_CLASS}
                     >
-                      {RECURRENCE_OPTIONS.map((opt) => (
+                      {REPEAT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>

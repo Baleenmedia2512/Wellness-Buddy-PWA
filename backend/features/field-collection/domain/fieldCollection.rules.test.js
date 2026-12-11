@@ -272,6 +272,12 @@ describe('normalizeFieldPolicy', () => {
         recurrence: 'every_1_week',
       },
       {
+        key: 'age',
+        phase: 'entry',
+        input: 'immediate',
+        recurrence: 'one_time',
+      },
+      {
         key: 'diet',
         phase: 'profile',
         input: 'invalid_value',
@@ -281,10 +287,13 @@ describe('normalizeFieldPolicy', () => {
 
     const community = fields.find((f) => f.key === 'communityPosition');
     const gender = fields.find((f) => f.key === 'gender');
+    const age = fields.find((f) => f.key === 'age');
     assert.equal(community.input, 'after_1_week');
     assert.equal(community.recurrence, 'every_1_month');
     assert.equal(gender.input, 'optional');
     assert.equal(gender.recurrence, 'every_1_year');
+    assert.equal(age.input, 'immediate');
+    assert.equal(age.recurrence, 'one_time');
 
     const height = fields.find((f) => f.key === 'height');
     assert.equal(height.input, 'after_2_weeks');

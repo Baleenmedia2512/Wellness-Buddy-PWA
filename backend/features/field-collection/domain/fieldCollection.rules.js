@@ -80,6 +80,7 @@ export const INPUT_OPTIONS = Object.freeze([
 ]);
 
 export const RECURRENCE_OPTIONS = Object.freeze([
+  { value: 'one_time', label: '1 Time' },
   { value: 'every_1_day', label: 'Every 1 Day' },
   { value: 'every_2_days', label: 'Every 2 Days' },
   { value: 'every_3_days', label: 'Every 3 Days' },
