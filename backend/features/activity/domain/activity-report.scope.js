@@ -70,7 +70,7 @@ function buildTeamScopeCounts(directIds, fullIds, { isSharedLead = false, includ
  */
 async function resolveTeamScope(userId) {
   const db = getMysqlClient();
-  const [{ directIds, fullIds, memberMeta }, seat] = await Promise.all([
+  const [{ directIds, fullIds, qrSharedSponsorIds, memberMeta }, seat] = await Promise.all([
     buildActivityReportCoachScope(userId),
     resolveLeadSeatForUser(db, userId),
   ]);
@@ -78,6 +78,7 @@ async function resolveTeamScope(userId) {
   return {
     directIds,
     fullIds,
+    qrSharedSponsorIds: qrSharedSponsorIds || [],
     memberMeta,
     teamScopeCounts: buildTeamScopeCounts(directIds, fullIds, { isSharedLead }),
   };
@@ -91,6 +92,7 @@ async function resolveTeamScope(userId) {
  *   userIds: number[],
  *   teamScope: string,
  *   teamScopeCounts: object,
+ *   qrSharedSponsorIds: number[],
  *   memberMeta: { levelByUserId: Map<number, number>, memberTypeByUserId: Map<number, string> },
  * }>}
  */
@@ -102,18 +104,23 @@ export async function resolveActivityReportUserIds({ userId, role, teamScope }) 
       userIds: [userId],
       teamScope: TEAM_SCOPES.MINE,
       teamScopeCounts: { mine: 1, direct: 0, full: 0, hasTeam: false },
+      qrSharedSponsorIds: [],
       memberMeta: selfActivityReportMemberMeta(userId),
     };
   }
 
-  const { directIds, fullIds, teamScopeCounts, memberMeta } = await resolveTeamScope(userId);
+  const {
+    directIds, fullIds, teamScopeCounts, qrSharedSponsorIds, memberMeta,
+  } = await resolveTeamScope(userId);
 
   if (!teamScopeCounts.hasTeam) {
     scope = TEAM_SCOPES.MINE;
   }
 
   if (scope === TEAM_SCOPES.MINE) {
-    return { userIds: [userId], teamScope: scope, teamScopeCounts, memberMeta };
+    return {
+      userIds: [userId], teamScope: scope, teamScopeCounts, qrSharedSponsorIds, memberMeta,
+    };
   }
 
   if (scope === TEAM_SCOPES.DIRECT) {
@@ -121,6 +128,7 @@ export async function resolveActivityReportUserIds({ userId, role, teamScope }) 
       userIds: mergeViewerIntoDirectTeamIds(userId, directIds),
       teamScope: scope,
       teamScopeCounts,
+      qrSharedSponsorIds,
       memberMeta,
     };
   }
@@ -129,6 +137,7 @@ export async function resolveActivityReportUserIds({ userId, role, teamScope }) 
     userIds: mergeViewerIntoFullTeamIds(userId, fullIds),
     teamScope: scope,
     teamScopeCounts,
+    qrSharedSponsorIds,
     memberMeta,
   };
 }
