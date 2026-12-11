@@ -5,7 +5,10 @@
 import { ValidationError } from '../../shared/lib/ValidationError.js';
 import * as repo from './activity-report.repository.js';
 import * as qrRepo from './qr-attendance.repository.js';
-import { filterQrAttendanceRowsForScope } from './domain/qr-attendance.rules.js';
+import {
+  buildQrDirectSponsorSet,
+  filterQrAttendanceRowsForScope,
+} from './domain/qr-attendance.rules.js';
 import { resolveActivityReportUserIds } from './domain/activity-report.scope.js';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
@@ -139,6 +142,7 @@ async function loadScopedQrAttendanceRecords({
   teamScope,
   labelId = null,
   hiddenIds = [],
+  sharedSponsorIds = [],
   startDate,
   endDate,
   timezoneIana,
@@ -152,8 +156,11 @@ async function loadScopedQrAttendanceRecords({
     ...(Number.isFinite(viewerNum) ? [viewerNum] : []),
   ])];
   if (scopeIds.length === 0) return [];
+  const sharedIds = (Array.isArray(sharedSponsorIds) ? sharedSponsorIds : [])
+    .map(Number)
+    .filter(Number.isFinite);
   const raw = await qrRepo.fetchQrAttendanceRecords({
-    sponsorUserIds: teamScope === 'mine' ? [] : scopeIds,
+    sponsorUserIds: teamScope === 'mine' ? [] : [...new Set([...scopeIds, ...sharedIds])],
     matchedUserIds: teamScope === 'mine' ? [viewerUserId] : [],
     startDate,
     endDate,
@@ -163,6 +170,7 @@ async function loadScopedQrAttendanceRecords({
     teamScope,
     viewerUserId,
     scopeUserIds: scopeIds,
+    sharedSponsorIds: sharedIds,
   });
   const hiddenSet = new Set((hiddenIds || []).map(Number).filter(Number.isFinite));
   const scopeSet = new Set(scopeIds.map(Number).filter(Number.isFinite));
@@ -940,20 +948,25 @@ function formatReportPhone(rawPhone) {
   return s ? s.replace(/^\+91(?=\d{10}$)/, '') : 'N/A';
 }
 
-function adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords, viewerUserId) {
+function adjustTeamScopeCountsForAttendance(
+  teamScopeCounts,
+  qrAttendanceRecords,
+  viewerUserId,
+  sharedSponsorIds = [],
+) {
   if (!teamScopeCounts || !Array.isArray(qrAttendanceRecords) || qrAttendanceRecords.length === 0) {
     return teamScopeCounts;
   }
   const directGuests = new Set();
   const fullGuests = new Set();
-  const viewerNum = Number(viewerUserId);
+  const directSponsorSet = buildQrDirectSponsorSet(viewerUserId, sharedSponsorIds);
 
   for (const r of qrAttendanceRecords) {
     if (r?.MatchedUserId != null) continue;
     const key = String(r?.NormalizedPhone || r?.Phone || r?.Id || '').trim();
     if (!key) continue;
     fullGuests.add(key);
-    if (Number(r?.SponsorUserId) === viewerNum) {
+    if (directSponsorSet.has(Number(r?.SponsorUserId))) {
       directGuests.add(key);
     }
   }
@@ -1348,6 +1361,7 @@ async function getActivityReportBootstrapUncached({
       viewerUserId: userId,
       scopeUserIds: userIds,
       hiddenIds: resolvedHiddenIds,
+      sharedSponsorIds: scope.qrSharedSponsorIds,
       labelId,
     }),
   ]);
@@ -1483,7 +1497,12 @@ async function getActivityReportBootstrapUncached({
   }
 
   const effectiveTeamScopeCounts = detailActivity === 'attendance'
-    ? adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords, userId)
+    ? adjustTeamScopeCountsForAttendance(
+      teamScopeCounts,
+      qrAttendanceRecords,
+      userId,
+      scope.qrSharedSponsorIds,
+    )
     : teamScopeCounts;
 
   const body = {
@@ -1518,7 +1537,9 @@ export async function getActivitySummary({
     userId, dateRange, customStart, customEnd,
   );
 
-  const { userIds, teamScope: resolvedScope, teamScopeCounts } = await resolveVisibleActivityReportUserIds({
+  const {
+    userIds, teamScope: resolvedScope, teamScopeCounts, qrSharedSponsorIds,
+  } = await resolveVisibleActivityReportUserIds({
     userId, role, teamScope, labelId,
   });
 
@@ -1557,6 +1578,7 @@ export async function getActivitySummary({
       teamScope: resolvedScope,
       viewerUserId: userId,
       scopeUserIds: userIds,
+      sharedSponsorIds: qrSharedSponsorIds,
       labelId,
     }),
   ]);
@@ -1865,6 +1887,7 @@ export async function getActivityDetails({
         viewerUserId: userId,
         scopeUserIds: userIds,
         hiddenIds: scope.hiddenIds,
+        sharedSponsorIds: scope.qrSharedSponsorIds,
         labelId,
       })
       : Promise.resolve([]),
@@ -1968,7 +1991,12 @@ export async function getActivityDetails({
   perf.mark('build_and_paginate');
 
   const effectiveTeamScopeCounts = activityType === 'attendance'
-    ? adjustTeamScopeCountsForAttendance(teamScopeCounts, qrAttendanceRecords, userId)
+    ? adjustTeamScopeCountsForAttendance(
+      teamScopeCounts,
+      qrAttendanceRecords,
+      userId,
+      scope.qrSharedSponsorIds,
+    )
     : teamScopeCounts;
 
   const body = {

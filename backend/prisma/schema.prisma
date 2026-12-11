@@ -938,6 +938,9 @@ model testimonials_table {
   video_otp_expires_at    DateTime?
   video_verified_at       DateTime?
   recovered_health_issues Json      @default(dbgenerated("(cast(_utf8mb4\\'[]\\' as json))"))
+  website_display_agreed             Boolean   @default(false)
+  website_display_consent_at         DateTime?
+  website_display_consent_revoked_at DateTime?
 
   @@index([coach_id], map: "idx_testimonials_coach_id")
   @@index([updated_at], map: "idx_testimonials_updated_at")

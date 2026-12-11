@@ -86,27 +86,50 @@ export function resolveQrAttendanceTimestamp(rawCreatedAt, timezoneIana = IANA_I
 }
 
 /**
+ * Viewer plus Sponsor/Co-Sponsor partners and same-Community-ID peer coaches:
+ * a QR guest who selected any of them counts as the viewer's Direct guest.
+ * @param {number|string} viewerUserId
+ * @param {Array<number|string>} [sharedSponsorIds]
+ * @returns {Set<number>}
+ */
+export function buildQrDirectSponsorSet(viewerUserId, sharedSponsorIds = []) {
+  const set = new Set(
+    (Array.isArray(sharedSponsorIds) ? sharedSponsorIds : [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  );
+  const viewerId = Number(viewerUserId);
+  if (Number.isFinite(viewerId)) set.add(viewerId);
+  return set;
+}
+
+/**
  * Scope QR attendance rows by the viewer's selected Team Scope:
  * - mine: viewer's own matched QR check-ins
- * - direct: rows where viewer is the selected sponsor
- * - full: rows where selected sponsor is in the viewer's full team scope
+ * - direct: rows where the selected sponsor is the viewer, a Sponsor/Co-Sponsor
+ *   partner, or a same-Community-ID peer coach (`sharedSponsorIds`)
+ * - full: rows where the selected sponsor is in the viewer's full team scope
+ *   or is one of `sharedSponsorIds`
  */
 export function filterQrAttendanceRowsForScope(
   qrRows,
-  { teamScope = 'full', viewerUserId, scopeUserIds = [] } = {},
+  {
+    teamScope = 'full', viewerUserId, scopeUserIds = [], sharedSponsorIds = [],
+  } = {},
 ) {
   const rows = Array.isArray(qrRows) ? qrRows : [];
   const viewerId = Number(viewerUserId);
-  const scopeSet = new Set(
-    (scopeUserIds || []).map((id) => Number(id)).filter(Number.isFinite),
-  );
-  if (Number.isFinite(viewerId)) scopeSet.add(viewerId);
+  const directSet = buildQrDirectSponsorSet(viewerId, sharedSponsorIds);
+  const scopeSet = new Set([
+    ...(scopeUserIds || []).map((id) => Number(id)).filter(Number.isFinite),
+    ...directSet,
+  ]);
 
   if (teamScope === 'mine') {
     return rows.filter((r) => Number(r?.MatchedUserId) === viewerId);
   }
   if (teamScope === 'direct') {
-    return rows.filter((r) => Number(r?.SponsorUserId) === viewerId);
+    return rows.filter((r) => directSet.has(Number(r?.SponsorUserId)));
   }
   return rows.filter((r) => scopeSet.has(Number(r?.SponsorUserId)));
 }

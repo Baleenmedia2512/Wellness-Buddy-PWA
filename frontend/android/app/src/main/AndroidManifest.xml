@@ -195,6 +195,14 @@
                 <data android:scheme="wellnessvalley" android:host="premium" />
             </intent-filter>
 
+            <!-- Email-verified PIN reset return: wellnessvalley://auth/reset-pin?token=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="wellnessvalley" android:host="auth" />
+            </intent-filter>
+
             <!-- Add these intent filters for Firebase Auth redirect -->
             <!-- <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
