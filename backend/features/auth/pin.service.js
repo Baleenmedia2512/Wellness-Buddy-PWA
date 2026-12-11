@@ -104,46 +104,17 @@ export async function loginWithPin(input) {
     };
   }
 
-  const now = Date.now();
-  const lockout = evaluatePinLockout({ lockedUntil: cred.locked_until, now });
-  if (lockout.locked) {
-    return {
-      httpStatus: 429,
-      body: {
-        success: false,
-        code: 'PIN_LOCKED',
-        message: `Too many incorrect PIN attempts. Try again in ${lockout.remainingMinutes} minute${lockout.remainingMinutes === 1 ? '' : 's'} or reset your PIN.`,
-        retryAfterMinutes: lockout.remainingMinutes,
-      },
-    };
-  }
-
   const matches = await bcrypt.compare(pin, cred.pin_hash);
   if (!matches) {
-    const next = nextLockoutAfterFailure({ failedAttempts: cred.failed_attempts, now });
-    await pinRepo.recordFailedPinAttempt(userInfo.UserId, next.failedAttempts, next.lockedUntil);
     logger.warn('[pin-login] incorrect PIN', {
       userId: userInfo.UserId,
       phoneHint: maskPhoneForLog(recipient),
-      failedAttempts: next.failedAttempts,
-      locked: next.locked,
     });
-    if (next.locked) {
-      return {
-        httpStatus: 429,
-        body: {
-          success: false,
-          code: 'PIN_LOCKED',
-          message: 'Too many incorrect PIN attempts. Your PIN login is temporarily locked for 15 minutes. Use Forgot PIN to reset it.',
-        },
-      };
-    }
     return {
       httpStatus: 401,
       body: {
         success: false,
-        message: `Incorrect PIN. ${next.remainingAttempts} attempt${next.remainingAttempts === 1 ? '' : 's'} remaining.`,
-        remainingAttempts: next.remainingAttempts,
+        message: 'Incorrect PIN. Please try again.',
       },
     };
   }
