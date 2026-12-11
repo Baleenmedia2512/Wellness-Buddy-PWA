@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Upload } from 'lucide-react';
+import { X, Upload, Link2 } from 'lucide-react';
 import {
   ACCESS_PRESETS,
   INDIVIDUAL_POSITIONS,
 } from '../domain/repository.rules';
 
 /**
- * Bottom sheet: file + description + access level (preset or multi exact positions).
+ * Bottom sheet: file or paste-link + description + access level.
  */
 export default function RepositoryUploadSheet({
   open,
@@ -16,7 +16,10 @@ export default function RepositoryUploadSheet({
   onSubmit,
 }) {
   const inputRef = useRef(null);
+  const [sourceKind, setSourceKind] = useState('file');
   const [file, setFile] = useState(null);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkTitle, setLinkTitle] = useState('');
   const [description, setDescription] = useState('');
   const [accessKind, setAccessKind] = useState('preset');
   const [presetId, setPresetId] = useState('associate-above');
@@ -33,7 +36,10 @@ export default function RepositoryUploadSheet({
 
   useEffect(() => {
     if (!open) {
+      setSourceKind('file');
       setFile(null);
+      setLinkUrl('');
+      setLinkTitle('');
       setDescription('');
       setAccessKind('preset');
       setPresetId('associate-above');
@@ -52,17 +58,35 @@ export default function RepositoryUploadSheet({
     });
   };
 
+  const trimmedUrl = linkUrl.trim();
+  const canSubmitFile = sourceKind === 'file' && Boolean(file);
+  const canSubmitLink = sourceKind === 'link' && Boolean(trimmedUrl);
+  const accessOk = accessKind !== 'exact' || exactCodes.length > 0;
+  const canSubmit = !busy && accessOk && (canSubmitFile || canSubmitLink);
+
   const handleSubmit = (event) => {
     event.preventDefault();
-    if (!file || busy) return;
-    if (accessKind === 'exact' && exactCodes.length === 0) return;
-    onSubmit?.({
-      file,
+    if (!canSubmit) return;
+    const accessPayload = {
       description,
       presetId: accessKind === 'preset' ? presetId : null,
       accessMode: accessKind === 'exact' ? 'exact' : null,
       accessPositionCodes: accessKind === 'exact' ? exactCodes : null,
       accessPositionCode: accessKind === 'exact' ? exactCodes.join(',') : null,
+    };
+    if (sourceKind === 'link') {
+      onSubmit?.({
+        kind: 'link',
+        url: trimmedUrl,
+        title: linkTitle.trim(),
+        ...accessPayload,
+      });
+      return;
+    }
+    onSubmit?.({
+      kind: 'file',
+      file,
+      ...accessPayload,
     });
   };
 
@@ -71,7 +95,7 @@ export default function RepositoryUploadSheet({
       <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close" onClick={onClose} />
       <div className="relative max-h-[82vh] overflow-y-auto rounded-t-2xl bg-white shadow-2xl safe-bottom">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-4 py-3">
-          <h2 className="text-base font-semibold text-slate-900">Upload to Repository</h2>
+          <h2 className="text-base font-semibold text-slate-900">Add to Repository</h2>
           <button
             type="button"
             onClick={onClose}
@@ -83,23 +107,76 @@ export default function RepositoryUploadSheet({
         </div>
 
         <form className="space-y-4 px-4 py-4" onSubmit={handleSubmit}>
-          <div>
-            <p className="mb-2 text-sm font-medium text-slate-700">File</p>
-            <input
-              ref={inputRef}
-              type="file"
-              className="hidden"
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
-            />
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => inputRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-teal-300 bg-teal-50/60 px-3 py-4 text-sm font-medium text-teal-800"
+              onClick={() => setSourceKind('file')}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${
+                sourceKind === 'file' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
             >
-              <Upload className="h-4 w-4" />
-              {file ? file.name : 'Choose file'}
+              <Upload className="h-3.5 w-3.5" />
+              File
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourceKind('link')}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold ${
+                sourceKind === 'link' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600'
+              }`}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Link
             </button>
           </div>
+
+          {sourceKind === 'file' ? (
+            <div>
+              <p className="mb-2 text-sm font-medium text-slate-700">File</p>
+              <input
+                ref={inputRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+              />
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-teal-300 bg-teal-50/60 px-3 py-4 text-sm font-medium text-teal-800"
+              >
+                <Upload className="h-4 w-4" />
+                {file ? file.name : 'Choose file'}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium text-slate-700">Resource link</span>
+                <input
+                  type="url"
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  placeholder="https://…"
+                  inputMode="url"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-400"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-sm font-medium text-slate-700">Title (optional)</span>
+                <input
+                  type="text"
+                  value={linkTitle}
+                  onChange={(e) => setLinkTitle(e.target.value)}
+                  maxLength={255}
+                  placeholder="Shown in the list"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-400"
+                />
+              </label>
+            </div>
+          )}
 
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">Description</span>
@@ -108,7 +185,7 @@ export default function RepositoryUploadSheet({
               onChange={(e) => setDescription(e.target.value)}
               maxLength={500}
               rows={3}
-              placeholder="Short note shown in the file list"
+              placeholder="Short note shown in the list"
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 outline-none focus:border-teal-400"
             />
           </label>
@@ -184,10 +261,12 @@ export default function RepositoryUploadSheet({
 
           <button
             type="submit"
-            disabled={!file || busy || (accessKind === 'exact' && exactCodes.length === 0)}
+            disabled={!canSubmit}
             className="w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {busy ? 'Uploading…' : 'Upload'}
+            {busy
+              ? (sourceKind === 'link' ? 'Saving…' : 'Uploading…')
+              : (sourceKind === 'link' ? 'Save link' : 'Upload')}
           </button>
         </form>
       </div>
