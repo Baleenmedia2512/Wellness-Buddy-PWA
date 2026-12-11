@@ -102,6 +102,7 @@ const Header = ({
   onShowRepository,
   onShowEventCheckIn,
   onShowReports,
+  onPrefetchTab,
   onShowWellnessScoreSetup,
   wellnessScoreSetupEnabled = false,
   onShowRegisterCenter,
@@ -364,6 +365,7 @@ const Header = ({
           onShowRepository={onShowRepository}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
+          onPrefetchTab={onPrefetchTab}
           reportsEnabled={reportsEnabled}
           allowedPages={allowedPages}
         />
@@ -529,6 +531,7 @@ const Header = ({
           onShowRepository={onShowRepository}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
+          onPrefetchTab={onPrefetchTab}
           reportsEnabled={reportsEnabled}
           allowedPages={allowedPages}
         />

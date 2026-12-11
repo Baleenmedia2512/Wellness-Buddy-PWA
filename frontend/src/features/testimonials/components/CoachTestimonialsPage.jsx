@@ -2870,17 +2870,27 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     setTeamMemberCount(null);
     setListReloadKey((key) => key + 1);
     try {
-      // First page only (limit 5): all direct members first, then full-team members.
-      // Mine must still load if team list fails (e.g. pending DB migration).
+      // Render Mine immediately as soon as buildMineRow resolves; do not wait for
+      // slow team queries or sequential page-2 fallback before dismissing page skeleton.
+      const minePromise = buildMineRow().then((mine) => {
+        if (generation === loadGenerationRef.current && mine != null) {
+          setMineRow(mine);
+        }
+        return mine;
+      });
+
+      const teamPromise = listForCoach(coachId, {
+        scope: 'team',
+        page: 1,
+        limit: TEAM_PAGE_SIZE,
+        order: 'upload-priority',
+      });
+
       const [teamOutcome, mineOutcome] = await Promise.allSettled([
-        listForCoach(coachId, { scope: 'team', page: 1, limit: TEAM_PAGE_SIZE, order: 'upload-priority' }),
-        buildMineRow(),
+        teamPromise,
+        minePromise,
       ]);
       if (generation !== loadGenerationRef.current) return;
-
-      if (mineOutcome.status === 'fulfilled') {
-        setMineRow(mineOutcome.value);
-      }
 
       if (teamOutcome.status === 'fulfilled') {
         const teamResult = teamOutcome.value;

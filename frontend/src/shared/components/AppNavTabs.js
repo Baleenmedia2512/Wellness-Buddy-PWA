@@ -41,10 +41,12 @@ export default function AppNavTabs({
   onShowRepository,
   onShowEventCheckIn,
   onShowReports,
+  onPrefetchTab,
   reportsEnabled = false,
   /** null = fail-open (all tabs); object = role page map from DB */
   allowedPages = null,
 }) {
+  const prefetch = (key) => (onPrefetchTab ? () => onPrefetchTab(key) : undefined);
   const allow = (pageKey) => canAccessNavPage(allowedPages, pageKey);
   const createEventEnabled = isFlagEnabled('ff.create-event');
   const paidFeaturesEnabled = isFlagEnabled('ff.coach-portfolio');
@@ -104,6 +106,7 @@ export default function AppNavTabs({
       {upcomingEventsEnabled && allow('events') && (
         <NavTabButton
           onClick={onShowEvents ?? (() => { })}
+          onPrefetch={prefetch('events')}
           active={activePage === 'events' || activePage === 'create-event'}
           icon={CalendarDays}
           label="Events"
@@ -113,6 +116,7 @@ export default function AppNavTabs({
       {allow('dashboard') && (
         <NavTabButton
           onClick={() => (onShowBackgroundHistory ?? (() => { }))()}
+          onPrefetch={prefetch('dashboard')}
           active={activePage === 'dashboard'}
           icon={LayoutDashboard}
           label="Diary"
@@ -121,6 +125,7 @@ export default function AppNavTabs({
       {allow('activity-report') && (
         <NavTabButton
           onClick={onShowActivityReport ?? (() => { })}
+          onPrefetch={prefetch('activity-report')}
           active={activePage === 'activity-report'}
           icon={BarChart2}
           iconActiveClass="text-teal-700"
@@ -134,6 +139,7 @@ export default function AppNavTabs({
       {allow('enrollment') && (
         <NavTabButton
           onClick={onShowWellnessEnrollment ?? (() => { })}
+          onPrefetch={prefetch('enrollment')}
           active={activePage === 'enrollment'}
           icon={GraduationCap}
           iconActiveClass="text-emerald-800"
@@ -147,6 +153,7 @@ export default function AppNavTabs({
       {allow('counselling') && (
         <NavTabButton
           onClick={onShowWellnessCounselling ?? (() => { })}
+          onPrefetch={prefetch('counselling')}
           active={activePage === 'counselling'}
           icon={Heart}
           iconActiveClass="text-teal-700"
@@ -160,6 +167,7 @@ export default function AppNavTabs({
       {allow('physical-club') && (
         <NavTabButton
           onClick={onShowNutritionCentersMap ?? (() => { })}
+          onPrefetch={prefetch('physical-club')}
           active={activePage === 'physical-club'}
           icon={Map}
           iconActiveClass="text-teal-700"
@@ -173,6 +181,7 @@ export default function AppNavTabs({
       {allow('testimonials') && (
         <NavTabButton
           onClick={onShowTestimonials ?? (() => { })}
+          onPrefetch={prefetch('testimonials')}
           active={activePage === 'testimonials'}
           icon={Trophy}
           iconActiveClass="text-teal-700"
@@ -186,6 +195,7 @@ export default function AppNavTabs({
       {reportsEnabled && allow('reports') && (
         <NavTabButton
           onClick={onShowReports ?? (() => { })}
+          onPrefetch={prefetch('reports')}
           active={activePage === 'reports'}
           icon={FileBarChart}
           iconActiveClass="text-teal-700"
@@ -200,6 +210,7 @@ export default function AppNavTabs({
       {paidFeaturesEnabled && allow('paid-features') && (
         <NavTabButton
           onClick={onShowPaidFeatures ?? (() => { })}
+          onPrefetch={prefetch('paid-features')}
           active={activePage === 'paid-features'}
           icon={Sparkles}
           iconActiveClass="text-emerald-800"
@@ -213,6 +224,7 @@ export default function AppNavTabs({
       {mapBusinessEnabled && allow('map-business') && (
         <NavTabButton
           onClick={onShowMapBusiness ?? (() => { })}
+          onPrefetch={prefetch('map-business')}
           active={activePage === 'map-business'}
           icon={MapPinned}
           iconActiveClass="text-emerald-800"
@@ -226,6 +238,7 @@ export default function AppNavTabs({
       {repositoryEnabled && allow('repository') && (
         <NavTabButton
           onClick={onShowRepository ?? (() => { })}
+          onPrefetch={prefetch('repository')}
           active={activePage === 'repository'}
           icon={FolderOpen}
           iconActiveClass="text-teal-800"
@@ -239,6 +252,7 @@ export default function AppNavTabs({
       {createEventEnabled && allow('event-check-in') && (
         <NavTabButton
           onClick={onShowEventCheckIn ?? onShowCreateEvent ?? (() => { })}
+          onPrefetch={prefetch('event-check-in')}
           active={activePage === 'event-check-in'}
           icon={ScanLine}
           iconActiveClass="text-emerald-800"
