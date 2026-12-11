@@ -25,7 +25,7 @@ import { canAccessNavPage } from '../../features/nav-page-access/domain/navAcces
 /** Survives Header remount when switching pages (Home → Reports, etc.). */
 let savedNavScrollLeft = 0;
 
-export default function AppNavTabs({
+const AppNavTabs = React.memo(function AppNavTabs({
   activePage,
   onShowHome,
   onShowEvents,
@@ -90,7 +90,7 @@ export default function AppNavTabs({
   return (
     <div
       ref={scrollerRef}
-      className="max-w-lg mx-auto px-0.5 xxs:px-1 xs:px-2 flex items-center justify-around overflow-x-auto scrollbar-hide w-full"
+      className="max-w-lg mx-auto px-1 xs:px-2 flex items-center justify-start gap-0.5 xs:gap-1 overflow-x-auto scrollbar-hide w-full"
       style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
     >
       {allow('home') && (
@@ -251,4 +251,6 @@ export default function AppNavTabs({
       )}
     </div>
   );
-}
+});
+
+export default AppNavTabs;
