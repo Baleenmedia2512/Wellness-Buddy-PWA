@@ -9,6 +9,7 @@ import {
   resolveClubCityFromCenter,
   resolveQrAttendanceTimestamp,
   filterQrAttendanceRowsForScope,
+  buildQrDirectSponsorSet,
 } from '../domain/qr-attendance.rules.js';
 import { collectAttendanceFirstPostsPerMemberPerDay } from '../domain/activity-report.attendance.js';
 import { IANA_IST } from '../../../shared/lib/datetime/index.js';
@@ -108,6 +109,82 @@ describe('filterQrAttendanceRowsForScope', () => {
         scopeUserIds: [20, 101],
       }).map((r) => r.Id),
       [1, 2],
+    );
+  });
+
+  describe('shared sponsors (Sponsor/Co-Sponsor partner or same Community ID)', () => {
+    // Viewer 10 (Balaji) shares a Community ID with 405 (Leenah); 500 is unrelated.
+    const shared = [
+      { Id: 21, SponsorUserId: 10, MatchedUserId: null },
+      { Id: 22, SponsorUserId: 405, MatchedUserId: null },
+      { Id: 23, SponsorUserId: 405, MatchedUserId: 1147 },
+      { Id: 24, SponsorUserId: 500, MatchedUserId: null },
+    ];
+
+    it('direct includes walk-in and app-user check-ins that selected the partner', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(shared, {
+          teamScope: 'direct',
+          viewerUserId: 10,
+          scopeUserIds: [10],
+          sharedSponsorIds: [405],
+        }).map((r) => r.Id),
+        [21, 22, 23],
+      );
+    });
+
+    it('works the other way round: the partner sees the viewer\'s guests in direct', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(shared, {
+          teamScope: 'direct',
+          viewerUserId: 405,
+          scopeUserIds: [405],
+          sharedSponsorIds: [10],
+        }).map((r) => r.Id),
+        [21, 22, 23],
+      );
+    });
+
+    it('full includes the partner\'s guests even when the partner is not in the team list', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(shared, {
+          teamScope: 'full',
+          viewerUserId: 10,
+          scopeUserIds: [101],
+          sharedSponsorIds: [405],
+        }).map((r) => r.Id),
+        [21, 22, 23],
+      );
+    });
+
+    it('without shared sponsors, direct stays viewer-only', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(shared, {
+          teamScope: 'direct',
+          viewerUserId: 10,
+          scopeUserIds: [10],
+        }).map((r) => r.Id),
+        [21],
+      );
+    });
+
+    it('mine ignores shared sponsors', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(shared, {
+          teamScope: 'mine',
+          viewerUserId: 1147,
+          scopeUserIds: [1147],
+          sharedSponsorIds: [10],
+        }).map((r) => r.Id),
+        [23],
+      );
+    });
+  });
+
+  it('buildQrDirectSponsorSet holds the viewer plus valid shared sponsor ids', () => {
+    assert.deepEqual(
+      [...buildQrDirectSponsorSet(10, [405, 'x', 0, '777'])].sort((a, b) => a - b),
+      [10, 405, 777],
     );
   });
 

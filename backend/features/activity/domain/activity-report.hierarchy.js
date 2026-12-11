@@ -141,10 +141,29 @@ export function buildActivityReportMemberMeta(viewerId, context) {
 }
 
 /**
+ * Coaches whose QR check-in guests the viewer sees as their own: Sponsor/Co-Sponsor
+ * partners plus same-Community-ID peer coaches (both are symmetric relationships).
+ * @param {number} viewerId
+ * @param {{ partnerRootIds?: number[], communityPeerRootIds?: number[] }|null|undefined} context
+ * @returns {number[]}
+ */
+export function resolveQrSharedSponsorIds(viewerId, context) {
+  const rootId = Number(viewerId);
+  const ids = [
+    ...(Array.isArray(context?.partnerRootIds) ? context.partnerRootIds : []),
+    ...(Array.isArray(context?.communityPeerRootIds) ? context.communityPeerRootIds : []),
+  ]
+    .map((id) => Number(id))
+    .filter((id) => Number.isFinite(id) && id > 0 && id !== rootId);
+  return [...new Set(ids)];
+}
+
+/**
  * @param {number} userId
  * @returns {Promise<{
  *   directIds: number[],
  *   fullIds: number[],
+ *   qrSharedSponsorIds: number[],
  *   memberMeta: { levelByUserId: Map<number, number>, memberTypeByUserId: Map<number, string> },
  * }>}
  */
@@ -166,6 +185,7 @@ export async function buildActivityReportCoachScope(userId) {
     fullIds: getSharedTeamFullMembers(userIdNum, context)
       .map((member) => member.UserId)
       .filter(Boolean),
+    qrSharedSponsorIds: resolveQrSharedSponsorIds(userIdNum, context),
     memberMeta,
   };
 

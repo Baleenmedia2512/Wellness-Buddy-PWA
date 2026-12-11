@@ -9,8 +9,26 @@ import {
   buildActivityReportMemberMeta,
   lookupActivityReportMemberMeta,
   resolveActivityReportMemberType,
+  resolveQrSharedSponsorIds,
   selfActivityReportMemberMeta,
 } from '../domain/activity-report.hierarchy.js';
+
+describe('resolveQrSharedSponsorIds', () => {
+  it('unions Sponsor/Co-Sponsor partners and same-Community-ID peers, deduped, without the viewer', () => {
+    assert.deepEqual(
+      resolveQrSharedSponsorIds(10, {
+        partnerRootIds: [405, 10],
+        communityPeerRootIds: [777, 405, '888'],
+      }),
+      [405, 777, 888],
+    );
+  });
+
+  it('returns [] when the viewer has no partner or community peer', () => {
+    assert.deepEqual(resolveQrSharedSponsorIds(10, {}), []);
+    assert.deepEqual(resolveQrSharedSponsorIds(10, null), []);
+  });
+});
 
 function metaFor(viewerId, users, extra = {}) {
   const context = buildReportingContext(users);
