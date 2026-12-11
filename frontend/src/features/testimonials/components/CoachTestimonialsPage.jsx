@@ -2768,7 +2768,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
   const phoneNumber = user?.phoneNumber || user?.PhoneNumber || null;
   mineRowRef.current = mineRow;
 
-  const buildMineRow = useCallback(async () => {
+  const buildMineRow = useCallback(async ({ cacheBust = false } = {}) => {
     if (!coachId) return null;
     const userPayload = {
       userId: coachId,
@@ -2780,7 +2780,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       const [testimonial, video, profileResult] = await Promise.all([
         getMyTestimonial(coachId),
         getMyVideoTestimonial(coachId).catch(() => null),
-        getProfile({ userId: coachId, cacheBust: true }).catch(() => null),
+        getProfile({ userId: coachId, ...(cacheBust ? { cacheBust: true } : {}) }).catch(() => null),
       ]);
       const latestWeightKg = profileResult?.success && profileResult?.data?.latestWeight != null
         ? Number(profileResult.data.latestWeight)
@@ -2849,7 +2849,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       return;
     }
     try {
-      const mine = await buildMineRow();
+      const mine = await buildMineRow({ cacheBust: true });
       setMineRow(mine);
     } catch {
       // Keep existing card if refresh fails.
@@ -2892,6 +2892,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       ]);
       if (generation !== loadGenerationRef.current) return;
 
+      let downlineTotal = 0;
       if (teamOutcome.status === 'fulfilled') {
         const teamResult = teamOutcome.value;
         let team = Array.isArray(teamResult?.data) ? teamResult.data : [];
@@ -2922,6 +2923,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
           fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
         });
         const total = teamResult?.pagination?.total ?? team.length;
+        downlineTotal = total;
         setTeamMemberCount(total);
         setHasDownline(total > 0);
       } else {
@@ -2943,13 +2945,15 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       }
     }
 
-    // Deferred: per-coach team compliance badges from team-report
-    getTeamTestimonialReport(coachId)
-      .then((teamReport) => {
-        if (generation !== loadGenerationRef.current || !teamReport) return;
-        setTeamPerformanceByUserId(teamReport.teamPerformanceByUserId ?? {});
-      })
-      .catch(() => { });
+    // Only fetch coach team compliance report when user actually has downline members.
+    if (downlineTotal > 0) {
+      getTeamTestimonialReport(coachId)
+        .then((teamReport) => {
+          if (generation !== loadGenerationRef.current || !teamReport) return;
+          setTeamPerformanceByUserId(teamReport.teamPerformanceByUserId ?? {});
+        })
+        .catch(() => { });
+    }
   }, [coachId, buildMineRow]);
 
   useEffect(() => { loadDirectAndMine(); }, [loadDirectAndMine, tabVisitKey]);
@@ -2960,7 +2964,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     let cancelled = false;
     (async () => {
       try {
-        const mine = await buildMineRow();
+        const mine = await buildMineRow({ cacheBust: true });
         if (!cancelled) setMineRow(mine);
         if (!cancelled && hasDownline) {
           getTeamTestimonialReport(coachId)

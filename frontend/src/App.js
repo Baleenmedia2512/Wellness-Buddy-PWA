@@ -55,6 +55,7 @@ import React, {
   useRef,
   useEffect,
   useCallback,
+  useMemo,
   lazy,
   Suspense,
   startTransition,
@@ -412,11 +413,15 @@ const prefetchNavPage = (pageKey) => {
 
 const prefetchPrimaryNavPages = () => {
   prefetchNavPage("dashboard");
-  prefetchNavPage("activity-report");
-  void import("./features/nutrition/components/NutritionDashboard");
   prefetchNavPage("testimonials");
-  prefetchNavPage("repository");
-  prefetchNavPage("reports");
+  setTimeout(() => {
+    prefetchNavPage("activity-report");
+    prefetchNavPage("repository");
+  }, 350);
+  setTimeout(() => {
+    void import("./features/nutrition/components/NutritionDashboard");
+    prefetchNavPage("reports");
+  }, 700);
 };
 function createCaptureShareToken() {
   if (
@@ -2729,22 +2734,40 @@ function WellnessValleyApp() {
     window.history.pushState({ wvPage: "manual-entry" }, "");
   }, [showManualEntry, manualEntryPayload]);
 
-  // Initialize back button handler
+  // Initialize back button handler once using refs so tab switches never churn native bridge listeners
+  const backStateRef = useRef({
+    activeOverlayPage: null,
+    showManualEntry: false,
+    isMainPage: true,
+    showMainPage: null,
+    popHistoryToMain: null,
+    showToast: null,
+  });
+  backStateRef.current = {
+    activeOverlayPage,
+    showManualEntry,
+    isMainPage: !activeOverlayPage,
+    showMainPage: () => showMainPage(),
+    popHistoryToMain: () => popHistoryToMain(),
+    showToast,
+  };
+
   useEffect(() => {
     const goBack = () => {
+      const s = backStateRef.current;
       // Classify lock — must not leave via hardware back.
-      if (activeOverlayPage === "manual-entry" || showManualEntry) {
-        showToast("Log and share your photo to continue");
+      if (s.activeOverlayPage === "manual-entry" || s.showManualEntry) {
+        s.showToast?.("Log and share your photo to continue");
         return true;
       }
-      if (!activeOverlayPage) return false;
+      if (!s.activeOverlayPage) return false;
 
       // Keep-alive modules: hide only (stay mounted). Exclusive: close flag.
-      if (activeOverlayPage === "dashboard") {
-        showMainPage();
+      if (s.activeOverlayPage === "dashboard") {
+        s.showMainPage();
         return true;
       }
-      if (activeOverlayPage === "enrollment") {
+      if (s.activeOverlayPage === "enrollment") {
         enrollmentHistoryPushedRef.current = false;
         setActiveOverlayPage(null);
         navHistoryGuardRef.current.resetToMain();
@@ -2753,68 +2776,29 @@ function WellnessValleyApp() {
         Session.setCurrentPage("main");
         return true;
       }
-      if (activeOverlayPage === "activity-time-report") {
+      if (s.activeOverlayPage === "activity-time-report") {
         setShowActivityTimeReport(false);
-      } else if (activeOverlayPage === "admin-config-setup") {
+      } else if (s.activeOverlayPage === "admin-config-setup") {
         setShowAdminConfigSetup(false);
-      } else if (activeOverlayPage === "wellness-score") {
+      } else if (s.activeOverlayPage === "wellness-score") {
         setShowWellnessScore(false);
-      } else if (activeOverlayPage === "profile") {
+      } else if (s.activeOverlayPage === "profile") {
         setShowProfilePage(false);
       }
       // Keep-alive show* flags stay true so state/scroll survive.
       setActiveOverlayPage(null);
       Session.setCurrentPage("main");
-      popHistoryToMain();
+      s.popHistoryToMain();
       return true;
     };
 
     initializeBackButton(
       goBack,
-      showToast,
-      !activeOverlayPage,
-      !showDashboard &&
-      !showWellnessCounselling &&
-      !showUniversityEnrollment &&
-      !showNutritionCentersMap &&
-      !showActivityReport &&
-      !showActivityTimeReport &&
-      !showTestimonials &&
-      !showCreateEvent &&
-      !showPaidFeatures &&
-      !showMapBusiness &&
-      !showRepository &&
-      !showEvents &&
-      !showReports &&
-      !showAdminConfigSetup &&
-      !showManualEntry &&
-      !showWellnessScore &&
-      !showProfilePage,
+      (msg) => backStateRef.current.showToast?.(msg),
+      () => backStateRef.current.isMainPage,
     );
     return () => cleanupBackButton();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- showMainPage is useCallback([]) stable; listing it here causes a TDZ crash because it is declared after this effect
-  }, [
-    activeOverlayPage,
-    showManualEntry,
-    showDashboard,
-    showWellnessCounselling,
-    showUniversityEnrollment,
-    showNutritionCentersMap,
-    showActivityReport,
-    showActivityTimeReport,
-    showTestimonials,
-    showBroadcast,
-    showCreateEvent,
-    showPaidFeatures,
-    showMapBusiness,
-    showRepository,
-    showEvents,
-    showReports,
-    showAdminConfigSetup,
-    showManualEntry,
-    showWellnessScore,
-    showProfilePage,
-  ]);
+  }, []);
 
   const [saveLoading, setSaveLoading] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -3360,6 +3344,25 @@ function WellnessValleyApp() {
     },
     [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus, popHistoryToMain],
   );
+
+  const headerNavCallbacks = useMemo(() => ({
+    onShowHome: () => navigateTo("home"),
+    onShowEvents: () => navigateTo("events"),
+    onShowBackgroundHistory: () => navigateTo("dashboard"),
+    onShowWellnessEnrollment: () => navigateTo("enrollment"),
+    onShowWellnessCounselling: () => navigateTo("counselling"),
+    onShowNutritionCentersMap: () => navigateTo("physical-club"),
+    onShowActivityReport: () => navigateTo("activity-report"),
+    onShowTestimonials: () => navigateTo("testimonials"),
+    onShowBroadcast: () => navigateTo("broadcast"),
+    onShowCreateEvent: () => navigateTo("create-event"),
+    onShowPaidFeatures: () => navigateTo("paid-features"),
+    onShowMapBusiness: () => navigateTo("map-business"),
+    onShowRepository: () => navigateTo("repository"),
+    onShowEventCheckIn: () => navigateTo("event-check-in"),
+    onShowReports: () => navigateTo("reports"),
+    onOpenProfile: () => navigateTo("profile"),
+  }), [navigateTo]);
 
   // Warm primary nav chunks (Diary, Activity, Nutrition) during idle time once signed in
   // so first tab taps open immediately without waiting on a blank Suspense fallback.
@@ -8653,23 +8656,7 @@ function WellnessValleyApp() {
     user,
     userRole,
     allowedPages: navAccessPages,
-    onShowHome: () => navigateTo("home"),
-    onShowEvents: () => navigateTo("events"),
-    onShowBackgroundHistory: () => navigateTo("dashboard"),
-    onShowWellnessEnrollment: () => navigateTo("enrollment"),
-    onShowWellnessCounselling: () => navigateTo("counselling"),
-    onShowNutritionCentersMap: () => navigateTo("physical-club"),
-    onShowActivityReport: () => navigateTo("activity-report"),
-    onShowTestimonials: () => navigateTo("testimonials"),
-    onShowBroadcast: () => navigateTo("broadcast"),
-    onShowCreateEvent: () => navigateTo("create-event"),
-    onShowPaidFeatures: () => navigateTo("paid-features"),
-    onShowMapBusiness: () => navigateTo("map-business"),
-    onShowRepository: () => navigateTo("repository"),
-    onShowEventCheckIn: () => navigateTo("event-check-in"),
-    onShowReports: () => navigateTo("reports"),
-    onPrefetchTab: prefetchNavPage,
-    onOpenProfile: () => navigateTo("profile"),
+    ...headerNavCallbacks,
     profileKey: headerProfileKey,
     currentWeightKg: lastWeightKg != null ? lastWeightKg : undefined,
     isIdealWeight:

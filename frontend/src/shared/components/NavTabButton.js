@@ -3,7 +3,6 @@ import React from 'react';
 
 const NavTabButton = React.memo(({
   onClick,
-  onPrefetch,
   active,
   activeBg = 'bg-green-100',
   hoverBg = 'hover:bg-green-50',
@@ -18,15 +17,13 @@ const NavTabButton = React.memo(({
   <button
     type="button"
     onClick={onClick}
-    onPointerDown={onPrefetch}
-    onTouchStart={onPrefetch}
     style={{
       touchAction: 'manipulation',
       WebkitTapHighlightColor: 'transparent',
       userSelect: 'none',
       WebkitUserSelect: 'none',
     }}
-    className={`flex flex-col items-center justify-center gap-0.5 px-1 xxs:px-1.5 xs:px-2.5 py-1.5 xs:py-2 rounded-xl transition-transform duration-75 active:scale-[0.96] active:opacity-80 cursor-pointer select-none shrink-0 min-w-[40px] xxs:min-w-[44px] xs:min-w-[48px] ${
+    className={`flex flex-col items-center justify-center gap-0.5 px-2 xxs:px-2.5 py-1.5 xs:py-2 rounded-xl transition-transform duration-75 active:scale-[0.96] active:opacity-80 cursor-pointer select-none shrink-0 min-w-[52px] ${
       active ? activeBg : hoverBg
     }`}
     aria-label={ariaLabel || label}
