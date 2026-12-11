@@ -162,7 +162,7 @@ export function isProfileFieldLocked(key, existingValue) {
     return !isProfileFieldEmpty(existingValue) && !isGuestPositionCode(existingValue);
   }
   if (key === 'profileImage') {
-    if (existingValue === true) return true;
+    if (typeof existingValue === 'boolean') return existingValue;
     return !isProfileFieldEmpty(existingValue);
   }
   if (key === 'recoveredHealthIssues') return normalizeIssues(existingValue).length > 0;

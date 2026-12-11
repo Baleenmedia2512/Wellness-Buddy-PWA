@@ -20,12 +20,24 @@ export default async function handler(req, res) {
       userId: req.query.userId,
       fileId: req.query.fileId,
     });
+
+    if (prepared.isLink) {
+      return res.status(200).json({
+        ok: true,
+        data: {
+          resourceType: 'link',
+          externalUrl: prepared.externalUrl,
+          fileName: prepared.downloadName,
+        },
+      });
+    }
+
     const safeName = String(prepared.downloadName || 'download')
       .replace(/[^\w.\- ()[\]]+/g, '_')
       .slice(0, 180);
     const contentType = prepared.contentType || 'application/octet-stream';
     const wantsInline = String(req.query.inline || '') === '1'
-      && /^(image\/|video\/|application\/pdf$|text\/(plain|csv)$)/i.test(contentType);
+      && /^(image\/|video\/|audio\/|application\/pdf$|text\/(plain|csv)$)/i.test(contentType);
     const dispositionType = wantsInline ? 'inline' : 'attachment';
     const contentDisposition = `${dispositionType}; filename="${safeName}"`;
 

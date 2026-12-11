@@ -2081,13 +2081,18 @@ function WellnessValleyApp() {
       if (!url || typeof url !== "string") return false;
       return /(?:^wellnessvalley:\/\/premium\/)|(?:\/premium\/paid)/i.test(url);
     };
+    // Email-verified PIN reset return — suppress camera; Login handles the Reset PIN screen.
+    const isPinResetUrl = (url) => {
+      if (!url || typeof url !== "string") return false;
+      return /(?:^wellnessvalley:\/\/auth\/reset-pin)|(?:\/auth\/reset-pin)/i.test(url);
+    };
 
     // Part B n++ early appUrlOpen listener. Fires on cold starts where the OS
     // delivers the intent URL via the event bridge rather than getLaunchUrl().
     let earlyHandle = null;
     nativeLifecycle
       .addAppUrlOpenListener((event) => {
-        if (isShareUrl(event?.url) || isPremiumReturnUrl(event?.url)) {
+        if (isShareUrl(event?.url) || isPremiumReturnUrl(event?.url) || isPinResetUrl(event?.url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
           _pendingDeepLinkUrlRef.current = event?.url || null;
@@ -2109,7 +2114,7 @@ function WellnessValleyApp() {
       .getLaunchUrl()
       .then((url) => {
         clearTimeout(fallbackTimer);
-        if (isShareUrl(url) || isPremiumReturnUrl(url)) {
+        if (isShareUrl(url) || isPremiumReturnUrl(url) || isPinResetUrl(url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
           _pendingDeepLinkUrlRef.current = url;

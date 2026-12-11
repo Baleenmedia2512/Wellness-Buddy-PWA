@@ -95,6 +95,17 @@ export async function findUserByEmailLite(recipient) {
   return data && data.length > 0 ? data[0] : null;
 }
 
+export async function findUserById(userId) {
+  const db = getMysqlClient();
+  const { data, error } = await db
+    .from('team_table')
+    .select('*')
+    .eq('UserId', Number(userId))
+    .limit(1);
+  if (error) throw error;
+  return data && data.length > 0 ? data[0] : null;
+}
+
 // Phone-based lookups — team_table.PhoneNumber (legacy 10-digit or E.164).
 // Collect all variant matches, then prefer Active BCM leads with profile data.
 export async function findUserByPhone(phone) {

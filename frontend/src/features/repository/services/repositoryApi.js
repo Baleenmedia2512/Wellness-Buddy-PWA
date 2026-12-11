@@ -1,5 +1,6 @@
 import { getApiBaseUrl } from '../../../config/api.config';
 import { apiFetch } from '../../../shared/services/apiFetch';
+import { saveDownloadedBlobToDevice } from '../../../shared/plugins/saveToGalleryPlugin';
 
 async function readJson(response) {
   const text = await response.text();
@@ -20,19 +21,30 @@ async function readJson(response) {
 }
 
 export async function fetchRepositoryMeta(userId) {
-  const response = await apiFetch(
-    `/api/repository/meta?userId=${encodeURIComponent(userId)}`,
-  );
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/meta?${params.toString()}`, {
+    cache: 'no-store',
+  });
   return readJson(response);
 }
 
-export async function fetchRepositoryList(userId, { search, extension, sort } = {}) {
+export async function fetchRepositoryList(
+  userId,
+  { search, extension, sort, page = 1, pageSize = 5 } = {},
+) {
   const params = new URLSearchParams();
   params.set('userId', String(userId));
   if (search) params.set('search', search);
   if (extension) params.set('extension', extension);
   if (sort) params.set('sort', sort);
-  const response = await apiFetch(`/api/repository/list?${params.toString()}`);
+  params.set('page', String(Math.max(1, Number(page) || 1)));
+  params.set('pageSize', String(pageSize));
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/list?${params.toString()}`, {
+    cache: 'no-store',
+  });
   return readJson(response);
 }
 
@@ -67,6 +79,75 @@ export async function uploadRepositoryFile({
   return readJson(response);
 }
 
+export async function addRepositoryLink({
+  userId,
+  url,
+  title,
+  description,
+  presetId,
+  accessMode,
+  accessPositionCode,
+  accessPositionCodes,
+}) {
+  const codes = Array.isArray(accessPositionCodes)
+    ? accessPositionCodes.filter(Boolean)
+    : null;
+  const payload = {
+    userId,
+    url,
+    title: title || '',
+    description: description || '',
+  };
+  if (presetId) payload.presetId = presetId;
+  if (accessMode) payload.accessMode = accessMode;
+  if (codes?.length) {
+    payload.accessPositionCodes = codes.join(',');
+    payload.accessPositionCode = codes.join(',');
+  } else if (accessPositionCode) {
+    payload.accessPositionCode = accessPositionCode;
+  }
+  const response = await apiFetch('/api/repository/add-link', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return readJson(response);
+}
+
+/**
+ * Open an external Repository link in the system browser / new tab.
+ * Native APK uses Capacitor App.openUrl; web/mobile browser uses an <a> click
+ * (window.open + noopener often returns null even after a successful open).
+ */
+export async function openRepositoryExternalUrl(url) {
+  const target = String(url || '').trim();
+  if (!target) throw new Error('Link is missing');
+
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor?.isNativePlatform?.()) {
+      const { App } = await import('@capacitor/app');
+      await App.openUrl({ url: target });
+      return;
+    }
+  } catch {
+    /* fall through to web open */
+  }
+
+  if (typeof document === 'undefined') {
+    throw new Error('Could not open link');
+  }
+
+  const anchor = document.createElement('a');
+  anchor.href = target;
+  anchor.target = '_blank';
+  anchor.rel = 'noopener noreferrer';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 export async function deleteRepositoryFile({ userId, fileId }) {
   const response = await apiFetch('/api/repository/delete', {
     method: 'POST',
@@ -85,6 +166,7 @@ export async function downloadRepositoryFile({
   userId,
   fileId,
   fileName = 'download',
+  mimeType = '',
 }) {
   const params = new URLSearchParams();
   params.set('userId', String(userId));
@@ -103,18 +185,11 @@ export async function downloadRepositoryFile({
     throw err;
   }
   const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  try {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = String(fileName || 'download').replace(/[/\\?%*:|"<>]/g, '_');
-    anchor.rel = 'noopener';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!blob || blob.size <= 0) {
+    throw new Error('Downloaded file was empty');
   }
+  const headerMime = String(response.headers.get('content-type') || '').split(';')[0].trim();
+  return saveDownloadedBlobToDevice(blob, fileName, mimeType || headerMime || blob.type);
 }
 
 export function repositoryStreamUrl({ userId, fileId, inline = true }) {
@@ -145,10 +220,16 @@ export async function fetchRepositoryPreview({ userId, fileId, kind, extension }
     throw err;
   }
   const ext = String(extension || '').toLowerCase();
-  if (kind === 'text' || (kind === 'sheet' && ext === 'csv')) {
+  const isSheet = kind === 'sheet' || kind === 'spreadsheet';
+  if (kind === 'text' || (isSheet && ext === 'csv')) {
     return { textContent: await response.text(), objectUrl: null, arrayBuffer: null };
   }
-  if (kind === 'sheet' && ext === 'xlsx') {
+  if (
+    kind === 'pdf'
+    || kind === 'document'
+    || kind === 'presentation'
+    || (isSheet && ext === 'xlsx')
+  ) {
     return { arrayBuffer: await response.arrayBuffer(), objectUrl: null, textContent: '' };
   }
   const blob = await response.blob();
