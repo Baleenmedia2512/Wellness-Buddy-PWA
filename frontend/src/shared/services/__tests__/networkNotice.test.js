@@ -7,6 +7,7 @@ import {
   connectionQualityFromProbe,
   connectionQualityFromRadio,
   createNetworkTracker,
+  installNetworkMonitoring,
   isLikelyNetworkError,
   isNetworkNoticeMessage,
   isServerErrorStatus,
@@ -120,5 +121,115 @@ describe('createNetworkTracker', () => {
     assert.equal(isNetworkNoticeMessage(NETWORK_SERVER_MESSAGE), true);
     tracker.dismissFailure();
     assert.equal(tracker.getNotice(), null);
+  });
+
+  it('uses per-request timers so overlapping fast requests do not trigger waiting', () => {
+    let nextId = 1;
+    const timers = new Map();
+    const tracker = createNetworkTracker({
+      slowAfterMs: 50,
+      failureVisibleMs: 100,
+      setTimer: (fn) => {
+        const id = nextId++;
+        timers.set(id, fn);
+        return id;
+      },
+      clearTimer: (id) => {
+        timers.delete(id);
+      },
+    });
+    tracker.setConnectionQuality('ok');
+
+    // Request A starts at t=0
+    const doneA = tracker.trackApiRequest();
+    assert.equal(timers.size, 1);
+    const timerAId = [...timers.keys()][0];
+
+    // Request B overlaps at t=40ms before Request A finishes
+    const doneB = tracker.trackApiRequest();
+    assert.equal(timers.size, 2);
+
+    // Request A finishes before its 50ms deadline: clears Request A's timer only
+    doneA();
+    assert.equal(timers.has(timerAId), false);
+    assert.equal(timers.size, 1);
+    assert.equal(tracker.getNotice(), null);
+
+    // Request B also finishes before its own 50ms deadline: no waiting banner ever fires
+    doneB();
+    assert.equal(timers.size, 0);
+    assert.equal(tracker.getNotice(), null);
+  });
+
+  it('keeps waiting banner visible until the slow request settles even if another finishes', () => {
+    let nextId = 1;
+    const timers = new Map();
+    const tracker = createNetworkTracker({
+      slowAfterMs: 50,
+      failureVisibleMs: 100,
+      setTimer: (fn) => {
+        const id = nextId++;
+        timers.set(id, fn);
+        return id;
+      },
+      clearTimer: (id) => {
+        timers.delete(id);
+      },
+    });
+    tracker.setConnectionQuality('ok');
+
+    const doneSlow = tracker.trackApiRequest();
+    const [slowTimerId, slowFn] = [...timers.entries()][0];
+    const doneFast = tracker.trackApiRequest();
+
+    // Fast finishes first -> slow timer still pending
+    doneFast();
+    assert.equal(timers.has(slowTimerId), true);
+    assert.equal(tracker.getNotice(), null);
+
+    // Slow crosses 50ms -> waiting notice shows
+    slowFn();
+    assert.equal(tracker.getNotice()?.type, 'waiting');
+
+    // Slow finishes -> clears waiting notice
+    doneSlow();
+    assert.equal(tracker.getNotice(), null);
+  });
+});
+
+describe('installNetworkMonitoring CapacitorHttp filtering', () => {
+  it('only tracks API JSON calls on CapacitorHttp, skipping non-API and blob downloads', async () => {
+    const prevWindow = globalThis.window;
+    const calls = [];
+    const http = {
+      get: async (opts) => {
+        calls.push(opts.url);
+        return opts.url.includes('500') ? { status: 500 } : { status: 200 };
+      },
+    };
+    globalThis.window = {
+      fetch: async () => ({ status: 200 }),
+    };
+    try {
+      installNetworkMonitoring({
+        isApiRequest: (url) => String(url).includes('/api/'),
+        http,
+      });
+
+      // Non-API URL returning 500 is NOT tracked/retried
+      await http.get({ url: 'https://cdn.example.com/500-video.mp4' });
+      assert.equal(calls.length, 1);
+
+      // API blob download returning 500 is NOT tracked/retried
+      await http.get({ url: 'https://example.com/api/repo/500-file', responseType: 'blob' });
+      assert.equal(calls.length, 2);
+
+      // Normal API JSON call passes through cleanly
+      const ok = await http.get({ url: 'https://example.com/api/user/profile' });
+      assert.equal(ok.status, 200);
+      assert.equal(calls.length, 3);
+    } finally {
+      globalThis.window = prevWindow;
+    }
   });
 });
