@@ -636,7 +636,7 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
 
   if (loading && bodyParamsCards.length === 0 && !error) {
     return (
-      <div className="h-screen bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
+      <div className="absolute inset-0 bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
         <div className="flex-shrink-0 bg-white shadow-sm px-4 py-3">
           <h1 className="text-lg font-bold text-gray-900">Body Composition Metrics</h1>
           <p className="text-xs text-gray-500">Loading...</p>
@@ -653,7 +653,7 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
   }
 
   return (
-    <div className="h-screen bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
+    <div className="absolute inset-0 bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
       <div className="flex-shrink-0 bg-white shadow-sm">
         <div className="px-4 py-3">
           <div className="flex items-center justify-between gap-3">
@@ -885,4 +885,4 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
   );
 };
 
-export default WellnessCounsellingCards;
+export default memo(WellnessCounsellingCards);

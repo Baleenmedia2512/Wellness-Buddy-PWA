@@ -21,7 +21,8 @@ import CustomFoodEntryForm from "./meal-builder/CustomFoodEntryForm";
 import FlyToMealAnimation from "./meal-builder/FlyToMealAnimation";
 // import VoiceFoodReviewPanel from "./meal-builder/VoiceFoodReviewPanel";
 // import VoiceFoodBubbles from "./meal-builder/VoiceFoodBubbles";
-import FoodLanguageSettingsDropdown from "./meal-builder/FoodLanguageSettingsDropdown";
+// Food language selector hidden for food and target nutrition logs:
+// import FoodLanguageSettingsDropdown from "./meal-builder/FoodLanguageSettingsDropdown";
 import { rectCenter, resolveFlyTargetPoint } from "./meal-builder/flyToMeal.geometry";
 import {
   buildPlateSavePayload,
@@ -43,11 +44,11 @@ import {
   drySaladOftenTitle,
   drySaladSlotFromDeviceNow,
 } from "../domain/foodSuggestionRank";
-import {
-  readStoredFoodUiLangId,
-  resolveFoodUiLang,
-  storeFoodUiLangId,
-} from "../domain/foodUiLang";
+// import {
+//   readStoredFoodUiLangId,
+//   resolveFoodUiLang,
+//   storeFoodUiLangId,
+// } from "../domain/foodUiLang";
 import {
   formatBilingualFoodName,
   resolveToCanonicalFoodName,
@@ -137,12 +138,13 @@ const SmartFoodSearchModal = ({
   // const [voiceResolving, setVoiceResolving] = useState(false);
   // const [voiceReplacingId, setVoiceReplacingId] = useState(null);
   // const [voiceSessionActive, setVoiceSessionActive] = useState(false);
-  const [foodLangId, setFoodLangId] = useState(() => readStoredFoodUiLangId());
+  // const [foodLangId, setFoodLangId] = useState(() => readStoredFoodUiLangId());
+  const foodLangId = "en";
   // const voiceAbortRef = useRef(null);
   // const voiceReplacingIdRef = useRef(null);
   // const voiceProcessedNamesRef = useRef(new Set());
   // voiceReplacingIdRef.current = voiceReplacingId;
-  const foodUiLang = resolveFoodUiLang(foodLangId);
+  // const foodUiLang = resolveFoodUiLang(foodLangId);
   const foodLangIdRef = useRef(foodLangId);
   foodLangIdRef.current = foodLangId;
 
@@ -395,12 +397,14 @@ const SmartFoodSearchModal = ({
   });
   */
 
+  /* Language settings hidden for food and target nutrition logs:
   const handleFoodLangChange = useCallback((next) => {
     const lang = resolveFoodUiLang(next?.id || next);
     setFoodLangId(lang.id);
     storeFoodUiLangId(lang.id);
     showAddToast(`Language: ${lang.nativeName}`);
   }, [showAddToast]);
+  */
 
   /* Voice handlers disabled/hidden:
   const handleVoiceMicClick = useCallback(() => {
@@ -1120,10 +1124,10 @@ const SmartFoodSearchModal = ({
         {noSearchHits
           && !showAddCustomOption
           && (hasTypedQuery || !usualCombo.length) && (
-          <p className="text-sm text-gray-400 text-center py-4">
-            No food found — try a different name
-          </p>
-        )}
+            <p className="text-sm text-gray-400 text-center py-4">
+              No food found — try a different name
+            </p>
+          )}
       </div>
     ) : null;
 
@@ -1149,649 +1153,642 @@ const SmartFoodSearchModal = ({
           <h1 className="flex-1 text-center text-base font-bold text-gray-900">
             {catalogMode ? (headerTitle || "Target Nutrition") : "Add Food"}
           </h1>
-          <div className="w-10 flex justify-end">
-            <FoodLanguageSettingsDropdown
+            <div className="w-10 flex justify-end" aria-hidden="true">
+              {/* <FoodLanguageSettingsDropdown
               langId={foodLangId}
               onChange={handleFoodLangChange}
-            />
+            /> */}
+            </div>
           </div>
-        </div>
 
-        {/* Search + compact voice chips stay pinned (chips scroll sideways, not down). */}
-        {!showManualForm && (
-          <div className="flex-shrink-0 px-4 pt-3 pb-2 border-b border-gray-100 bg-white z-10">
-            {searchBar}
-            {addToast && (
-              <p className="text-[11px] text-green-700 font-medium px-1 pt-2" role="status">
-                {addToast}
-              </p>
+          {/* Search + compact voice chips stay pinned (chips scroll sideways, not down). */}
+          {!showManualForm && (
+            <div className="flex-shrink-0 px-4 pt-3 pb-2 border-b border-gray-100 bg-white z-10">
+              {searchBar}
+              {addToast && (
+                <p className="text-[11px] text-green-700 font-medium px-1 pt-2" role="status">
+                  {addToast}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-3 ${hasSelected ? "pb-40" : ""}`}>
+            {/* {voicePendingPanel} */}
+
+            {/* Search / library first so typing stays near the search bar. */}
+            {hasTypedQuery && renderCatalogResults(true)}
+
+            {showRegularSuggestions && (
+              <div>
+                <div className="flex items-center justify-between mb-2 px-0.5">
+                  <p className="text-sm font-bold text-gray-900">Latest</p>
+                </div>
+                <div className="space-y-1.5">
+                  {renderFoodRows(suggestionRows, "latest", true)}
+                </div>
+              </div>
+            )}
+
+            {showOftenWithSuggestions && (
+              <div>
+                <div className="flex items-center justify-between mb-2 px-0.5">
+                  <p className="text-sm font-bold text-gray-900">Often added with</p>
+                </div>
+                <div className="space-y-1.5">
+                  {renderFoodRows(oftenRows, "often", true)}
+                </div>
+              </div>
+            )}
+
+            {showDrySaladSuggestions && usualComboRows.length > 0 && !hasSelected && (
+              <div>
+                <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
+                  {drySaladUsualComboTitle(drySaladSlot)}
+                </p>
+                <div className="space-y-1.5">
+                  {renderFoodRows(usualComboRows, "usual", true)}
+                </div>
+              </div>
+            )}
+
+            {showDrySaladSuggestions && usualComboRows.length > 0 && hasSelected && (
+              <div>
+                <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
+                  Add from usual combo
+                </p>
+                <div className="space-y-1.5">
+                  {renderFoodRows(usualComboRows, "usual", true)}
+                </div>
+              </div>
+            )}
+
+            {showDrySaladSuggestions && drySaladOftenRows.length > 0 && (
+              <div>
+                <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
+                  {drySaladOftenTitle(drySaladSlot)}
+                </p>
+                <div className="space-y-1.5">
+                  {renderFoodRows(drySaladOftenRows, "often-slot", true)}
+                </div>
+              </div>
+            )}
+
+            {!hasTypedQuery && renderCatalogResults(true)}
+
+            {!showManualForm && !searching && !catalogMode && suggestionRows.length === 0 && !hasSelected && (
+              <div className="flex flex-col items-center justify-center py-14 text-center">
+                <div className="w-14 h-14 rounded-2xl bg-green-50 flex items-center justify-center mb-3">
+                  <MealBowlIcon size={36} />
+                </div>
+                <p className="text-sm font-medium text-gray-600">Build your meal</p>
+                <p className="text-xs text-gray-400 mt-1">Search or tap + to build your meal</p>
+              </div>
+            )}
+
+            {/* Selected meal below search results — closer to Save tray. */}
+            {hasSelected && !showManualForm && (
+              <div>
+                <p className="text-[11px] text-green-700 font-medium px-0.5 mb-2">
+                  Your picks — edit quantity, then save
+                </p>
+                <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
+                  Your meal
+                </p>
+                <div
+                  ref={selectedMealListRef}
+                  className="space-y-1.5 pr-0.5"
+                >
+                  {selectedItems.map((item) => (
+                    <div
+                      key={`selected-wrap-${item.name}`}
+                      data-selected-meal-name={item.name}
+                    >
+                      <FoodItemRow
+                        item={item}
+                        selected
+                        onToggle={handleToggleItem}
+                        onAddWithMeasure={handleAddWithMeasure}
+                        onRemove={handleRemoveItem}
+                        mealBuilder
+                        targetNutrition={catalogMode}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {showManualForm && (
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">
+                    Food Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                    placeholder="e.g., Grilled Chicken Breast"
+                    className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-green-500 outline-none text-sm"
+                    style={{ fontSize: "16px" }}
+                    autoFocus
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <MacroField label="Calories (kcal)" required value={manualCalories} onChange={setManualCalories} placeholder="e.g. 250" />
+                  <MacroField label="Protein (g)" value={manualProtein} onChange={setManualProtein} placeholder="e.g. 30" />
+                  <MacroField label="Carbs (g)" value={manualCarbs} onChange={setManualCarbs} placeholder="e.g. 20" />
+                  <MacroField label="Fat (g)" value={manualFat} onChange={setManualFat} placeholder="e.g. 5" />
+                  <MacroField label="Fiber (g)" value={manualFiber} onChange={setManualFiber} placeholder="e.g. 2" span />
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3 rounded-xl">
+                <span>⚠️</span>
+                <span>{error}</span>
+              </div>
             )}
           </div>
-        )}
 
-        <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-3 ${hasSelected ? "pb-40" : ""}`}>
-          {/* {voicePendingPanel} */}
-
-          {/* Search / library first so typing stays near the search bar. */}
-          {hasTypedQuery && renderCatalogResults(true)}
-
-          {showRegularSuggestions && (
-            <div>
-              <div className="flex items-center justify-between mb-2 px-0.5">
-                <p className="text-sm font-bold text-gray-900">Latest</p>
-              </div>
-              <div className="space-y-1.5">
-                {renderFoodRows(suggestionRows, "latest", true)}
-              </div>
-            </div>
-          )}
-
-          {showOftenWithSuggestions && (
-            <div>
-              <div className="flex items-center justify-between mb-2 px-0.5">
-                <p className="text-sm font-bold text-gray-900">Often added with</p>
-              </div>
-              <div className="space-y-1.5">
-                {renderFoodRows(oftenRows, "often", true)}
-              </div>
-            </div>
-          )}
-
-          {showDrySaladSuggestions && usualComboRows.length > 0 && !hasSelected && (
-            <div>
-              <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
-                {drySaladUsualComboTitle(drySaladSlot)}
-              </p>
-              <div className="space-y-1.5">
-                {renderFoodRows(usualComboRows, "usual", true)}
-              </div>
-            </div>
-          )}
-
-          {showDrySaladSuggestions && usualComboRows.length > 0 && hasSelected && (
-            <div>
-              <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
-                Add from usual combo
-              </p>
-              <div className="space-y-1.5">
-                {renderFoodRows(usualComboRows, "usual", true)}
-              </div>
-            </div>
-          )}
-
-          {showDrySaladSuggestions && drySaladOftenRows.length > 0 && (
-            <div>
-              <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
-                {drySaladOftenTitle(drySaladSlot)}
-              </p>
-              <div className="space-y-1.5">
-                {renderFoodRows(drySaladOftenRows, "often-slot", true)}
-              </div>
-            </div>
-          )}
-
-          {!hasTypedQuery && renderCatalogResults(true)}
-
-          {!showManualForm && !searching && !catalogMode && suggestionRows.length === 0 && !hasSelected && (
-            <div className="flex flex-col items-center justify-center py-14 text-center">
-              <div className="w-14 h-14 rounded-2xl bg-green-50 flex items-center justify-center mb-3">
-                <MealBowlIcon size={36} />
-              </div>
-              <p className="text-sm font-medium text-gray-600">Build your meal</p>
-              <p className="text-xs text-gray-400 mt-1">Search or tap + to build your meal</p>
-            </div>
-          )}
-
-          {/* Selected meal below search results — closer to Save tray. */}
-          {hasSelected && !showManualForm && (
-            <div>
-              <p className="text-[11px] text-green-700 font-medium px-0.5 mb-2">
-                Your picks — edit quantity, then save
-              </p>
-              <p className="text-sm font-bold text-gray-900 mb-2 px-0.5">
-                Your meal
-              </p>
-              <div
-                ref={selectedMealListRef}
-                className="space-y-1.5 pr-0.5"
+          {showManualForm ? (
+            <div className="flex gap-3 px-4 pb-4 pt-3 border-t border-gray-100 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => { setShowManualForm(false); setError(""); }}
+                className="px-4 py-3 border-2 border-gray-200 text-gray-600 rounded-xl text-sm font-semibold"
               >
-                {selectedItems.map((item) => (
-                  <div
-                    key={`selected-wrap-${item.name}`}
-                    data-selected-meal-name={item.name}
-                  >
-                    <FoodItemRow
-                      item={item}
-                      selected
-                      onToggle={handleToggleItem}
-                      onAddWithMeasure={handleAddWithMeasure}
-                      onRemove={handleRemoveItem}
-                      mealBuilder
-                      targetNutrition={catalogMode}
-                    />
-                  </div>
-                ))}
-              </div>
+                ← Back
+              </button>
+              <button
+                type="button"
+                onClick={handleManualSave}
+                className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl text-sm font-semibold"
+              >
+                Save Food
+              </button>
             </div>
-          )}
+          ) : hasSelected ? (
+            <FloatingMealTray
+              items={selectedItems}
+              totalKcal={selectedTotal}
+              mealDropRef={mealDropRef}
+              onOpenSheet={() => setMealSheetOpen(true)}
+              onSave={handleAddSelected}
+              onClear={clearMealSelection}
+            />
+          ) : null}
 
-          {showManualForm && (
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Food Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={manualName}
-                  onChange={(e) => setManualName(e.target.value)}
-                  placeholder="e.g., Grilled Chicken Breast"
-                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-green-500 outline-none text-sm"
-                  style={{ fontSize: "16px" }}
-                  autoFocus
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <MacroField label="Calories (kcal)" required value={manualCalories} onChange={setManualCalories} placeholder="e.g. 250" />
-                <MacroField label="Protein (g)" value={manualProtein} onChange={setManualProtein} placeholder="e.g. 30" />
-                <MacroField label="Carbs (g)" value={manualCarbs} onChange={setManualCarbs} placeholder="e.g. 20" />
-                <MacroField label="Fat (g)" value={manualFat} onChange={setManualFat} placeholder="e.g. 5" />
-                <MacroField label="Fiber (g)" value={manualFiber} onChange={setManualFiber} placeholder="e.g. 2" span />
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="flex items-center gap-2 bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3 rounded-xl">
-              <span>⚠️</span>
-              <span>{error}</span>
-            </div>
-          )}
-        </div>
-
-        {showManualForm ? (
-          <div className="flex gap-3 px-4 pb-4 pt-3 border-t border-gray-100 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => { setShowManualForm(false); setError(""); }}
-              className="px-4 py-3 border-2 border-gray-200 text-gray-600 rounded-xl text-sm font-semibold"
-            >
-              ← Back
-            </button>
-            <button
-              type="button"
-              onClick={handleManualSave}
-              className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl text-sm font-semibold"
-            >
-              Save Food
-            </button>
-          </div>
-        ) : hasSelected ? (
-          <FloatingMealTray
+          <MealBuilderSheet
+            open={mealSheetOpen && hasSelected}
             items={selectedItems}
             totalKcal={selectedTotal}
-            mealDropRef={mealDropRef}
-            onOpenSheet={() => setMealSheetOpen(true)}
+            macroSummary={macroSummary}
+            onClose={() => setMealSheetOpen(false)}
             onSave={handleAddSelected}
             onClear={clearMealSelection}
+            onRemove={handleRemoveItem}
+            onQuantityChange={handleQuantityChange}
+            plainQuantity={catalogMode}
           />
-        ) : null}
 
-        <MealBuilderSheet
-          open={mealSheetOpen && hasSelected}
-          items={selectedItems}
-          totalKcal={selectedTotal}
-          macroSummary={macroSummary}
-          onClose={() => setMealSheetOpen(false)}
-          onSave={handleAddSelected}
-          onClear={clearMealSelection}
-          onRemove={handleRemoveItem}
-          onQuantityChange={handleQuantityChange}
-          plainQuantity={catalogMode}
-        />
-
-        <FlyToMealAnimation flights={flyFlights} onFlightDone={handleFlyDone} />
-      </div>
-    );
+          <FlyToMealAnimation flights={flyFlights} onFlightDone={handleFlyDone} />
+        </div>
+        );
   }
 
-  // ── Legacy modal (flag OFF or type-select) ────────────────────────────────
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm max-h-[90vh] flex flex-col relative">
+        // ── Legacy modal (flag OFF or type-select) ────────────────────────────────
+        return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm max-h-[90vh] flex flex-col relative">
 
-        {showTypeSelect && !skipTypeSelect && (
-          <>
-            <div className="flex items-start justify-between px-4 pt-4 pb-2 flex-shrink-0">
-              <div>
-                <p className="text-sm font-bold text-gray-900 leading-snug">AI Unavailable</p>
-                <p className="text-[11px] text-gray-400 mt-0.5 leading-snug max-w-[220px]">
-                  AI couldn&apos;t detect your input. Please log manually.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleClose}
-                className="p-1.5 rounded-xl hover:bg-gray-100 flex-shrink-0"
-              >
-                <X className="w-4 h-4 text-gray-400" />
-              </button>
-            </div>
-            <div className="px-4 pb-3">
-              <button
-                type="button"
-                onClick={() => setShowTypeSelect(false)}
-                className="w-full text-white rounded-[16px] py-3 px-4 flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.97]"
-                style={{
-                  background: "linear-gradient(135deg, #f97316 0%, #fb923c 60%, #fdba74 100%)",
-                  boxShadow: "0 6px 18px rgba(249,115,22,0.30)",
-                }}
-              >
-                <span className="text-2xl leading-none">🍽️</span>
-                <span className="text-sm font-bold tracking-tight">Log Food</span>
-                <span className="text-[11px] font-normal opacity-80">{timeLabel || "Add it manually"}</span>
-              </button>
-            </div>
-          </>
-        )}
+            {showTypeSelect && !skipTypeSelect && (
+              <>
+                <div className="flex items-start justify-between px-4 pt-4 pb-2 flex-shrink-0">
+                  <div>
+                    <p className="text-sm font-bold text-gray-900 leading-snug">AI Unavailable</p>
+                    <p className="text-[11px] text-gray-400 mt-0.5 leading-snug max-w-[220px]">
+                      AI couldn&apos;t detect your input. Please log manually.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    className="p-1.5 rounded-xl hover:bg-gray-100 flex-shrink-0"
+                  >
+                    <X className="w-4 h-4 text-gray-400" />
+                  </button>
+                </div>
+                <div className="px-4 pb-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowTypeSelect(false)}
+                    className="w-full text-white rounded-[16px] py-3 px-4 flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.97]"
+                    style={{
+                      background: "linear-gradient(135deg, #f97316 0%, #fb923c 60%, #fdba74 100%)",
+                      boxShadow: "0 6px 18px rgba(249,115,22,0.30)",
+                    }}
+                  >
+                    <span className="text-2xl leading-none">🍽️</span>
+                    <span className="text-sm font-bold tracking-tight">Log Food</span>
+                    <span className="text-[11px] font-normal opacity-80">{timeLabel || "Add it manually"}</span>
+                  </button>
+                </div>
+              </>
+            )}
 
-        {showFoodEntry && (
-          <>
-        <div className="flex items-center justify-between px-4 pt-3 pb-2.5 border-b border-gray-100 flex-shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-                  type="button"
-              onClick={handleBackFromFoodEntry}
-                  className="p-1.5 rounded-xl hover:bg-gray-100"
-              aria-label="Back"
-            >
-              <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-bold text-gray-900">{headerTitle || "Regular food"}</h2>
-                {hasSelected && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-[11px] font-semibold">
-                    <ShoppingCart className="w-3 h-3" aria-hidden />
-                    Cart {selectedItems.length}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-gray-400">{headerSubtitle || "Type the food item below"}</p>
-            </div>
-          </div>
-          <FoodLanguageSettingsDropdown
+            {showFoodEntry && (
+              <>
+                <div className="flex items-center justify-between px-4 pt-3 pb-2.5 border-b border-gray-100 flex-shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={handleBackFromFoodEntry}
+                      className="p-1.5 rounded-xl hover:bg-gray-100"
+                      aria-label="Back"
+                    >
+                      <svg className="w-4 h-4 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                      </svg>
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-sm font-bold text-gray-900">{headerTitle || "Regular food"}</h2>
+                        {hasSelected && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 text-orange-700 px-2 py-0.5 text-[11px] font-semibold">
+                            <ShoppingCart className="w-3 h-3" aria-hidden />
+                            Cart {selectedItems.length}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-400">{headerSubtitle || "Type the food item below"}</p>
+                    </div>
+                  </div>
+                  {/* <FoodLanguageSettingsDropdown
             langId={foodLangId}
             onChange={handleFoodLangChange}
-          />
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-2.5">
-              {searchBar}
-              {/* {voicePendingPanel} */}
-
-          {hasTypedQuery && renderCatalogResults(false)}
-
-              {!showManualForm && catalogMode && usualCombo.length > 0 && !hasTypedQuery && (
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5 px-1">
-                    {drySaladUsualComboTitle(drySaladSlot)}
-                  </p>
-                  <div className="space-y-1.5">{renderFoodRows(usualCombo, "usual", false)}</div>
+          /> */}
                 </div>
-              )}
 
-              {!hasTypedQuery && renderCatalogResults(false)}
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-2.5">
+                  {searchBar}
+                  {/* {voicePendingPanel} */}
 
-          {!showManualForm && hasSelected && (
-            <div className="bg-orange-50 border border-orange-200 rounded-xl px-3 py-2.5">
-              <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs font-semibold text-orange-700">
-                      {selectedItems.length} item{selectedItems.length > 1 ? "s" : ""} · {selectedTotal} kcal total
-                    </p>
-                    <button type="button" onClick={clearMealSelection} className="text-[11px] text-orange-400 font-medium">
-                      Clear all
-                    </button>
-              </div>
-              <div className="space-y-1.5">
-                    {selectedItems.map((item) => {
-                  const count = Number(item.servings);
-                  const servings = Number.isFinite(count) && count > 0 ? count : 1;
-                  const kcal = Math.round((item.calories ?? 0) * servings);
-                  return (
-                    <div key={item.name} className="relative bg-white border border-orange-100 rounded-xl px-2.5 py-2 pr-8">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleItem(item)}
-                        className="absolute top-0.5 right-1 p-0.5 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 active:scale-95 transition-all"
-                        aria-label={`Remove ${item.name}`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-gray-800 break-words leading-snug">
-                          {formatBilingualFoodName(item, foodLangId)}
+                  {hasTypedQuery && renderCatalogResults(false)}
+
+                  {!showManualForm && catalogMode && usualCombo.length > 0 && !hasTypedQuery && (
+                    <div>
+                      <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5 px-1">
+                        {drySaladUsualComboTitle(drySaladSlot)}
+                      </p>
+                      <div className="space-y-1.5">{renderFoodRows(usualCombo, "usual", false)}</div>
+                    </div>
+                  )}
+
+                  {!hasTypedQuery && renderCatalogResults(false)}
+
+                  {!showManualForm && hasSelected && (
+                    <div className="bg-orange-50 border border-orange-200 rounded-xl px-3 py-2.5">
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-xs font-semibold text-orange-700">
+                          {selectedItems.length} item{selectedItems.length > 1 ? "s" : ""} · {selectedTotal} kcal total
                         </p>
-                        <div className="flex items-center justify-between gap-2 mt-1">
-                          <p className="text-[11px] text-orange-600 font-semibold">{kcal} kcal</p>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={item.servings ?? 1}
-                            onChange={(e) => handleQuantityChange(item.name, e.target.value)}
-                            className="w-12 text-center border border-orange-200 rounded-lg px-1.5 py-1 text-xs"
-                            style={{ fontSize: "14px" }}
-                            aria-label={`Quantity for ${item.name}`}
-                          />
-                        </div>
+                        <button type="button" onClick={clearMealSelection} className="text-[11px] text-orange-400 font-medium">
+                          Clear all
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {selectedItems.map((item) => {
+                          const count = Number(item.servings);
+                          const servings = Number.isFinite(count) && count > 0 ? count : 1;
+                          const kcal = Math.round((item.calories ?? 0) * servings);
+                          return (
+                            <div key={item.name} className="relative bg-white border border-orange-100 rounded-xl px-2.5 py-2 pr-8">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleItem(item)}
+                                className="absolute top-0.5 right-1 p-0.5 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 active:scale-95 transition-all"
+                                aria-label={`Remove ${item.name}`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-gray-800 break-words leading-snug">
+                                  {formatBilingualFoodName(item, foodLangId)}
+                                </p>
+                                <div className="flex items-center justify-between gap-2 mt-1">
+                                  <p className="text-[11px] text-orange-600 font-semibold">{kcal} kcal</p>
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={item.servings ?? 1}
+                                    onChange={(e) => handleQuantityChange(item.name, e.target.value)}
+                                    className="w-12 text-center border border-orange-200 rounded-lg px-1.5 py-1 text-xs"
+                                    style={{ fontSize: "14px" }}
+                                    aria-label={`Quantity for ${item.name}`}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                  )}
 
-              {showManualForm && (
-                <div className="space-y-4">
-                  <MacroField label="Food Name" required value={manualName} onChange={setManualName} placeholder="e.g. Chicken" />
-                  <div className="grid grid-cols-2 gap-3">
-                    <MacroField label="Calories (kcal)" required value={manualCalories} onChange={setManualCalories} placeholder="250" />
-                    <MacroField label="Protein (g)" value={manualProtein} onChange={setManualProtein} placeholder="30" />
-                    <MacroField label="Carbs (g)" value={manualCarbs} onChange={setManualCarbs} placeholder="20" />
-                    <MacroField label="Fat (g)" value={manualFat} onChange={setManualFat} placeholder="5" />
-                  </div>
+                  {showManualForm && (
+                    <div className="space-y-4">
+                      <MacroField label="Food Name" required value={manualName} onChange={setManualName} placeholder="e.g. Chicken" />
+                      <div className="grid grid-cols-2 gap-3">
+                        <MacroField label="Calories (kcal)" required value={manualCalories} onChange={setManualCalories} placeholder="250" />
+                        <MacroField label="Protein (g)" value={manualProtein} onChange={setManualProtein} placeholder="30" />
+                        <MacroField label="Carbs (g)" value={manualCarbs} onChange={setManualCarbs} placeholder="20" />
+                        <MacroField label="Fat (g)" value={manualFat} onChange={setManualFat} placeholder="5" />
+                      </div>
+                    </div>
+                  )}
+
+                  {error && (
+                    <div className="bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3 rounded-xl">{error}</div>
+                  )}
                 </div>
-              )}
 
-              {error && (
-                <div className="bg-red-50 border border-red-200 text-red-600 text-sm px-4 py-3 rounded-xl">{error}</div>
-          )}
+                <div className="flex gap-3 px-5 pb-3 pt-3 border-t border-gray-100 flex-shrink-0">
+                  {showManualForm ? (
+                    <>
+                      <button type="button" onClick={() => setShowManualForm(false)} className="px-4 py-3 border-2 border-gray-200 rounded-xl text-sm font-semibold">← Back</button>
+                      <button type="button" onClick={handleManualSave} className="flex-1 px-4 py-3 bg-orange-500 text-white rounded-xl text-sm font-semibold">Save Food</button>
+                    </>
+                  ) : hasSelected ? (
+                    <>
+                      <button type="button" onClick={clearMealSelection} className="px-4 py-3 border-2 border-gray-200 rounded-xl text-sm font-semibold">Clear</button>
+                      <button type="button" onClick={handleAddSelected} className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2">
+                        <Check className="w-4 h-4" /> Save
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={handleClose} className="flex-1 px-4 py-3 border-2 border-gray-300 rounded-xl text-sm font-semibold">Cancel</button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
-
-        <div className="flex gap-3 px-5 pb-3 pt-3 border-t border-gray-100 flex-shrink-0">
-          {showManualForm ? (
-            <>
-                  <button type="button" onClick={() => setShowManualForm(false)} className="px-4 py-3 border-2 border-gray-200 rounded-xl text-sm font-semibold">← Back</button>
-                  <button type="button" onClick={handleManualSave} className="flex-1 px-4 py-3 bg-orange-500 text-white rounded-xl text-sm font-semibold">Save Food</button>
-            </>
-          ) : hasSelected ? (
-            <>
-                  <button type="button" onClick={clearMealSelection} className="px-4 py-3 border-2 border-gray-200 rounded-xl text-sm font-semibold">Clear</button>
-                  <button type="button" onClick={handleAddSelected} className="flex-1 px-4 py-3 bg-green-600 text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2">
-                    <Check className="w-4 h-4" /> Save
-              </button>
-            </>
-          ) : (
-                <button type="button" onClick={handleClose} className="flex-1 px-4 py-3 border-2 border-gray-300 rounded-xl text-sm font-semibold">Cancel</button>
-          )}
-        </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
+        );
 };
 
-const QTY_STEP_G_ML = 10;
-const QTY_STEP_PCS = 1;
-const QTY_MIN_G_ML = 1;
-const QTY_MIN_PCS = 0.5;
+        const QTY_STEP_G_ML = 10;
+        const QTY_STEP_PCS = 1;
+        const QTY_MIN_G_ML = 1;
+        const QTY_MIN_PCS = 0.5;
 
-function bumpMeasureQuantity(unit, raw, delta) {
+        function bumpMeasureQuantity(unit, raw, delta) {
   const n = Number(raw);
-  const isPcs = unit === "pcs";
-  const step = isPcs ? QTY_STEP_PCS : QTY_STEP_G_ML;
-  const min = isPcs ? QTY_MIN_PCS : QTY_MIN_G_ML;
+        const isPcs = unit === "pcs";
+        const step = isPcs ? QTY_STEP_PCS : QTY_STEP_G_ML;
+        const min = isPcs ? QTY_MIN_PCS : QTY_MIN_G_ML;
   const base = Number.isFinite(n) && n > 0 ? n : (isPcs ? 1 : 100);
-  const next = Math.round((base + (delta || step)) * 100) / 100;
-  return String(Math.max(min, next));
+        const next = Math.round((base + (delta || step)) * 100) / 100;
+        return String(Math.max(min, next));
 }
 
-const FoodItemRow = ({
-  item,
-  selected,
-  onToggle,
-  onAddWithMeasure,
-  onRemove,
-  mealBuilder = false,
-  targetNutrition = false,
+        const FoodItemRow = ({
+          item,
+          selected,
+          onToggle,
+          onAddWithMeasure,
+          onRemove,
+          mealBuilder = false,
+          targetNutrition = false,
 }) => {
   const portion = item.portion || item.portion_label;
-  const units = availableMeasureUnits(item);
-  const defaults = defaultMeasureForItem(item);
-  const [unit, setUnit] = useState(defaults.unit);
-  const [quantity, setQuantity] = useState(String(defaults.quantity));
+        const units = availableMeasureUnits(item);
+        const defaults = defaultMeasureForItem(item);
+        const [unit, setUnit] = useState(defaults.unit);
+        const [quantity, setQuantity] = useState(String(defaults.quantity));
 
   useEffect(() => {
     const next = defaultMeasureForItem(item);
-    setUnit(next.unit);
-    setQuantity(String(next.quantity));
+        setUnit(next.unit);
+        setQuantity(String(next.quantity));
   }, [item?.name, item?.weight_g, item?.unit, item?.isLiquid, item?.is_liquid]);
 
-  // Target Nutrition keeps the catalog amount under the name. No g/ml switch, no qty box.
-  const viewerLangId = useViewerFoodLang();
-  const labelName = formatBilingualFoodName(item, viewerLangId) || item.displayName || item.name;
+        // Target Nutrition keeps the catalog amount under the name. No g/ml switch, no qty box.
+        const viewerLangId = useViewerFoodLang();
+        const labelName = formatBilingualFoodName(item, viewerLangId) || item.displayName || item.name;
 
-  if (mealBuilder && targetNutrition) {
+        if (mealBuilder && targetNutrition) {
     const catalogPreview = previewMeasureNutrition(item, defaults);
-    return (
-      <button
-        type="button"
-        onClick={(e) => onToggle(item, e)}
-        aria-label={selected ? `Remove ${labelName}` : `Add ${labelName}`}
-        className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 border-2 transition-colors text-left ${
-          selected ? "bg-green-50 border-green-500" : "bg-white border-gray-200 hover:border-green-300"
-        }`}
-      >
-        <div className="flex-1 min-w-0">
-          <p className={`text-sm font-medium leading-snug line-clamp-2 break-words ${selected ? "text-green-900" : "text-gray-800"}`}>
-            {labelName}
-          </p>
-          <p className="text-xs text-gray-400 mt-0.5 leading-snug">
-            {catalogPreview.portionLabel ? <span>{catalogPreview.portionLabel} · </span> : (portion ? <span>{portion} · </span> : null)}
-            {catalogPreview.calories ?? item.calories ?? "?"} kcal
-            {catalogPreview.protein != null && catalogPreview.protein > 0
-              ? ` · ${catalogPreview.protein}g protein`
-              : (item.protein ? ` · ${item.protein}g protein` : "")}
-          </p>
-        </div>
-        <span
-          aria-hidden="true"
-          className={`flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center font-bold text-lg ${
-            selected
-              ? "bg-green-600 text-white"
-              : "bg-green-50 text-green-700 border-2 border-green-300"
-          }`}
+        return (
+        <button
+          type="button"
+          onClick={(e) => onToggle(item, e)}
+          aria-label={selected ? `Remove ${labelName}` : `Add ${labelName}`}
+          className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 border-2 transition-colors text-left ${selected ? "bg-green-50 border-green-500" : "bg-white border-gray-200 hover:border-green-300"
+            }`}
         >
-          {selected ? <Check className="w-4 h-4" /> : "+"}
-        </span>
-      </button>
-    );
-  }
-
-  if (mealBuilder) {
-    const unitLabel = unit === "pcs" ? "pcs" : unit;
-    // Live preview: 1 pcs → 135 kcal, 2 pcs → 270; always from 1-piece base.
-    const preview = previewMeasureNutrition(item, { unit, quantity });
-    return (
-      <div
-        className={`w-full rounded-xl px-3 py-2.5 border-2 transition-colors ${
-          selected ? "bg-green-50 border-green-500" : "bg-white border-gray-200"
-        }`}
-      >
-        <div className="flex items-start gap-2">
-          <div className="flex-1 min-w-0 pr-1">
+          <div className="flex-1 min-w-0">
             <p className={`text-sm font-medium leading-snug line-clamp-2 break-words ${selected ? "text-green-900" : "text-gray-800"}`}>
               {labelName}
             </p>
             <p className="text-xs text-gray-400 mt-0.5 leading-snug">
-              {preview.portionLabel ? <span>{preview.portionLabel} · </span> : null}
-              {preview.calories ?? item.calories ?? "?"} kcal
-              {preview.protein != null && preview.protein > 0
-                ? ` · ${preview.protein}g protein`
-                : (item.protein && unit !== "pcs" ? ` · ${item.protein}g protein` : "")}
+              {catalogPreview.portionLabel ? <span>{catalogPreview.portionLabel} · </span> : (portion ? <span>{portion} · </span> : null)}
+              {catalogPreview.calories ?? item.calories ?? "?"} kcal
+              {catalogPreview.protein != null && catalogPreview.protein > 0
+                ? ` · ${catalogPreview.protein}g protein`
+                : (item.protein ? ` · ${item.protein}g protein` : "")}
             </p>
           </div>
-          {selected && (
-            <button
-              type="button"
-              onClick={() => onRemove?.(item)}
-              aria-label={`Remove ${item.name}`}
-              className="flex-shrink-0 w-8 h-8 rounded-full bg-green-600 text-white flex items-center justify-center"
-            >
-              <Check className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 mt-2 w-full">
-          {/* Piece foods: pcs only — no g/ml radios. Others: g + ml. */}
-          {units.length > 1 && (
-            <div
-              className="flex items-center gap-2.5 flex-shrink-0"
-              role="radiogroup"
-              aria-label={`Unit for ${item.name}`}
-            >
-              {units.map((option) => {
-                const active = unit === option;
-                const label = option === "pcs" ? "pcs" : option;
-                return (
-                  <label
-                    key={option}
-                    className="inline-flex items-center gap-1 cursor-pointer select-none"
-                  >
-                    <input
-                      type="radio"
-                      name={`measure-unit-${item.name}`}
-                      value={option}
-                      checked={active}
-                      onChange={() => {
-                        setUnit(option);
-                        if (option === "pcs") setQuantity("1");
-                        else if (unit === "pcs") {
-                          setQuantity(String(defaultMeasureForItem({ ...item, unit: option }).quantity));
-                        }
-                      }}
-                      className="sr-only"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border-2 ${
-                        active ? "border-green-600 bg-white" : "border-gray-300 bg-white"
-                      }`}
-                    >
-                      {active && <span className="h-1.5 w-1.5 rounded-full bg-green-600" />}
-                    </span>
-                    <span className={`text-xs font-medium ${active ? "text-gray-900" : "text-gray-600"}`}>
-                      {label}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          )}
-          {unit === "pcs" && units.length === 1 && (
-            <span className="text-xs font-semibold text-gray-600 flex-shrink-0">pcs</span>
-          )}
-
-          <div
-            className="flex items-center h-9 flex-1 min-w-[7.5rem] rounded-lg border border-green-200 bg-white overflow-hidden"
-            role="group"
-            aria-label={`Quantity in ${unitLabel}`}
-          >
-            <button
-              type="button"
-              aria-label="Decrease quantity"
-              className="w-9 h-9 flex items-center justify-center text-green-700 active:bg-green-50 flex-shrink-0"
-              onClick={() => setQuantity((q) => bumpMeasureQuantity(unit, q, unit === "pcs" ? -QTY_STEP_PCS : -QTY_STEP_G_ML))}
-            >
-              <Minus className="w-4 h-4" strokeWidth={2.5} />
-            </button>
-            <input
-              type="number"
-              inputMode="decimal"
-              min={unit === "pcs" ? QTY_MIN_PCS : QTY_MIN_G_ML}
-              step="any"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className="flex-1 min-w-0 w-full text-center border-x border-green-100 outline-none text-sm bg-white py-1.5"
-              style={{ fontSize: "16px" }}
-              aria-label={`Quantity for ${item.name}`}
-            />
-            <span className="text-xs font-semibold text-gray-500 pr-1.5 flex-shrink-0">{unitLabel}</span>
-            <button
-              type="button"
-              aria-label="Increase quantity"
-              className="w-9 h-9 flex items-center justify-center text-green-700 active:bg-green-50 flex-shrink-0"
-              onClick={() => setQuantity((q) => bumpMeasureQuantity(unit, q, unit === "pcs" ? QTY_STEP_PCS : QTY_STEP_G_ML))}
-            >
-              <Plus className="w-4 h-4" strokeWidth={2.5} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            aria-label={
-              selected
-                ? `Update ${item.name} to ${quantity || "?"} ${unitLabel}`
-                : `Add ${quantity || "?"} ${unitLabel} ${item.name}`
-            }
-            onClick={(e) => onAddWithMeasure?.(item, { unit, quantity }, e)}
-            className={`flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center font-bold text-lg ml-auto ${
-              selected
+          <span
+            aria-hidden="true"
+            className={`flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center font-bold text-lg ${selected
                 ? "bg-green-600 text-white"
                 : "bg-green-50 text-green-700 border-2 border-green-300"
-            }`}
+              }`}
           >
-            +
-          </button>
-        </div>
-      </div>
-    );
+            {selected ? <Check className="w-4 h-4" /> : "+"}
+          </span>
+        </button>
+        );
   }
 
-  return (
-    <button
-      type="button"
-      onClick={(e) => onToggle(item, e)}
-      className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 border-2 transition-colors text-left ${
-        selected ? "bg-orange-50 border-orange-400" : "bg-white border-gray-200 hover:border-orange-300"
-      }`}
-    >
-      <div className={`flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-        selected ? "bg-orange-500 border-orange-500" : "border-gray-300"
-      }`}>
-        {selected && <Check className="w-3 h-3 text-white" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className={`text-sm font-medium truncate ${selected ? "text-orange-800" : "text-gray-800"}`}>{labelName}</p>
-        <p className="text-xs text-gray-400 mt-0.5">
-          {portion ? <span>{portion} · </span> : null}
-          {item.calories ?? "?"} kcal
-        </p>
-      </div>
-    </button>
-  );
+        if (mealBuilder) {
+    const unitLabel = unit === "pcs" ? "pcs" : unit;
+        // Live preview: 1 pcs → 135 kcal, 2 pcs → 270; always from 1-piece base.
+        const preview = previewMeasureNutrition(item, {unit, quantity});
+        return (
+        <div
+          className={`w-full rounded-xl px-3 py-2.5 border-2 transition-colors ${selected ? "bg-green-50 border-green-500" : "bg-white border-gray-200"
+            }`}
+        >
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0 pr-1">
+              <p className={`text-sm font-medium leading-snug line-clamp-2 break-words ${selected ? "text-green-900" : "text-gray-800"}`}>
+                {labelName}
+              </p>
+              <p className="text-xs text-gray-400 mt-0.5 leading-snug">
+                {preview.portionLabel ? <span>{preview.portionLabel} · </span> : null}
+                {preview.calories ?? item.calories ?? "?"} kcal
+                {preview.protein != null && preview.protein > 0
+                  ? ` · ${preview.protein}g protein`
+                  : (item.protein && unit !== "pcs" ? ` · ${item.protein}g protein` : "")}
+              </p>
+            </div>
+            {selected && (
+              <button
+                type="button"
+                onClick={() => onRemove?.(item)}
+                aria-label={`Remove ${item.name}`}
+                className="flex-shrink-0 w-8 h-8 rounded-full bg-green-600 text-white flex items-center justify-center"
+              >
+                <Check className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 mt-2 w-full">
+            {/* Piece foods: pcs only — no g/ml radios. Others: g + ml. */}
+            {units.length > 1 && (
+              <div
+                className="flex items-center gap-2.5 flex-shrink-0"
+                role="radiogroup"
+                aria-label={`Unit for ${item.name}`}
+              >
+                {units.map((option) => {
+                  const active = unit === option;
+                  const label = option === "pcs" ? "pcs" : option;
+                  return (
+                    <label
+                      key={option}
+                      className="inline-flex items-center gap-1 cursor-pointer select-none"
+                    >
+                      <input
+                        type="radio"
+                        name={`measure-unit-${item.name}`}
+                        value={option}
+                        checked={active}
+                        onChange={() => {
+                          setUnit(option);
+                          if (option === "pcs") setQuantity("1");
+                          else if (unit === "pcs") {
+                            setQuantity(String(defaultMeasureForItem({ ...item, unit: option }).quantity));
+                          }
+                        }}
+                        className="sr-only"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border-2 ${active ? "border-green-600 bg-white" : "border-gray-300 bg-white"
+                          }`}
+                      >
+                        {active && <span className="h-1.5 w-1.5 rounded-full bg-green-600" />}
+                      </span>
+                      <span className={`text-xs font-medium ${active ? "text-gray-900" : "text-gray-600"}`}>
+                        {label}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {unit === "pcs" && units.length === 1 && (
+              <span className="text-xs font-semibold text-gray-600 flex-shrink-0">pcs</span>
+            )}
+
+            <div
+              className="flex items-center h-9 flex-1 min-w-[7.5rem] rounded-lg border border-green-200 bg-white overflow-hidden"
+              role="group"
+              aria-label={`Quantity in ${unitLabel}`}
+            >
+              <button
+                type="button"
+                aria-label="Decrease quantity"
+                className="w-9 h-9 flex items-center justify-center text-green-700 active:bg-green-50 flex-shrink-0"
+                onClick={() => setQuantity((q) => bumpMeasureQuantity(unit, q, unit === "pcs" ? -QTY_STEP_PCS : -QTY_STEP_G_ML))}
+              >
+                <Minus className="w-4 h-4" strokeWidth={2.5} />
+              </button>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={unit === "pcs" ? QTY_MIN_PCS : QTY_MIN_G_ML}
+                step="any"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                className="flex-1 min-w-0 w-full text-center border-x border-green-100 outline-none text-sm bg-white py-1.5"
+                style={{ fontSize: "16px" }}
+                aria-label={`Quantity for ${item.name}`}
+              />
+              <span className="text-xs font-semibold text-gray-500 pr-1.5 flex-shrink-0">{unitLabel}</span>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                className="w-9 h-9 flex items-center justify-center text-green-700 active:bg-green-50 flex-shrink-0"
+                onClick={() => setQuantity((q) => bumpMeasureQuantity(unit, q, unit === "pcs" ? QTY_STEP_PCS : QTY_STEP_G_ML))}
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.5} />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              aria-label={
+                selected
+                  ? `Update ${item.name} to ${quantity || "?"} ${unitLabel}`
+                  : `Add ${quantity || "?"} ${unitLabel} ${item.name}`
+              }
+              onClick={(e) => onAddWithMeasure?.(item, { unit, quantity }, e)}
+              className={`flex-shrink-0 w-9 h-9 rounded-full flex items-center justify-center font-bold text-lg ml-auto ${selected
+                  ? "bg-green-600 text-white"
+                  : "bg-green-50 text-green-700 border-2 border-green-300"
+                }`}
+            >
+              +
+            </button>
+          </div>
+        </div>
+        );
+  }
+
+        return (
+        <button
+          type="button"
+          onClick={(e) => onToggle(item, e)}
+          className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 border-2 transition-colors text-left ${selected ? "bg-orange-50 border-orange-400" : "bg-white border-gray-200 hover:border-orange-300"
+            }`}
+        >
+          <div className={`flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center ${selected ? "bg-orange-500 border-orange-500" : "border-gray-300"
+            }`}>
+            {selected && <Check className="w-3 h-3 text-white" />}
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className={`text-sm font-medium truncate ${selected ? "text-orange-800" : "text-gray-800"}`}>{labelName}</p>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {portion ? <span>{portion} · </span> : null}
+              {item.calories ?? "?"} kcal
+            </p>
+          </div>
+        </button>
+        );
 };
 
-const MacroField = ({ label, value, onChange, placeholder, required, span }) => (
-  <div className={span ? "col-span-2" : ""}>
-    <label className="block text-xs font-semibold text-gray-600 mb-1">
-      {label} {required && <span className="text-red-500">*</span>}
-    </label>
-    <input
-      type="text"
-      inputMode="decimal"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:border-orange-400 focus:outline-none text-sm"
-      style={{ fontSize: "16px" }}
-    />
-  </div>
-);
+        const MacroField = ({label, value, onChange, placeholder, required, span}) => (
+        <div className={span ? "col-span-2" : ""}>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">
+            {label} {required && <span className="text-red-500">*</span>}
+          </label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={placeholder}
+            className="w-full px-3 py-2.5 border-2 border-gray-200 rounded-xl focus:border-orange-400 focus:outline-none text-sm"
+            style={{ fontSize: "16px" }}
+          />
+        </div>
+        );
 
-export default SmartFoodSearchModal;
+        export default SmartFoodSearchModal;

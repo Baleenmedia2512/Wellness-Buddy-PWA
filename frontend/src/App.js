@@ -3354,6 +3354,11 @@ function WellnessValleyApp() {
     [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus, popHistoryToMain],
   );
 
+  const handleBcmCardSaved = useCallback(() => {
+    setHeaderProfileKey((k) => k + 1);
+    setBmrUpdateKey((k) => k + 1);
+  }, []);
+
   const headerNavCallbacks = useMemo(() => ({
     onShowHome: () => navigateTo("home"),
     onShowEvents: () => navigateTo("events"),
@@ -8875,11 +8880,8 @@ function WellnessValleyApp() {
               user={user}
               tabVisitKey={tabVisitKeys.counselling ?? 0}
               refreshKey={bodyParamsRefreshKey}
-              onCardSaved={() => {
-                setHeaderProfileKey((k) => k + 1);
-                setBmrUpdateKey((k) => k + 1);
-              }}
-              onBack={() => navigateTo("home")}
+              onCardSaved={handleBcmCardSaved}
+              onBack={headerNavCallbacks.onShowHome}
             />
           </Suspense>
         </div>
@@ -9049,7 +9051,7 @@ function WellnessValleyApp() {
               }}
               userRole={userRole}
               tabVisitKey={tabVisitKeys.testimonials ?? 0}
-              onBack={() => navigateTo("home")}
+              onBack={headerNavCallbacks.onShowHome}
             />
           </Suspense>
         </div>

@@ -795,6 +795,7 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
     title = "Wellness Valley",
     text = "",
     fileName = "wellness-valley.jpg",
+    onWebGestureExpired = null,
   } = options;
 
   const dataUrlCheck = validateShareDataUrl(dataUrl);
@@ -895,6 +896,14 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
         webErr?.message?.toLowerCase().includes("cancel");
       if (isCanceled) {
         debugLog("ℹ️ User cancelled web share");
+        return true;
+      }
+      if (
+        webErr?.name === "NotAllowedError"
+        && typeof onWebGestureExpired === "function"
+      ) {
+        debugLog("⚠️ Web share user gesture expired — delegating to ready prompt");
+        onWebGestureExpired();
         return true;
       }
       console.warn("⚠️ Cached web share failed, falling back to blob pipeline:", webErr);
