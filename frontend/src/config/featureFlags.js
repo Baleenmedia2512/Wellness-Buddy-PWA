@@ -179,7 +179,7 @@ const REGISTRY = Object.freeze({
     envKey: 'REACT_APP_FF_MEAL_BUILDER',
     storageKey: 'ff.meal-builder',
     defaultEnabled: true,
-    description: 'Meal Builder multi-add tray + sheet + voice insert in SmartFoodSearchModal.',
+    description: 'Meal Builder multi-add tray + sheet in SmartFoodSearchModal (voice disabled).',
   },
 
   // ADR-0013 — Community ID create / co-sponsor via 24h sponsor OTP on Profile.

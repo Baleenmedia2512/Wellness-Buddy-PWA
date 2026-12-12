@@ -15,6 +15,7 @@ import {
   getDailyWellnessScoreCached,
   seedDailyWellnessScoreCache,
 } from './dailyWellnessScoreCache';
+import { seedWellnessScoreShareBaseline } from './wellnessScoreShareBaseline';
 
 export { shouldSkipWellnessScoreRefresh } from '../domain/skipWellnessScoreRefresh';
 
@@ -22,7 +23,12 @@ export async function refreshDailyWellnessScoreNow({ userId, date, apiBaseUrl })
   if (userId == null || !date) return null;
   try {
     const score = await fetchDailyWellnessScore({ userId, date, apiBaseUrl });
-    if (score) seedDailyWellnessScoreCache(userId, date, score);
+    if (score) {
+      seedDailyWellnessScoreCache(userId, date, score);
+      if (score.shareBaseline) {
+        seedWellnessScoreShareBaseline(userId, score.shareBaseline);
+      }
+    }
     return score;
   } catch {
     return null;
@@ -81,5 +87,9 @@ export async function ensureDailyWellnessScoreForShare({
     date,
     apiBaseUrl,
   });
-  return fresh || getDailyWellnessScoreCached(id, date);
+  const resolved = fresh || getDailyWellnessScoreCached(id, date);
+  if (resolved?.shareBaseline) {
+    seedWellnessScoreShareBaseline(id, resolved.shareBaseline);
+  }
+  return resolved;
 }

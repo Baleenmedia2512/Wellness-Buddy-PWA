@@ -1,6 +1,6 @@
 // src/components/SmartFoodSearchModal.js
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { X, Search, Check, ShoppingCart, Minus, Plus, Mic } from "lucide-react";
+import { X, Search, Check, ShoppingCart, Minus, Plus /* , Mic */ } from "lucide-react";
 import {
   dedupeSearchBuckets,
 } from "../domain/nutritionFields";
@@ -11,15 +11,16 @@ import {
   isPieceCountableFood,
   previewMeasureNutrition,
 } from "../domain/foodMeasureUnits";
-import { measureFromVoiceMatch } from "../domain/matchVoiceFoodCandidates";
+// Voice food logging disabled/hidden (food & target nutrition) — also keeps Play Store / App Store free of unused mic/speech usage.
+// import { measureFromVoiceMatch } from "../domain/matchVoiceFoodCandidates";
 import { isFlagEnabled } from "../../../config/featureFlags";
 import FloatingMealTray from "./meal-builder/FloatingMealTray";
 import MealBuilderSheet from "./meal-builder/MealBuilderSheet";
 import MealBowlIcon from "./meal-builder/MealBowlIcon";
 import CustomFoodEntryForm from "./meal-builder/CustomFoodEntryForm";
 import FlyToMealAnimation from "./meal-builder/FlyToMealAnimation";
-import VoiceFoodReviewPanel from "./meal-builder/VoiceFoodReviewPanel";
-import VoiceFoodBubbles from "./meal-builder/VoiceFoodBubbles";
+// import VoiceFoodReviewPanel from "./meal-builder/VoiceFoodReviewPanel";
+// import VoiceFoodBubbles from "./meal-builder/VoiceFoodBubbles";
 import FoodLanguageSettingsDropdown from "./meal-builder/FoodLanguageSettingsDropdown";
 import { rectCenter, resolveFlyTargetPoint } from "./meal-builder/flyToMeal.geometry";
 import {
@@ -32,8 +33,8 @@ import { fetchFoodSuggestions } from "../services/foodSuggestionsApi";
 import { fetchDrySaladSuggestions } from "../services/drySaladSuggestionsApi";
 import { createCustomFood } from "../services/nutritionKnowledge.api";
 import { clearFoodSearchCache } from "../services/foodCorrection/correctionApi";
-import { resolveVoiceFoodMatches } from "../services/resolveVoiceFoodMatches";
-import useFoodVoiceInput from "../hooks/useFoodVoiceInput";
+// import { resolveVoiceFoodMatches } from "../services/resolveVoiceFoodMatches";
+// import useFoodVoiceInput from "../hooks/useFoodVoiceInput";
 import { buildCustomMealItem, shouldOfferCustomFoodAdd } from "../domain/customFood";
 import {
   filterSuggestionsAgainstSelected,
@@ -130,16 +131,17 @@ const SmartFoodSearchModal = ({
   const [oftenWith, setOftenWith] = useState([]);
   const [usualCombo, setUsualCombo] = useState([]);
   const [drySaladSlot, setDrySaladSlot] = useState(null);
-  const [voiceTranscript, setVoiceTranscript] = useState("");
-  const [voiceEntries, setVoiceEntries] = useState([]);
-  const [voiceResolving, setVoiceResolving] = useState(false);
-  const [voiceReplacingId, setVoiceReplacingId] = useState(null);
-  const [voiceSessionActive, setVoiceSessionActive] = useState(false);
+  // Voice input state disabled/hidden for food & target nutrition:
+  // const [voiceTranscript, setVoiceTranscript] = useState("");
+  // const [voiceEntries, setVoiceEntries] = useState([]);
+  // const [voiceResolving, setVoiceResolving] = useState(false);
+  // const [voiceReplacingId, setVoiceReplacingId] = useState(null);
+  // const [voiceSessionActive, setVoiceSessionActive] = useState(false);
   const [foodLangId, setFoodLangId] = useState(() => readStoredFoodUiLangId());
-  const voiceAbortRef = useRef(null);
-  const voiceReplacingIdRef = useRef(null);
-  const voiceProcessedNamesRef = useRef(new Set());
-  voiceReplacingIdRef.current = voiceReplacingId;
+  // const voiceAbortRef = useRef(null);
+  // const voiceReplacingIdRef = useRef(null);
+  // const voiceProcessedNamesRef = useRef(new Set());
+  // voiceReplacingIdRef.current = voiceReplacingId;
   const foodUiLang = resolveFoodUiLang(foodLangId);
   const foodLangIdRef = useRef(foodLangId);
   foodLangIdRef.current = foodLangId;
@@ -177,6 +179,7 @@ const SmartFoodSearchModal = ({
     addToastTimerRef.current = setTimeout(() => setAddToast(""), 2800);
   }, []);
 
+  /* Voice food logging disabled/hidden for food & target nutrition:
   const clearVoiceReview = useCallback(() => {
     if (voiceAbortRef.current) {
       voiceAbortRef.current.abort();
@@ -390,32 +393,16 @@ const SmartFoodSearchModal = ({
       setVoiceSessionActive(false);
     },
   });
+  */
 
   const handleFoodLangChange = useCallback((next) => {
     const lang = resolveFoodUiLang(next?.id || next);
     setFoodLangId(lang.id);
     storeFoodUiLangId(lang.id);
     showAddToast(`Language: ${lang.nativeName}`);
-    // Restart mic with new speech language if currently listening.
-    if (voiceListening || voiceSessionActive) {
-      cancelVoice();
-      setVoiceTranscript("");
-      setSearchQuery("");
-      setVoiceSessionActive(true);
-      requestAnimationFrame(() => {
-        setVoiceStatus(`Listening (${lang.nativeName})… keep speaking`);
-        startVoice();
-      });
-    }
-  }, [
-    voiceListening,
-    voiceSessionActive,
-    cancelVoice,
-    startVoice,
-    setVoiceStatus,
-    showAddToast,
-  ]);
+  }, [showAddToast]);
 
+  /* Voice handlers disabled/hidden:
   const handleVoiceMicClick = useCallback(() => {
     if (!voiceSupported) {
       showAddToast("Voice not available in this browser");
@@ -458,6 +445,7 @@ const SmartFoodSearchModal = ({
       showAddToast(`Selected ${ready.map((e) => e.item.name).join(", ")}`);
     }
   }, [voiceEntries, autoAddMatchedFood, showAddToast]);
+  */
 
   // Adding a food no longer auto-scrolls the page — the user stays where they are.
   const spawnFlyToMeal = useCallback((sourceEl, foodName) => {
@@ -521,8 +509,8 @@ const SmartFoodSearchModal = ({
     setOftenWith([]);
     setAddToast("");
     setError("");
-    clearVoiceReview();
-    stopVoice();
+    // clearVoiceReview();
+    // stopVoice();
     resetManualForm();
     saveStartedRef.current = false;
 
@@ -727,7 +715,7 @@ const SmartFoodSearchModal = ({
 
   /** Legacy toggle (flag OFF): add/remove without measure UI. */
   const handleToggleItem = (item, event) => {
-    if (applyVoicePickToSlot(item)) return;
+    // if (applyVoicePickToSlot(item)) return;
     const prev = selectedItemsRef.current;
     const exists = prev.some((s) => s.name === item.name);
     if (exists) {
@@ -741,7 +729,7 @@ const SmartFoodSearchModal = ({
 
   /** Meal builder: add (or replace) with chosen g / ml / pcs quantity. */
   const handleAddWithMeasure = useCallback((item, measure, event) => {
-    if (applyVoicePickToSlot(item)) return;
+    // if (applyVoicePickToSlot(item)) return;
     const measured = applyFoodMeasure(item, measure);
     const selectable = toSelectableItem(measured);
     const prev = selectedItemsRef.current;
@@ -755,7 +743,7 @@ const SmartFoodSearchModal = ({
         ? `Added ${qty} ${item.name}`
         : `Added ${qty}${unit} ${item.name}`,
     );
-  }, [showAddToast, spawnFlyToMeal, applyVoicePickToSlot]);
+  }, [showAddToast, spawnFlyToMeal]);
 
   const handleQuantityChange = (name, rawValue) => {
     const qty = parseFloat(rawValue);
@@ -860,8 +848,8 @@ const SmartFoodSearchModal = ({
     setShowManualForm(false);
     setSelectedItems([]);
     setError("");
-    clearVoiceReview();
-    stopVoice();
+    // clearVoiceReview();
+    // stopVoice();
     resetManualForm();
     onClose();
   };
@@ -924,6 +912,7 @@ const SmartFoodSearchModal = ({
       isSearching,
     });
 
+  /* Voice UI disabled/hidden for food & target nutrition:
   const pendingVoiceEntries = voiceEntries.filter(
     (e) => e.status === "ambiguous" || e.status === "unmatched" || e.status === "error",
   );
@@ -935,6 +924,7 @@ const SmartFoodSearchModal = ({
     || voiceResolving
     || bubblePendingEntries.length > 0
     || (voiceSessionActive && selectedItems.length > 0);
+  */
 
   // Keep search on the same page while the inline custom-food panel is open.
   const searchBar = !showManualForm && (
@@ -947,7 +937,7 @@ const SmartFoodSearchModal = ({
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder={catalogMode ? "Search target nutrition…" : "Search for food..."}
-          className="w-full pl-9 pr-[5.5rem] py-3 border-2 border-gray-200 focus:border-green-500 rounded-xl outline-none text-sm bg-white transition-colors"
+          className="w-full pl-9 pr-10 py-3 border-2 border-gray-200 focus:border-green-500 rounded-xl outline-none text-sm bg-white transition-colors"
           style={{ fontSize: "16px" }}
           aria-label="Search for food"
         />
@@ -970,6 +960,7 @@ const SmartFoodSearchModal = ({
               <X className="w-4 h-4" />
             </button>
           )}
+          {/* Voice mic button disabled/hidden for food & target nutrition:
           <button
             type="button"
             onClick={handleVoiceMicClick}
@@ -996,8 +987,10 @@ const SmartFoodSearchModal = ({
           >
             <Mic className="w-4 h-4" />
           </button>
+          */}
         </div>
       </div>
+      {/* Voice listening/transcript/bubbles UI disabled/hidden:
       {voiceListening && (
         <p className="text-xs px-1 text-red-600 font-medium" role="status" aria-live="polite">
           {voiceStatus || `Listening (${foodUiLang.nativeName})… keep speaking, tap mic to stop`}
@@ -1026,10 +1019,12 @@ const SmartFoodSearchModal = ({
           }}
         />
       )}
+      */}
     </div>
   );
 
-  // Needs-match panel lives in the scroll body (not sticky header) so long lists scroll.
+  // Needs-match panel disabled/hidden along with voice food logging.
+  /*
   const voicePendingPanel = pendingVoiceEntries.length > 0 ? (
     <VoiceFoodReviewPanel
       transcript={voiceTranscript}
@@ -1072,6 +1067,7 @@ const SmartFoodSearchModal = ({
       }}
     />
   ) : null;
+  */
 
   const renderFoodRows = (items, keyPrefix, mealBuilder) =>
     items.map((item) => (
@@ -1174,7 +1170,7 @@ const SmartFoodSearchModal = ({
         )}
 
         <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-3 ${hasSelected ? "pb-40" : ""}`}>
-          {voicePendingPanel}
+          {/* {voicePendingPanel} */}
 
           {/* Search / library first so typing stays near the search bar. */}
           {hasTypedQuery && renderCatalogResults(true)}
@@ -1434,7 +1430,7 @@ const SmartFoodSearchModal = ({
 
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 space-y-2.5">
               {searchBar}
-              {voicePendingPanel}
+              {/* {voicePendingPanel} */}
 
           {hasTypedQuery && renderCatalogResults(false)}
 

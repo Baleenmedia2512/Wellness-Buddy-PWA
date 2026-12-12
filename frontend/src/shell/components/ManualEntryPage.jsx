@@ -4,6 +4,7 @@
  * Otherwise the user picks Log-as (Food / Weight / …). Diary re-classify stays manual.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Dumbbell,
   Loader2,
@@ -456,6 +457,27 @@ export default function ManualEntryPage({
     }
   };
 
+  // Native APK awaits DB write + fresh Wellness Score before WhatsApp share;
+  // Web fires exit() immediately inside the Save gesture so navigator.share
+  // does not expire with NotAllowedError while DB requests are in flight.
+  const runPersistAndExit = async ({ persist, errorMessage, exitMeta }) => {
+    if (Capacitor.isNativePlatform()) {
+      let wellnessScore = null;
+      try {
+        wellnessScore = await persist();
+      } catch (err) {
+        onToast?.(err?.message || errorMessage);
+        return;
+      }
+      await exit({ ...exitMeta, wellnessScore });
+      return;
+    }
+    void persist().catch((err) => {
+      onToast?.(err?.message || errorMessage);
+    });
+    await exit(exitMeta);
+  };
+
   /** Close classify — optionally discard a new capture (not when opened from Diary). */
   const handleCloseWithoutLog = () => {
     if (closingWithoutLog) return;
@@ -478,31 +500,27 @@ export default function ManualEntryPage({
   };
 
   const saveFoodAnalysis = async (analysisResult, toastMsg, activityCaption = null) => {
-    // Await diary promote + today's score before share so WhatsApp shows the
-    // increased Wellness Score (not the pre-save total still in cache).
+    // Native: await diary promote + today's score before share so WhatsApp shows
+    // the increased Wellness Score. Web: keep navigator.share in Save gesture.
     onToast?.(toastMsg);
-    let wellnessScore = null;
-    try {
-      const result = await promoteUnknownToFood({
-        captureId,
-        viewerUserId: userId,
-        analysisResult,
-        originalCapturedAt: originalCapturedAt || null,
-      });
-      seedMealAfterPromotion({
-        ownerUserId: userId,
-        result,
-        analysisResult,
-        capturedAt: originalCapturedAt || null,
-      });
-      wellnessScore = await refreshAfterPersist('manual-log-persisted');
-    } catch (err) {
-      onToast?.(err?.message || "Couldn't save — check Diary.");
-      return;
-    }
-    await exit({
-      ...(activityCaption ? { activityCaption } : {}),
-      wellnessScore,
+    await runPersistAndExit({
+      errorMessage: "Couldn't save — check Diary.",
+      exitMeta: activityCaption ? { activityCaption } : {},
+      persist: async () => {
+        const result = await promoteUnknownToFood({
+          captureId,
+          viewerUserId: userId,
+          analysisResult,
+          originalCapturedAt: originalCapturedAt || null,
+        });
+        seedMealAfterPromotion({
+          ownerUserId: userId,
+          result,
+          analysisResult,
+          capturedAt: originalCapturedAt || null,
+        });
+        return refreshAfterPersist('manual-log-persisted');
+      },
     });
   };
 
@@ -973,29 +991,24 @@ export default function ManualEntryPage({
     setActiveForm(null);
     onToast?.('Food saved to Diary');
 
-    let wellnessScore = null;
-    try {
-      const result = await promoteUnknownToFood({
-        captureId,
-        viewerUserId: userId,
-        analysisResult: analysis,
-        originalCapturedAt: originalCapturedAt || null,
-      });
-      seedMealAfterPromotion({
-        ownerUserId: userId,
-        result,
-        analysisResult: analysis,
-        capturedAt: originalCapturedAt || null,
-      });
-      wellnessScore = await refreshAfterPersist('manual-food-persisted');
-    } catch (err) {
-      onToast?.(err?.message || "Couldn't save food — check Diary.");
-      return;
-    }
-
-    await exit({
-      ...(activityCaption ? { activityCaption } : {}),
-      wellnessScore,
+    await runPersistAndExit({
+      errorMessage: "Couldn't save food — check Diary.",
+      exitMeta: activityCaption ? { activityCaption } : {},
+      persist: async () => {
+        const result = await promoteUnknownToFood({
+          captureId,
+          viewerUserId: userId,
+          analysisResult: analysis,
+          originalCapturedAt: originalCapturedAt || null,
+        });
+        seedMealAfterPromotion({
+          ownerUserId: userId,
+          result,
+          analysisResult: analysis,
+          capturedAt: originalCapturedAt || null,
+        });
+        return refreshAfterPersist('manual-food-persisted');
+      },
     });
   };
 
@@ -1010,31 +1023,28 @@ export default function ManualEntryPage({
     setActiveForm(null);
     onToast?.('Weight saved to Diary');
 
-    let wellnessScore = null;
-    try {
-      await saveWeight({
-        userId: uid,
-        weightValue,
-        unit: unit || 'kg',
-        bmr,
-        captureId: capId,
-        imageBase64ToSave: img,
-      });
-      wellnessScore = await refreshAfterPersist('manual-weight-persisted');
-    } catch (err) {
-      onToast?.(err?.message || "Couldn't save weight — check Diary.");
-      return;
-    }
-
-    await exit({
-      activityCaption: buildDiaryShareSuffix('weight', {
-        previousWeight,
-        currentWeight: weightValue,
-        idealWeight: pickIdealWeightKg(weightValue, idealRange),
-      }),
-      currentMarathonDay0Weight: weightValue,
-      shareImage: img,
-      wellnessScore,
+    await runPersistAndExit({
+      errorMessage: "Couldn't save weight — check Diary.",
+      exitMeta: {
+        activityCaption: buildDiaryShareSuffix('weight', {
+          previousWeight,
+          currentWeight: weightValue,
+          idealWeight: pickIdealWeightKg(weightValue, idealRange),
+        }),
+        currentMarathonDay0Weight: weightValue,
+        shareImage: img,
+      },
+      persist: async () => {
+        await saveWeight({
+          userId: uid,
+          weightValue,
+          unit: unit || 'kg',
+          bmr,
+          captureId: capId,
+          imageBase64ToSave: img,
+        });
+        return refreshAfterPersist('manual-weight-persisted');
+      },
     });
   };
 
@@ -1046,27 +1056,24 @@ export default function ManualEntryPage({
     setActiveForm(null);
     onToast?.('Activity saved to Diary');
 
-    let wellnessScore = null;
-    try {
-      await saveLog({
-        userId: uid,
-        platform: source || 'Smartwatch',
-        topic: `Calories Burned: ${caloriesBurned} kcal`,
-        captureId: capId,
-        imageBase64: img,
-      });
-      wellnessScore = await refreshAfterPersist('manual-workout-persisted');
-    } catch (err) {
-      onToast?.(err?.message || "Couldn't save activity — check Diary.");
-      return;
-    }
-
-    await exit({
-      activityCaption: buildDiaryShareSuffix('workout', {
-        caloriesBurned,
-      }),
-      shareImage: img,
-      wellnessScore,
+    await runPersistAndExit({
+      errorMessage: "Couldn't save activity — check Diary.",
+      exitMeta: {
+        activityCaption: buildDiaryShareSuffix('workout', {
+          caloriesBurned,
+        }),
+        shareImage: img,
+      },
+      persist: async () => {
+        await saveLog({
+          userId: uid,
+          platform: source || 'Smartwatch',
+          topic: `Calories Burned: ${caloriesBurned} kcal`,
+          captureId: capId,
+          imageBase64: img,
+        });
+        return refreshAfterPersist('manual-workout-persisted');
+      },
     });
   };
 
@@ -1131,28 +1138,25 @@ export default function ManualEntryPage({
     setActiveForm(null);
     onToast?.('Education saved to Diary');
 
-    let wellnessScore = null;
-    try {
-      await saveLog({
-        userId: uid,
-        platform,
-        topic,
-        captureId: capId,
-        imageBase64: img,
-      });
-      wellnessScore = await refreshAfterPersist('manual-education-persisted');
-    } catch (err) {
-      onToast?.(err?.message || "Couldn't save education — check Diary.");
-      return;
-    }
-
-    await exit({
-      activityCaption: buildDiaryShareSuffix('education', {
-        platform,
-        session: topic,
-      }),
-      shareImage: img,
-      wellnessScore,
+    await runPersistAndExit({
+      errorMessage: "Couldn't save education — check Diary.",
+      exitMeta: {
+        activityCaption: buildDiaryShareSuffix('education', {
+          platform,
+          session: topic,
+        }),
+        shareImage: img,
+      },
+      persist: async () => {
+        await saveLog({
+          userId: uid,
+          platform,
+          topic,
+          captureId: capId,
+          imageBase64: img,
+        });
+        return refreshAfterPersist('manual-education-persisted');
+      },
     });
   };
 
@@ -1161,22 +1165,26 @@ export default function ManualEntryPage({
     imageBase64: habitImage,
     shareImage,
   }) => {
-    // Save + score immediately; coach gets email with Reject (no OTP).
-    await saveGoodHabit({
-      userId,
-      captureId,
-      habitType,
-      notes: '',
-      imageBase64: habitImage,
-      clientTimestamp: null,
-    });
     setActiveForm(null);
-    const wellnessScore = await refreshAfterPersist('manual-good-habit-persisted');
-    onToast?.('Sent to coach — score updated');
-    await exit({
-      activityCaption: buildDiaryShareSuffix('good-habit', { habitType }),
-      shareImage: shareImage || habitImage || imageBase64,
-      wellnessScore,
+    await runPersistAndExit({
+      errorMessage: "Couldn't save good habit — check Diary.",
+      exitMeta: {
+        activityCaption: buildDiaryShareSuffix('good-habit', { habitType }),
+        shareImage: shareImage || habitImage || imageBase64,
+      },
+      persist: async () => {
+        await saveGoodHabit({
+          userId,
+          captureId,
+          habitType,
+          notes: '',
+          imageBase64: habitImage,
+          clientTimestamp: null,
+        });
+        const wellnessScore = await refreshAfterPersist('manual-good-habit-persisted');
+        onToast?.('Sent to coach — score updated');
+        return wellnessScore;
+      },
     });
   };
 

@@ -167,7 +167,7 @@ function buildShareText({
   });
 }
 
-const FoodDetailModal = ({ payload, capturedAt, onClose, onDelete, ownerUserId = null, shareUser = null }) => {
+const FoodDetailModal = ({ payload, capturedAt, onClose, onDelete, ownerUserId = null, shareUser = null, timezoneIana = null }) => {
   const [isSharing, setIsSharing] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
 
@@ -253,6 +253,7 @@ const FoodDetailModal = ({ payload, capturedAt, onClose, onDelete, ownerUserId =
         title: foodName,
         shareText,
         shareUser,
+        ...(timezoneIana ? { timezoneIana } : {}),
         fallbackImageSrc: src,
         fileName: `wellness-${activityType}-${Date.now()}.jpg`,
       });

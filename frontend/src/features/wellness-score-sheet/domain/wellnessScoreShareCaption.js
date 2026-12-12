@@ -63,3 +63,62 @@ export function advanceWellnessScoreBaseline(state, ymd, earned) {
     delta: current - state.last,
   };
 }
+
+function normalizeShareBaselineCandidate(candidate, ymd) {
+  if (!candidate || typeof candidate !== 'object' || candidate.ymd !== ymd) {
+    return null;
+  }
+  const last = candidate.last == null || candidate.last === ''
+    ? NaN
+    : Math.round(Number(candidate.last));
+  if (!Number.isFinite(last)) return null;
+  const prevRaw = candidate.prev == null || candidate.prev === ''
+    ? NaN
+    : Math.round(Number(candidate.prev));
+  const prev = Number.isFinite(prevRaw) ? prevRaw : null;
+  const sharedAtRaw = candidate.sharedAt == null || candidate.sharedAt === ''
+    ? NaN
+    : Number(candidate.sharedAt);
+  const sharedAt = Number.isFinite(sharedAtRaw) && sharedAtRaw > 0 ? sharedAtRaw : null;
+  return {
+    ymd,
+    last,
+    prev,
+    ...(sharedAt != null ? { sharedAt } : {}),
+  };
+}
+
+/**
+ * Merge local-device and DB share baselines for one IST/business date.
+ * Keeps whichever post is newer by sharedAt; when timestamps tie or are missing
+ * on legacy entries, avoids dropping a known `prev` for the same `last`.
+ *
+ * @param {object|null|undefined} localState
+ * @param {object|null|undefined} remoteState
+ * @param {string} ymd
+ * @returns {{ ymd: string, last: number, prev: number|null, sharedAt?: number }|null}
+ */
+export function mergeWellnessScoreShareBaseline(localState, remoteState, ymd) {
+  if (!ymd) return null;
+  const local = normalizeShareBaselineCandidate(localState, ymd);
+  const remote = normalizeShareBaselineCandidate(remoteState, ymd);
+  if (!local) return remote;
+  if (!remote) return local;
+
+  const localTs = local.sharedAt ?? 0;
+  const remoteTs = remote.sharedAt ?? 0;
+  if (remoteTs > localTs) {
+    if (remote.last === local.last && remote.prev == null && local.prev != null) {
+      return { ...remote, prev: local.prev };
+    }
+    return remote;
+  }
+  if (localTs > remoteTs) {
+    if (local.last === remote.last && local.prev == null && remote.prev != null) {
+      return { ...local, prev: remote.prev };
+    }
+    return local;
+  }
+  if (remote.prev != null && local.prev == null) return remote;
+  return local;
+}

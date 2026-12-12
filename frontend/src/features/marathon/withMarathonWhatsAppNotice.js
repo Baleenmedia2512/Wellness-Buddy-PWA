@@ -10,7 +10,10 @@ import {
 import { getDeviceTimezoneIana } from '../../shared/utils/deviceTimezone';
 import storage from '../../shared/lib/storage';
 import { isFlagEnabled } from '../../config/featureFlags';
-import { readNumericDbUserId } from '../../shared/services/numericDbUserId';
+import {
+  parseNumericDbUserId,
+  readNumericDbUserId,
+} from '../../shared/services/numericDbUserId';
 import {
   getMarathonCalendarState,
   resolveMarathonToday,
@@ -27,7 +30,10 @@ import { getCachedProfile } from '../user/services/user.api';
 import { refreshMarathonWeightComparisonCache } from '../weight/services/weight.api';
 import { getDailyWellnessScoreCached } from '../wellness-score-sheet/services/dailyWellnessScoreCache';
 import { formatWellnessScoreWhatsAppNoticeLines } from '../wellness-score-sheet/domain/wellnessScoreShareCaption';
-import { resolveWellnessScoreShareDelta } from '../wellness-score-sheet/services/wellnessScoreShareBaseline';
+import {
+  resolveWellnessScoreShareDelta,
+  seedWellnessScoreShareBaseline,
+} from '../wellness-score-sheet/services/wellnessScoreShareBaseline';
 
 /**
  * Profile IANA when set; otherwise the device timezone (same as DetoxDayReminder).
@@ -347,14 +353,27 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
   // otherwise fall back to today's cache (may be briefly stale right after a log).
   let wellnessScoreLines = [];
   if (includeWellnessScore && isFlagEnabled('ff.wellness-score-sheet')) {
-    const scoreUserId = readNumericDbUserId(user);
-    const scoreDate = todayBusinessDate(
+    const explicitUserId = (ymdOrOptions && typeof ymdOrOptions === 'object')
+      ? parseNumericDbUserId(ymdOrOptions.userId)
+      : null;
+    const fallbackScoreDate = todayBusinessDate(
       tz,
       now instanceof Date ? now : new Date(),
     );
+    let scoreUserId = readNumericDbUserId(user)
+      || explicitUserId
+      || parseNumericDbUserId(wellnessScore?.userId);
     const score = wellnessScore
-      || getDailyWellnessScoreCached(scoreUserId, scoreDate);
-    // Arrow + points vs the member's previous post (same IST day).
+      || getDailyWellnessScoreCached(scoreUserId, fallbackScoreDate);
+    scoreUserId = scoreUserId || parseNumericDbUserId(score?.userId);
+    const rawScoreDate = score?.date ? String(score.date) : '';
+    const scoreDate = /^\d{4}-\d{2}-\d{2}$/.test(rawScoreDate)
+      ? rawScoreDate
+      : fallbackScoreDate;
+    if (score?.shareBaseline && scoreUserId != null) {
+      seedWellnessScoreShareBaseline(scoreUserId, score.shareBaseline);
+    }
+    // Arrow + points vs the member's previous post (same business day).
     const scoreDelta = resolveWellnessScoreShareDelta(
       scoreUserId,
       scoreDate,

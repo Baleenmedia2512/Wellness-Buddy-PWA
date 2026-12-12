@@ -1,5 +1,5 @@
 /**
- * Gear menu for Manual Food Log language (voice + display).
+ * Gear menu for Manual Food Log display language.
  * Persists via foodUiLang localStorage — English stays canonical in the DB.
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -78,7 +78,7 @@ export default function FoodLanguageSettingsDropdown({ langId, onChange }) {
             <div className="px-3 py-2.5 border-b border-green-100 bg-green-50 rounded-t-xl">
               <p className="text-xs font-bold text-green-800 uppercase tracking-wide">Food language</p>
               <p className="text-[11px] text-green-700 mt-0.5">
-                Voice + labels. Foods still save in English.
+                Food labels. Foods still save in English.
               </p>
             </div>
             <ul className="py-1">

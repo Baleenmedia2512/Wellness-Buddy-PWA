@@ -71,3 +71,29 @@ export function validateAdminConfigPut(body) {
     parameters: body.parameters,
   };
 }
+
+export function validatePostShareBaseline(body) {
+  const userIdRaw = body?.userId;
+  if (userIdRaw == null || userIdRaw === '') {
+    throw new ValidationError(400, 'userId is required');
+  }
+  const uid = Number.parseInt(String(userIdRaw), 10);
+  if (!Number.isFinite(uid) || uid <= 0) {
+    throw new ValidationError(400, 'userId must be a positive integer');
+  }
+  const dateRaw = body?.date;
+  if (dateRaw != null && dateRaw !== '' && !DATE_YMD_RE.test(String(dateRaw))) {
+    throw new ValidationError(400, 'date must be YYYY-MM-DD');
+  }
+  const date = dateRaw && DATE_YMD_RE.test(String(dateRaw)) ? String(dateRaw) : null;
+  const earnedRaw = body?.earned;
+  const earnedNum = earnedRaw == null || earnedRaw === '' ? NaN : Number(earnedRaw);
+  if (!Number.isFinite(earnedNum) || earnedNum < 0) {
+    throw new ValidationError(400, 'earned must be a non-negative number');
+  }
+  return {
+    userId: String(uid),
+    date,
+    earned: Math.round(earnedNum),
+  };
+}

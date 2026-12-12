@@ -218,6 +218,8 @@ import { DuplicateFoodModal } from "./features/nutrition";
 import { UserProfileModal } from "./features/user";
 import { UserProfilePage, ProfilePageErrorBoundary } from "./features/user";
 import PremiumSuccessHost from "./features/payments/components/PremiumSuccessHost";
+import PremiumExpiryBanner from "./features/payments/components/PremiumExpiryBanner";
+import usePremiumStatus from "./features/payments/hooks/usePremiumStatus";
 import { handlePremiumDeepLinkReturn } from "./features/payments/services/premiumStatus";
 import { CompleteProfilePage } from "./features/user";
 import { FieldCollectionHost } from "./features/field-collection";
@@ -1183,6 +1185,14 @@ function WellnessValleyApp() {
   // DB nav page matrix for current user (null = fail-open / not loaded)
   const [navAccessPages, setNavAccessPages] = useState(null);
   const navAccessPagesRef = useRef(null);
+  const homePremiumUserId =
+    user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const {
+    daysLeft: homePremiumDaysLeft,
+    expiresAtDisplay: homePremiumExpiresAtDisplay,
+    showExpiryWarning: showHomePremiumExpiryWarning,
+    refresh: refreshHomePremiumStatus,
+  } = usePremiumStatus(homePremiumUserId);
 
   // Nutrition centers map state (for all users)
   const [showNutritionCentersMap, setShowNutritionCentersMap] = useState(false);
@@ -9892,6 +9902,15 @@ function WellnessValleyApp() {
                           navigateTo("events");
                         }}
                       />
+                      {showHomePremiumExpiryWarning ? (
+                        <PremiumExpiryBanner
+                          daysLeft={homePremiumDaysLeft}
+                          expiresAtDisplay={homePremiumExpiresAtDisplay}
+                          userId={homePremiumUserId}
+                          onPremiumCheck={refreshHomePremiumStatus}
+                          allowedPages={navAccessPages}
+                        />
+                      ) : null}
                       <DetoxDayReminder user={user} />
                     </div>
                   </div>
