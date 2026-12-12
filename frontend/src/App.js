@@ -9178,7 +9178,7 @@ function WellnessValleyApp() {
         <Header {...sharedHeaderNavProps} activePage="repository" />
         <div className="ios-scroll-body">
           <Suspense
-            fallback={<LoadingSpinner message="Loading Repository..." />}
+            fallback={<LoadingSpinner message="Loading Library..." />}
           >
             <RepositoryNavPage
               userId={user?.id || user?.UserId || user?.userId || null}

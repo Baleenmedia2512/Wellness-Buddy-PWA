@@ -185,7 +185,7 @@ export default function RepositoryPage({ userId }) {
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       if (!silent) {
-        setError(err?.message || 'Could not load Repository');
+        setError(err?.message || 'Could not load Library');
         setFiles([]);
       }
     } finally {
@@ -384,7 +384,7 @@ export default function RepositoryPage({ userId }) {
     return (
       <div className="mx-auto max-w-lg px-4 py-6">
         <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Repository is not available right now.
+          Library is not available right now.
         </p>
       </div>
     );
@@ -394,7 +394,7 @@ export default function RepositoryPage({ userId }) {
     return (
       <div className="mx-auto max-w-lg px-4 py-6">
         <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Sign in to open Repository.
+          Sign in to open Library.
         </p>
       </div>
     );
@@ -404,7 +404,7 @@ export default function RepositoryPage({ userId }) {
     <div className="mx-auto max-w-2xl px-3 pb-24 pt-3">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Repository</h1>
+          <h1 className="text-xl font-semibold text-slate-900">Library</h1>
           {meta ? (
             <p className="mt-1 text-xs text-teal-800">
               Your space: {formatBytes(meta.usedBytes)} / {formatBytes(meta.quotaBytes)}

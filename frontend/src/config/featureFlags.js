@@ -325,7 +325,7 @@ const REGISTRY = Object.freeze({
     envKey: 'REACT_APP_FF_REPOSITORY',
     storageKey: 'ff.repository',
     defaultEnabled: true,
-    description: 'Repository nav: shared materials list/download; admin upload (100 MB pool).',
+    description: 'Library nav: shared materials list/download; admin upload (100 MB pool).',
   },
 });
 

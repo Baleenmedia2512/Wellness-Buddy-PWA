@@ -232,8 +232,8 @@ const AppNavTabs = React.memo(function AppNavTabs({
           iconClass="text-teal-700"
           labelActiveClass="text-teal-900"
           labelClass="text-teal-800"
-          label="Repository"
-          ariaLabel="Repository"
+          label="Library"
+          ariaLabel="Library"
         />
       )}
       {createEventEnabled && allow('event-check-in') && (
