@@ -1,4 +1,6 @@
 import React from 'react';
+import { isFlagEnabled } from '../../../config/featureFlags';
+import { canAccessNavPage } from '../../nav-page-access/domain/navAccess.rules.js';
 import GoPremiumButton from './GoPremiumButton';
 import { buildPremiumExpiryBannerLabel } from '../domain/premiumExpiryBanner.rules';
 
@@ -12,7 +14,13 @@ export default function PremiumExpiryBanner({
   onPremiumCheck,
   allowedPages = null,
 }) {
-  const label = buildPremiumExpiryBannerLabel({ daysLeft, expiresAtDisplay });
+  const canRecharge = isFlagEnabled('ff.go-premium')
+    && canAccessNavPage(allowedPages, 'go-premium');
+  const label = buildPremiumExpiryBannerLabel({
+    daysLeft,
+    expiresAtDisplay,
+    showRechargePrompt: canRecharge,
+  });
 
   return (
     <div

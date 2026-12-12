@@ -32,4 +32,15 @@ describe('premium expiry banner label', () => {
       'Your current plan expires in 1 day. Please recharge.',
     );
   });
+
+  it('omits recharge prompt when checkout is hidden', () => {
+    assert.equal(
+      buildPremiumExpiryBannerLabel({
+        daysLeft: 1,
+        expiresAtDisplay: '13 Dec 2026, 10:19 AM',
+        showRechargePrompt: false,
+      }),
+      'Your current plan expires in 1 day (13 Dec 2026, 10:19 AM).',
+    );
+  });
 });

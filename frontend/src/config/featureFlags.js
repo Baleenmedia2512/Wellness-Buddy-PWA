@@ -229,19 +229,13 @@ const REGISTRY = Object.freeze({
 
 
   // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
+  // Default OFF while Cashfree is under review. Set REACT_APP_FF_GO_PREMIUM=true
+  // or localStorage 'ff.go-premium'='true' to re-enable checkout.
   'ff.go-premium': {
     envKey: 'REACT_APP_FF_GO_PREMIUM',
     storageKey: 'ff.go-premium',
-    defaultEnabled: true,
+    defaultEnabled: false,
     description: 'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
-  },
-
-  // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
-  'ff.go-premium': {
-    envKey:         'REACT_APP_FF_GO_PREMIUM',
-    storageKey:     'ff.go-premium',
-    defaultEnabled: true,
-    description:    'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
   },
 
   // Create Event — event form plus update, delete, postpone, and cancel.

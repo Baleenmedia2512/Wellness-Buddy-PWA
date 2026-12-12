@@ -50,12 +50,52 @@ describe('ReportAccessBanner', () => {
     view.unmount();
   });
 
-  it('opens the payment page after the trial ends', () => {
-    const view = renderBanner({ access: 'ended', userId: '42', onPremiumCheck: async () => false });
-    expect(document.body.textContent).toMatch(/Premium plan/);
-    expect(document.body.textContent).not.toMatch(/Please recharge/);
-    expect(view.container.querySelector('button[aria-label="Recharge Premium"]')).toBeNull();
+  it('shows a Free trial ends button instead of payment when checkout is disabled', () => {
+    window.localStorage.removeItem('ff.go-premium');
+    let left = false;
+    const view = renderBanner({
+      centered: true,
+      featureName: 'Reports',
+      access: 'ended',
+      userId: '42',
+      onLeave: () => { left = true; },
+      onPremiumCheck: async () => false,
+    });
+    const button = view.container.querySelector('button[aria-label="Free trial ends"]');
+    expect(button).not.toBeNull();
+    expect(button.textContent).toMatch(/Free trial ends/);
+    expect(document.body.textContent).not.toMatch(/Pay Now|Premium plan|Please recharge/);
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(left).toBe(true);
     view.unmount();
+  });
+
+  it('shows compact Free trial ends banner when not centered and checkout is disabled', () => {
+    window.localStorage.removeItem('ff.go-premium');
+    const view = renderBanner({
+      centered: false,
+      access: 'ended',
+      userId: '42',
+    });
+    const button = view.container.querySelector('button[aria-label="Free trial ends"]');
+    expect(button).not.toBeNull();
+    expect(view.container.textContent).toMatch(/free trial has ended/i);
+    view.unmount();
+  });
+
+  it('opens the payment page after the trial ends when checkout is enabled', () => {
+    window.localStorage.setItem('ff.go-premium', 'true');
+    try {
+      const view = renderBanner({ access: 'ended', userId: '42', onPremiumCheck: async () => false });
+      expect(document.body.textContent).toMatch(/Premium plan/);
+      expect(document.body.textContent).not.toMatch(/Please recharge/);
+      expect(view.container.querySelector('button[aria-label="Recharge Premium"]')).toBeNull();
+      view.unmount();
+    } finally {
+      window.localStorage.removeItem('ff.go-premium');
+    }
   });
 
   it('asks to fill Community Position and opens profile', () => {
