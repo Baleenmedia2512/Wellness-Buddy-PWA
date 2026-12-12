@@ -68,12 +68,18 @@ describe('advanceWellnessScoreBaseline', () => {
     assert.equal(second.delta, -20);
   });
 
-  it('rebuilding the caption for the same post keeps the same comparison', () => {
+  it('subsequent post with unchanged score clears previous arrow and shows only current score', () => {
     const first = advanceWellnessScoreBaseline(null, DAY, 552);
     const second = advanceWellnessScoreBaseline(first.state, DAY, 592);
-    const rebuilt = advanceWellnessScoreBaseline(second.state, DAY, 592);
-    assert.equal(rebuilt.delta, 40);
-    assert.deepEqual(rebuilt.state, second.state);
+    assert.equal(second.delta, 40);
+
+    const thirdSameScore = advanceWellnessScoreBaseline(second.state, DAY, 592);
+    assert.equal(thirdSameScore.delta, null);
+    assert.deepEqual(thirdSameScore.state, { ymd: DAY, last: 592, prev: 592 });
+    assert.deepEqual(
+      formatWellnessScoreWhatsAppNoticeLines(592, 1000, thirdSameScore.delta),
+      ['*Wellness Score*', '592 / 1000'],
+    );
   });
 
   it('a new IST day starts fresh: no arrow on the first post', () => {

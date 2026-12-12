@@ -66,6 +66,7 @@ export function resolveWellnessScoreShareDelta(
       !previous
       || previous.ymd !== state.ymd
       || Math.round(Number(previous.last)) !== state.last
+      || (previous.prev ?? null) !== (state.prev ?? null)
     ),
   );
   if (state) {

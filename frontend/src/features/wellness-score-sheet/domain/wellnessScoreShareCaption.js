@@ -37,7 +37,7 @@ export function formatWellnessScoreWhatsAppNoticeLines(earned, possible, delta =
  * Baseline for "change since previous post".
  * State is per member: { ymd, last, prev }.
  * - New IST day (or no state): no comparison, the first post of the day has no arrow.
- * - Same score as last time: keep the same comparison (the caption can be rebuilt for one post).
+ * - Same score as last time: no new score change — hide previous arrow and show only current score.
  * - Different score: the old `last` becomes the previous post's score.
  *
  * @param {{ ymd: string, last: number, prev: number|null }|null|undefined} state
@@ -55,8 +55,10 @@ export function advanceWellnessScoreBaseline(state, ymd, earned) {
     return { state: { ymd, last: current, prev: null }, delta: null };
   }
   if (state.last === current) {
-    const prev = Number.isFinite(state.prev) ? state.prev : null;
-    return { state, delta: prev == null ? null : current - prev };
+    return {
+      state: { ymd, last: current, prev: current },
+      delta: null,
+    };
   }
   return {
     state: { ymd, last: current, prev: state.last },

@@ -60,13 +60,18 @@ describe('wellnessScoreShareBaseline cross-device + fallback identity', () => {
     });
   });
 
-  test('does not re-post baseline when rebuilding caption with unchanged score', () => {
+  test('clears previous arrow on next share with unchanged score and stops re-posting baseline', () => {
     const ymd = '2026-12-12';
     seedWellnessScoreShareBaseline('279', { ymd, last: 405, prev: 366, sharedAt: 1000 });
     expect(resolveWellnessScoreShareDelta('279', ymd, 418, { nowMs: 2000 })).toBe(13);
     expect(global.fetch).toHaveBeenCalledTimes(1);
 
-    expect(resolveWellnessScoreShareDelta('279', ymd, 418, { nowMs: 3000 })).toBe(13);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    // Next share with no score increase: do not show previous ⬆️ 13 arrow.
+    expect(resolveWellnessScoreShareDelta('279', ymd, 418, { nowMs: 3000 })).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+
+    // Further share with same score stays plain with no extra DB write.
+    expect(resolveWellnessScoreShareDelta('279', ymd, 418, { nowMs: 4000 })).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });

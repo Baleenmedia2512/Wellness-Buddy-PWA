@@ -29,7 +29,10 @@ describe('wellness-score share-baseline domain', () => {
     assert.deepEqual(second, { last: 418, prev: 405, changed: true });
 
     const repeat = computeNextShareBaseline({ existingLast: second.last, existingPrev: second.prev, earned: 418 });
-    assert.deepEqual(repeat, { last: 418, prev: 405, changed: false });
+    assert.deepEqual(repeat, { last: 418, prev: 418, changed: true });
+
+    const settled = computeNextShareBaseline({ existingLast: repeat.last, existingPrev: repeat.prev, earned: 418 });
+    assert.deepEqual(settled, { last: 418, prev: 418, changed: false });
   });
 
   it('formats DB baseline state with timestamp', () => {

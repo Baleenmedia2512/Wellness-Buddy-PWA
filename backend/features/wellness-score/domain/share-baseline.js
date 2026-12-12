@@ -51,7 +51,10 @@ export function computeNextShareBaseline({
     return { last: current, prev: null, changed: true };
   }
   if (last === current) {
-    return { last, prev, changed: false };
+    if (prev === current) {
+      return { last, prev, changed: false };
+    }
+    return { last, prev: current, changed: true };
   }
   return { last: current, prev: last, changed: true };
 }
