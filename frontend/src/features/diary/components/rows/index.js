@@ -20,6 +20,8 @@ import { createPortal, flushSync } from 'react-dom';
 import { Smartphone, GraduationCap, HelpCircle, Share2, ArrowUp, ArrowDown, Star } from 'lucide-react';
 import { useSwipeToDelete } from '../../../../shared/hooks/useSwipeToDelete';
 import { parseAnalysisData, getMealCategory } from '../../../nutrition/services/nutritionDashboard/analysisHelpers';
+import { formatBilingualFoodList } from '../../../nutrition/domain/foodTranslations';
+import useViewerFoodLang from '../../../nutrition/hooks/useViewerFoodLang';
 import { captureAndShare, composeBrandedShareCaption } from '../../../../shared/utils/shareUtils';
 import {
   ensureMarathonWeightComparisonForShare,
@@ -330,8 +332,12 @@ export function FoodRow({
   } = presentation;
   const isWater = activityType === DIARY_FOOD_ACTIVITY.WATER;
   const isAfresh = activityType === DIARY_FOOD_ACTIVITY.AFRESH;
-  const showNutritionShare = !isWater && !isAfresh;
   const foodItems = Array.isArray(foodData.detailedItems) ? foodData.detailedItems : [];
+  const viewerLangId = useViewerFoodLang();
+  const displayMealName = (isWater || isAfresh)
+    ? mealName
+    : (formatBilingualFoodList(foodItems.length > 0 ? foodItems : mealName, viewerLangId) || mealName);
+  const showNutritionShare = !isWater && !isAfresh;
   const shareMealName = foodItems
     .map((item) => String(item?.name || '').trim())
     .filter(Boolean)
@@ -471,7 +477,7 @@ export function FoodRow({
         <Thumb {...thumb} fallback={thumbFallback} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <h4 className="font-semibold text-gray-900 truncate">{mealName}</h4>
+            <h4 className="font-semibold text-gray-900 truncate">{displayMealName}</h4>
             {showMealBadge && meal && (
               <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${meal.cls}`}>
                 {meal.label}

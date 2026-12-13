@@ -6,6 +6,8 @@ import { X, Minus, Plus } from 'lucide-react';
 import { FoodThumb } from './FoodThumb';
 import MealBowlIcon from './MealBowlIcon';
 import { saveMealLabel } from './FloatingMealTray';
+import { formatBilingualFoodName } from '../../domain/foodTranslations';
+import useViewerFoodLang from '../../hooks/useViewerFoodLang';
 
 /** Half-serving steps: 0.5, 1, 1.5, … */
 const QTY_STEP = 0.5;
@@ -32,6 +34,7 @@ export default function MealBuilderSheet({
   onQuantityChange,
   plainQuantity = false,
 }) {
+  const viewerLangId = useViewerFoodLang();
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
@@ -127,7 +130,7 @@ export default function MealBuilderSheet({
                   <FoodThumb name={item.name} size="sm" className="flex-shrink-0 mt-0.5" />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-gray-800 break-words leading-snug">
-                      {item.name}
+                      {formatBilingualFoodName(item, viewerLangId)}
                       {servingLabel ? (
                         <span className="font-medium text-gray-500"> — {servingLabel}</span>
                       ) : null}

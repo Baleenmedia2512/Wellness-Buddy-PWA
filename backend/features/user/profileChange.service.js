@@ -178,9 +178,15 @@ export async function requestProfileChangeOtp(input = {}) {
     profileIntro = {};
   }
 
+  const { loadEffectiveInitialWeightForGating } = await import('./profile.service.js');
+  const existingInitial = await loadEffectiveInitialWeightForGating(
+    user.UserId,
+    profileIntro?.herbalifeJoinedOn,
+  );
   const existing = existingSnapshotFromUser(user, {
     profileIntro,
     hasProfileImage: Boolean(user.ProfileImage),
+    initialWeight: existingInitial?.weightKg ?? null,
   });
   const incoming = extractGatedIncoming(pendingProfile);
   const requireOtpForFirstFill = isFirstFillProfileOtpActive({
@@ -396,9 +402,15 @@ export async function applyApprovedProfileChange({
     } catch {
       existingIntro = {};
     }
+    const { loadEffectiveInitialWeightForGating } = await import('./profile.service.js');
+    const existingInitial = await loadEffectiveInitialWeightForGating(
+      freshUser.UserId,
+      existingIntro?.herbalifeJoinedOn,
+    );
     const existing = existingSnapshotFromUser(freshUser, {
       profileIntro: existingIntro,
       hasProfileImage: Boolean(freshUser.ProfileImage),
+      initialWeight: existingInitial?.weightKg ?? null,
     });
     const incoming = extractGatedIncoming(patch);
     const stillMissing = classifyProfileGatedChanges({

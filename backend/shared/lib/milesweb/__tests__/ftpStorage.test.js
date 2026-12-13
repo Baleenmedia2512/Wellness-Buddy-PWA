@@ -3,9 +3,15 @@
  */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs/promises';
+import os from 'os';
+import path from 'path';
 import {
+  getNginxAccelRedirectPath,
+  localFileStat,
   mileswebObjectExists,
   mileswebPathCandidates,
+  putMileswebObjectFromFile,
   readMileswebObject,
   rememberMileswebObject,
   forgetMileswebObject,
@@ -198,5 +204,104 @@ describe('ftpStorage concurrency, transient retry, and error caching', () => {
     const bytes = await readMileswebObject(key, { clientFactory, retryDelayMs: 0 });
     assert.equal(attempts, 2);
     assert.equal(bytes?.toString('utf8'), 'jpeg-bytes');
+  });
+});
+
+describe('local dedicated-server disk mode', () => {
+  const envKeys = [
+    'MILESWEB_LOCAL_UPLOAD_DIR',
+    'NGINX_ACCEL_REDIRECT_PREFIX',
+  ];
+  const prev = {};
+  let rootDir;
+
+  beforeEach(async () => {
+    envKeys.forEach((k) => { prev[k] = process.env[k]; });
+    rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-local-store-'));
+    process.env.MILESWEB_LOCAL_UPLOAD_DIR = rootDir;
+    process.env.NGINX_ACCEL_REDIRECT_PREFIX = '/_internal_uploads';
+  });
+
+  afterEach(async () => {
+    envKeys.forEach((k) => {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    });
+    if (rootDir) await fs.rm(rootDir, { recursive: true, force: true });
+  });
+
+  it('moves temp upload atomically to disk and builds X-Accel-Redirect path', async () => {
+    const tmpFile = path.join(rootDir, 'upload.tmp');
+    await fs.writeFile(tmpFile, 'pdf-content-bytes');
+    const key = 'repository/42/sample123.pdf';
+    forgetMileswebObject(key);
+
+    const res = await putMileswebObjectFromFile({ key, tempFilePath: tmpFile });
+    assert.equal(res.key, key);
+    assert.equal(res.sizeBytes, 17);
+
+    const stat = await localFileStat(key);
+    assert.equal(stat?.size, 17);
+    assert.equal(
+      getNginxAccelRedirectPath(key),
+      '/_internal_uploads/repository/42/sample123.pdf',
+    );
+  });
+});
+
+describe('split mode: repository local + avatars FTP', () => {
+  const envKeys = [
+    'MILESWEB_LOCAL_UPLOAD_DIR',
+    'REPOSITORY_LOCAL_UPLOAD_DIR',
+    'MILESWEB_FTP_HOST',
+    'MILESWEB_FTP_USER',
+    'MILESWEB_FTP_PASSWORD',
+    'MILESWEB_FTP_UPLOAD_ROOT',
+  ];
+  const prev = {};
+  let repoDir;
+
+  beforeEach(async () => {
+    envKeys.forEach((k) => { prev[k] = process.env[k]; });
+    repoDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wb-repo-only-'));
+    delete process.env.MILESWEB_LOCAL_UPLOAD_DIR;
+    process.env.REPOSITORY_LOCAL_UPLOAD_DIR = repoDir;
+    process.env.MILESWEB_FTP_HOST = 'spectrum.herosite.pro';
+    process.env.MILESWEB_FTP_USER = 'ftp-user';
+    process.env.MILESWEB_FTP_PASSWORD = 'ftp-pass';
+    process.env.MILESWEB_FTP_UPLOAD_ROOT = '.';
+  });
+
+  afterEach(async () => {
+    envKeys.forEach((k) => {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    });
+    if (repoDir) await fs.rm(repoDir, { recursive: true, force: true });
+  });
+
+  it('stores repository/* on local disk while avatars/* still check FTP', async () => {
+    const tmpFile = path.join(repoDir, 'upload.tmp');
+    await fs.writeFile(tmpFile, 'repo-bytes');
+    const repoKey = 'repository/99/doc123.pdf';
+    forgetMileswebObject(repoKey);
+
+    await putMileswebObjectFromFile({ key: repoKey, tempFilePath: tmpFile });
+    assert.equal((await localFileStat(repoKey))?.size, 10);
+
+    const avatarKey = 'avatars/99/dp123.jpg';
+    forgetMileswebObject(avatarKey);
+    assert.equal(await localFileStat(avatarKey), null);
+
+    let ftpCalled = false;
+    const ok = await mileswebObjectExists(avatarKey, {
+      clientFactory: () => ({
+        async access() {},
+        async size() { ftpCalled = true; return 1234; },
+        close() {},
+      }),
+    });
+    assert.equal(ftpCalled, true);
+    assert.equal(ok, true);
   });
 });

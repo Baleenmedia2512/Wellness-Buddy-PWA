@@ -1,12 +1,13 @@
-﻿/**
+/**
  * Activity Report Validators
  */
 import { ValidationError } from '../../shared/lib/ValidationError.js';
 import { normalizeActivityReportAttendance } from './domain/activity-report.attendance.js';
 import { normalizeActivityReportPagination } from './domain/activity-report.pagination.js';
+import { parseOptionalActivityReportLabelId } from './activity-report-labels.validators.js';
 
-const VALID_ACTIVITY_TYPES = new Set(['bootstrap', 'summary', 'member-summary', 'weight', 'education', 'breakfast', 'lunch', 'dinner', 'water', 'calories']);
-const VALID_DETAIL_ACTIVITIES = new Set(['weight', 'education', 'breakfast', 'lunch', 'dinner', 'water', 'calories']);
+const VALID_ACTIVITY_TYPES = new Set(['bootstrap', 'summary', 'member-summary', 'attendance', 'weight', 'education', 'breakfast', 'lunch', 'dinner', 'water', 'calories']);
+const VALID_DETAIL_ACTIVITIES = new Set(['attendance', 'weight', 'education', 'breakfast', 'lunch', 'dinner', 'water', 'calories']);
 const VALID_DATE_RANGES = new Set(['today', 'yesterday', 'last7days', 'last30days', 'custom']);
 const VALID_ROLES = new Set(['admin', 'coach', 'member', 'developer']);
 const VALID_TEAM_SCOPES = new Set(['mine', 'direct', 'full']);
@@ -76,6 +77,7 @@ export function validateActivityReport(query) {
   const attendanceStatus = normalizeActivityReportAttendance(query.attendanceStatus);
 
   const pagination = normalizeActivityReportPagination(query);
+  const labelId = parseOptionalActivityReportLabelId(query.labelId);
 
   return {
     userId,
@@ -88,6 +90,7 @@ export function validateActivityReport(query) {
     teamScope,
     includeRecords,
     attendanceStatus,
+    labelId,
     ...pagination,
   };
 }

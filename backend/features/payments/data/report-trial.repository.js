@@ -1,6 +1,6 @@
 /**
  * One free report-detail trial per member. StartedAt is UTC.
- * The table is created on first use.
+ * The table is created on first use, matching premium_orders_table.
  */
 import { getPrisma } from '../../../shared/lib/prisma.js';
 import logger from '../../../shared/lib/logger.js';

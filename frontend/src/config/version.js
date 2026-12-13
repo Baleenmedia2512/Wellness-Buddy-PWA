@@ -74,33 +74,40 @@
 
 export const APP_VERSION = {
   // Current version number (displayed to users)
-  // App Store marketing for this iOS release is 3.5.8; X-App-Version matches.
-  VERSION: '3.5.8',
+  // App Store marketing for this iOS release is 3.6.0; X-App-Version matches.
+  VERSION: '3.6.0',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 91,
+  VERSION_CODE: 93,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store upload (3.5.6 build 90). 91/92 were prior local builds.
-  IOS_BUILD_NUMBER: 94,
+  // Must be > last App Store upload (3.5.9 build 95).
+  IOS_BUILD_NUMBER: 96,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version  3.5.8',
+  RELEASE_NAME: 'Version 3.6.0',
 
   // Build date
-  BUILD_DATE: '2026-12-06',
+  BUILD_DATE: '2026-12-13',
 
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 91, versionName: '3.5.8' },
-    IOS: { buildNumber: 94, versionName: '3.5.8' },
+    ANDROID: { versionCode: 93, versionName: '3.6.0' },
+    IOS: { buildNumber: 96, versionName: '3.6.0' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.6.0 (iOS build 96) - 2026-12-13 [iOS]
+ *   🍎 App Store marketing version 3.6.0 build 96
+ *
+ * Version 3.5.9 (iOS build 95) - 2026-12-07 [iOS App Store Transporter]
+ *   🍎 App Store release — version 3.5.9 build 95
+ *   ⚠️ 3.5.9+: first-fill profile fields also need coach OTP (ADR-0018)
  *
  * Version 3.5.8 (iOS build 94) - 2026-12-06 [iOS App Store Transporter]
  *   🍎 App Store release — version 3.5.8 build 94
@@ -131,7 +138,7 @@ export const APP_VERSION = {
  *   🔒 App Store 5.1.2 — Contacts asked only at BCM save; usage string says not uploaded
  *
  * Version 3.5.7 (Code 88 / iOS build 86) - 2026-11-20 [ANDROID + iOS — not yet released]
- *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open on trial/site credits
+ *   ✨ Digital Portfolio — ₹399/yr per website slot (Cashfree); hub open without Premium
  *   ✨ Public coach page live-syncs profile about/title/photo + club media/location
  *
  * Version 3.5.6 (Code 87 / iOS build 85) - 2026-11-18 [ANDROID + iOS — not yet released]
@@ -544,6 +551,36 @@ export const APP_VERSION = {
 export const getVersionString = () => {
   return `v ${APP_VERSION.VERSION}`;
 };
+
+/**
+ * Resolve version & build number for `'android' | 'ios' | 'web'`.
+ * Falls back to `APP_VERSION.VERSION` / `VERSION_CODE` when a platform entry is unset.
+ *
+ * @param {string|null|undefined} platform
+ * @returns {{ version: string, versionCode: number }}
+ */
+export function getAppVersionForPlatform(platform) {
+  const p = String(platform || '').trim().toLowerCase();
+  if (p === 'android') {
+    return {
+      version: APP_VERSION.PLATFORMS?.ANDROID?.versionName || APP_VERSION.VERSION,
+      versionCode: APP_VERSION.PLATFORMS?.ANDROID?.versionCode ?? APP_VERSION.VERSION_CODE,
+    };
+  }
+  if (p === 'ios') {
+    return {
+      version: APP_VERSION.PLATFORMS?.IOS?.versionName || APP_VERSION.VERSION,
+      versionCode:
+        APP_VERSION.IOS_BUILD_NUMBER
+        ?? APP_VERSION.PLATFORMS?.IOS?.buildNumber
+        ?? APP_VERSION.VERSION_CODE,
+    };
+  }
+  return {
+    version: APP_VERSION.VERSION,
+    versionCode: APP_VERSION.VERSION_CODE,
+  };
+}
 
 // Helper function to get full version info
 export const getFullVersionInfo = () => {

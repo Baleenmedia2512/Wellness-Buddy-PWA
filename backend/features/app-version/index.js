@@ -13,4 +13,7 @@ export {
   resolveEffectiveMinVersion,
 } from './domain/version.rules.js';
 export { evaluateApiVersionEnforcement } from './domain/enforce-api.rules.js';
-export { loadVersionPolicyConfig } from './domain/version-policy.config.js';
+export {
+  loadVersionPolicyConfig,
+  resolvePolicyForPlatform,
+} from './domain/version-policy.config.js';

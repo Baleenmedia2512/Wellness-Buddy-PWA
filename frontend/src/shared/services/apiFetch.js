@@ -6,19 +6,25 @@
  * use version-gated behaviour.
  */
 import { getApiBaseUrl } from '../../config/api.config.js';
-import APP_VERSION from '../../config/version.js';
+import { getAppVersionForPlatform } from '../../config/version.js';
+import { getClientPlatform } from './appVersionPolicy.api.js';
 import { handlePossibleAppUpdateRequired } from './appVersionEnforce.client.js';
 
 export const APP_VERSION_HEADER = 'X-App-Version';
 export const APP_VERSION_CODE_HEADER = 'X-App-Version-Code';
+export const APP_PLATFORM_HEADER = 'X-App-Platform';
 
 /**
+ * @param {string|null} [platformOverride]
  * @returns {Record<string, string>}
  */
-export function getAppVersionHeaders() {
+export function getAppVersionHeaders(platformOverride = null) {
+  const platform = platformOverride || getClientPlatform();
+  const { version, versionCode } = getAppVersionForPlatform(platform);
   return {
-    [APP_VERSION_HEADER]: String(APP_VERSION.VERSION || ''),
-    [APP_VERSION_CODE_HEADER]: String(APP_VERSION.VERSION_CODE ?? ''),
+    [APP_VERSION_HEADER]: String(version || ''),
+    [APP_VERSION_CODE_HEADER]: String(versionCode ?? ''),
+    [APP_PLATFORM_HEADER]: String(platform || 'web'),
   };
 }
 

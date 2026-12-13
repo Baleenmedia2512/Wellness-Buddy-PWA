@@ -30,7 +30,7 @@ const { test, expect } = require('@playwright/test');
 // Base response we can merge overlays into
 const baseReportResponse = {
   success: true,
-  summary: { weight: 5, education: 10, breakfast: 2, lunch: 4, dinner: 1, water: 12, calories: 7 },
+  summary: { attendance: 14, weight: 5, education: 10, breakfast: 2, lunch: 4, dinner: 1, water: 12, calories: 7 },
   teamScopeCounts: { hasTeam: true, mine: 5, direct: 15, full: 41 },
   members: [],
   stats: {},
@@ -286,7 +286,7 @@ test.describe('Activity Report Module', () => {
     await expect(teamSelect(page).locator('option[value="full"]')).toHaveCount(1);
 
     await expect(categorySelect(page)).toBeVisible();
-    for (const value of ['weight', 'education', 'breakfast', 'lunch', 'dinner', 'water', 'calories']) {
+    for (const value of ['attendance', 'weight', 'education', 'breakfast', 'lunch', 'dinner', 'water', 'calories']) {
       await expect(categorySelect(page).locator(`option[value="${value}"]`)).toHaveCount(1);
     }
   });

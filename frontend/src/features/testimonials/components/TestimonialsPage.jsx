@@ -1,4 +1,4 @@
-﻿/**
+/**
  * TestimonialsPage.jsx
  * Top-level page for the testimonials feature.
  * Inline editing is now handled directly on the Mine card — no modal needed.
@@ -7,7 +7,7 @@
 import React, { useMemo, useState } from 'react';
 import CoachTestimonialsPage from './CoachTestimonialsPage';
 
-export default function TestimonialsPage({ user, tabVisitKey = 0 }) {
+const TestimonialsPage = React.memo(function TestimonialsPage({ user, tabVisitKey = 0 }) {
   const userId = user?.userId ?? user?.id ?? null;
   const userName = user?.userName || user?.displayName || user?.name || null;
   const profileImage = user?.profileImage || user?.photoURL || null;
@@ -39,4 +39,6 @@ export default function TestimonialsPage({ user, tabVisitKey = 0 }) {
       )}
     </div>
   );
-}
+});
+
+export default TestimonialsPage;

@@ -24,6 +24,7 @@ import CentrePhotoSlots from './CentrePhotoSlots';
 import CentreListingFields from './CentreListingFields';
 import { centreListingError, defaultOpeningHours, seatingCountError } from '../domain/centreListing.rules.js';
 import { apiFetch } from '../../../shared/services/apiFetch.js';
+import { getApiBaseUrl } from '../../../config/api.config';
 
 const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, forceComplete = false }) => {
   const [centerName, setCenterName] = useState('');
@@ -80,7 +81,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
   const searchBoxRef = useRef(null);
   const autocompleteRef = useRef(null);
 
-  const apiBaseUrl = process.env.REACT_APP_API_BASE_URL;
+  const apiBaseUrl = getApiBaseUrl();
   const GOOGLE_MAPS_API_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY || '';
 
   // Debounced centre name availability check
@@ -847,9 +848,10 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       }
       setApprovalSent(true);
       setCoachApproved(false);
-      setCoachOtp('');
       setCoachName(result.data?.coachName || '');
-      setSuccess(result.message || 'Sent for approval. OTP sent to your coach.');
+      setSuccess(
+        `Approval request sent to your coach${result.data?.coachName ? ` ${result.data.coachName}` : ''}. Once they approve from email, click Check Approval Status.`,
+      );
     } catch (err) {
       setError(err.message || 'Could not send the centre for approval');
     } finally {
@@ -857,12 +859,9 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
     }
   };
 
-  const handleCoachOtpChange = async (value) => {
-    const digits = String(value || '').replace(/\D/g, '').slice(0, 4);
-    setCoachOtp(digits);
-    setCoachApproved(false);
-    if (digits.length < 4) return;
+  const handleCheckApprovalStatus = async () => {
     setError(null);
+    setSuccess(null);
     setApprovalLoading(true);
     try {
       const userId = await resolveOwnerUserId();
@@ -870,17 +869,24 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
         apiBaseUrl,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'verify', userId, otp: digits }),
+        body: JSON.stringify({ action: 'status', userId }),
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Invalid OTP');
+        throw new Error(result.message || 'Could not check approval status');
       }
-      setCoachApproved(true);
-      setSuccess(result.message || 'Coach approved. You can register this centre now.');
+      if (result.data?.approved) {
+        setCoachApproved(true);
+        setSuccess('Coach approved. You can register this centre now.');
+      } else if (result.data?.rejected) {
+        setCoachApproved(false);
+        setApprovalSent(false);
+        setError('Your coach rejected the request. You can send a new request.');
+      } else {
+        setError('Waiting for your coach to approve from their email.');
+      }
     } catch (err) {
-      setCoachApproved(false);
-      setError(err.message || 'Invalid OTP');
+      setError(err.message || 'Could not check approval status');
     } finally {
       setApprovalLoading(false);
     }
@@ -1319,21 +1325,16 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
                 {approvalSent && (
                   <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-2">
                     <p className="text-sm text-blue-800">
-                      Sent for approval. OTP sent to your coach{coachName ? ` ${coachName}` : ''}.
+                      Approval request sent to your coach{coachName ? ` ${coachName}` : ''}. Once they approve from email, check status below.
                     </p>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={coachOtp}
-                      onChange={(e) => handleCoachOtpChange(e.target.value)}
-                      className="w-full px-4 py-2 border border-gray-300 rounded-lg tracking-widest text-center"
-                      placeholder="Enter 4-digit OTP"
-                      maxLength={4}
-                      aria-label="Coach approval OTP"
-                    />
-                    {approvalLoading && coachOtp.length === 4 && (
-                      <p className="text-xs text-gray-500">Checking OTP...</p>
-                    )}
+                    <TouchFeedbackButton
+                      type="button"
+                      onClick={handleCheckApprovalStatus}
+                      disabled={approvalLoading}
+                      className="w-full py-2 bg-white border border-blue-300 text-blue-700 text-sm font-medium rounded-lg hover:bg-blue-100 disabled:opacity-50"
+                    >
+                      {approvalLoading ? 'Checking...' : 'Check Approval Status'}
+                    </TouchFeedbackButton>
                   </div>
                 )}
               </div>

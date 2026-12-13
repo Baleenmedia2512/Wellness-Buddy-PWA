@@ -1,13 +1,13 @@
 /**
- * Fixed Digital Portfolio website price: base INR + GST.
+ * Fixed Digital Portfolio website price: base INR + GST (same GST helper pattern as Premium).
  * Env: PORTFOLIO_SITE_BASE_INR (default 399), PORTFOLIO_SITE_GST_RATE (default 0.18).
  */
 import {
-  DEFAULT_GST_RATE,
-  applyGst,
-  parseGstRate,
-  roundInrRupees,
-} from '../../payments/domain/gst.rules.js';
+  PREMIUM_GST_RATE,
+  applyPremiumGst,
+  parsePremiumGstRate,
+  roundPremiumRupees,
+} from '../../payments/domain/premiumPricing.rules.js';
 
 export const PORTFOLIO_SITE_BASE_INR_DEFAULT = 399;
 
@@ -17,7 +17,7 @@ export const PORTFOLIO_SITE_BASE_INR_DEFAULT = 399;
  */
 export function parsePortfolioSiteBaseInr(raw) {
   if (raw == null || String(raw).trim() === '') return PORTFOLIO_SITE_BASE_INR_DEFAULT;
-  const n = roundInrRupees(Number(raw));
+  const n = roundPremiumRupees(Number(raw));
   if (!Number.isFinite(n) || n < 1) return PORTFOLIO_SITE_BASE_INR_DEFAULT;
   return n;
 }
@@ -28,8 +28,8 @@ export function parsePortfolioSiteBaseInr(raw) {
  */
 export function resolvePortfolioSiteQuote(env = process.env) {
   const baseAmount = parsePortfolioSiteBaseInr(env.PORTFOLIO_SITE_BASE_INR);
-  const gstRate = parseGstRate(env.PORTFOLIO_SITE_GST_RATE) ?? DEFAULT_GST_RATE;
-  return applyGst(baseAmount, gstRate);
+  const gstRate = parsePremiumGstRate(env.PORTFOLIO_SITE_GST_RATE) ?? PREMIUM_GST_RATE;
+  return applyPremiumGst(baseAmount, gstRate);
 }
 
 /**

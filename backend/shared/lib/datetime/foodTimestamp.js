@@ -216,3 +216,37 @@ export function filterFoodRowsByCalendarDateRange(
     }
   });
 }
+
+/**
+ * Keep weight/education/exercise activity rows whose CreatedAt falls within
+ * [startDate, endDate] in `timezoneIana`, using {@link normalizeActivityCreatedAt}
+ * so driver-added `Z` on late-evening IST wall-clock rows does not leak into the next day.
+ *
+ * @param {object[]} rows
+ * @param {string} startDate - `YYYY-MM-DD` (inclusive)
+ * @param {string} endDate - `YYYY-MM-DD` (inclusive)
+ * @param {string} [timezoneIana=IANA_IST]
+ * @param {string} [column='CreatedAt']
+ * @returns {object[]}
+ */
+export function filterActivityRowsByCalendarDateRange(
+  rows,
+  startDate,
+  endDate,
+  timezoneIana = IANA_IST,
+  column = 'CreatedAt',
+) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  assertIanaTimezone(timezoneIana);
+  return rows.filter((row) => {
+    const raw = row?.[column];
+    if (raw == null) return false;
+    try {
+      const utcIso = normalizeActivityCreatedAt(raw);
+      const calendarYmd = timestampToCalendarYmd(utcIso, timezoneIana);
+      return calendarYmd >= startDate && calendarYmd <= endDate;
+    } catch {
+      return false;
+    }
+  });
+}

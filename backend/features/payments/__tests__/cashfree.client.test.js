@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { createCashfreeOrder } from '../data/cashfree.client.js';
 
 const payload = {
-  order_id: 'portfolio_site_1_test',
-  order_amount: 471,
+  order_id: 'premium_1_test',
+  order_amount: 199,
   order_currency: 'INR',
   customer_details: { customer_id: 'user_1', customer_phone: '9999999999' },
 };

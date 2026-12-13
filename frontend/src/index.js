@@ -1,12 +1,27 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+// Bundled Tamil web font so Tamil food names render (no tofu boxes) on every device.
+import '@fontsource/noto-sans-tamil/400.css';
+import '@fontsource/noto-sans-tamil/500.css';
+import '@fontsource/noto-sans-tamil/600.css';
+import '@fontsource/noto-sans-tamil/700.css';
 import WellnessValleyApp from './App';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { Capacitor } from '@capacitor/core';
 import { debugLog } from './shared/utils/logger.js';
 import { installNativeInputModeSync } from './shared/utils/nativeInputMode.js';
 import { installSelectAllOnTextFocus, installDisableNonEditableSelection } from './shared/utils/textSelectionFix.js';
+import { applyCachedPremiumTheme } from './features/payments/services/premiumStatus.js';
+
+// Paint Premium blue before the first screen, from the membership already on this phone.
+try {
+  if (typeof localStorage !== 'undefined' && localStorage.getItem('userSignedOut') !== 'true') {
+    const savedUserId = localStorage.getItem('dbUserId');
+    if (savedUserId) applyCachedPremiumTheme(savedUserId);
+  }
+} catch { /* private mode */ }
+
 // ✅ PERFORMANCE: Suppress all console output in production
 // In iOS WKWebView, every console.log bridges to native — very expensive
 if (process.env.NODE_ENV === 'production') {

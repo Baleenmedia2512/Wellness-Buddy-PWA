@@ -501,8 +501,8 @@ export function buildTransformationCardEmailBlock({
               <td style="padding:0;background-color:#FFF2A6;border-top:2px solid #E52525;border-left:2px solid #E52525;border-right:2px solid #E52525;border-bottom:2px solid #E52525;">
                 <p style="margin:0;padding:10px 16px 0 16px;color:#E52525;font-size:12px;font-weight:800;letter-spacing:0.5px;font-family:Arial,Helvetica,sans-serif;line-height:16px;text-align:center;">DISCLAIMER</p>
                 <p style="margin:6px 16px 8px 16px;border-top:1px solid #E52525;font-size:0;line-height:0;">&nbsp;</p>
-                <p style="margin:0;padding:0 16px 0 16px;color:#171717;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:18px;text-align:left;">The views expressed are those of individuals.</p>
-                <p style="margin:2px 0 0;padding:0 16px 12px 16px;color:#171717;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:18px;text-align:left;">These products are not intended to diagnose, treat or cure any disease.</p>
+                <p style="margin:0;padding:0 16px 0 16px;color:#171717;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:18px;text-align:left;">The views and results expressed are those of the individuals and reflect their personal experiences.</p>
+                <p style="margin:2px 0 0;padding:0 16px 12px 16px;color:#171717;font-size:12px;font-weight:700;font-family:Arial,Helvetica,sans-serif;line-height:18px;text-align:left;">Results may vary from person to person, and similar results are not guaranteed.</p>
               </td>
             </tr>
           </table>

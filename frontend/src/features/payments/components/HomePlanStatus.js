@@ -1,18 +1,22 @@
 import React from 'react';
-import { Calendar, Clock, Sparkles } from 'lucide-react';
+import { Calendar, Clock, Crown } from 'lucide-react';
+import usePremiumStatus from '../hooks/usePremiumStatus';
 import useReportAccess from '../../reports/hooks/useReportAccess';
 import { buildHomePlanStatus } from '../domain/homePlanStatus.rules';
 
 /**
- * Free-trial card for profile / home.
+ * Membership card under the home welcome photo card.
+ * Premium and an active free trial share this layout.
  */
 export default function HomePlanStatus({ userId }) {
-  const trial = useReportAccess(userId);
-  const onTrial = trial.access === 'trial';
+  const premium = usePremiumStatus(userId);
+  const trial = useReportAccess(premium.premium ? null : userId);
+  const onTrial = !premium.premium && trial.access === 'trial';
   const card = buildHomePlanStatus({
+    premium: premium.premium,
     trial: onTrial,
-    daysLeft: trial.daysLeft,
-    expiresAtDisplay: trial.expiresAtDisplay,
+    daysLeft: premium.premium ? premium.daysLeft : trial.daysLeft,
+    expiresAtDisplay: premium.premium ? premium.expiresAtDisplay : trial.expiresAtDisplay,
   });
 
   if (!card) return null;
@@ -31,10 +35,10 @@ export default function HomePlanStatus({ userId }) {
       <div className="relative flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <div
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-teal-600 shadow-md shadow-emerald-900/20 xxs:h-10 xxs:w-10 xs:h-11 xs:w-11"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#e8b931] via-[#c9962a] to-[#8d6a12] shadow-md shadow-amber-900/25 xxs:h-10 xxs:w-10 xs:h-11 xs:w-11"
             data-testid="home-plan-crown"
           >
-            <Sparkles
+            <Crown
               className="h-[18px] w-[18px] text-white xs:h-5 xs:w-5"
               strokeWidth={2.25}
               aria-hidden
@@ -42,7 +46,7 @@ export default function HomePlanStatus({ userId }) {
           </div>
           <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-800/80">
-              Free trial
+              Premium membership
             </p>
             <h3 className="text-[1.15rem] font-extrabold leading-tight text-gray-900">
               {card.title}

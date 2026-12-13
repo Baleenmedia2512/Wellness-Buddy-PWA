@@ -16,6 +16,7 @@ import {
   MapPinned,
   CalendarDays,
   ScanLine,
+  FolderOpen,
 } from 'lucide-react';
 import NavTabButton from './NavTabButton';
 import { isFlagEnabled } from '../../config/featureFlags';
@@ -24,7 +25,7 @@ import { canAccessNavPage } from '../../features/nav-page-access/domain/navAcces
 /** Survives Header remount when switching pages (Home → Reports, etc.). */
 let savedNavScrollLeft = 0;
 
-export default function AppNavTabs({
+const AppNavTabs = React.memo(function AppNavTabs({
   activePage,
   onShowHome,
   onShowEvents,
@@ -37,6 +38,7 @@ export default function AppNavTabs({
   onShowCreateEvent,
   onShowPaidFeatures,
   onShowMapBusiness,
+  onShowRepository,
   onShowEventCheckIn,
   onShowReports,
   reportsEnabled = false,
@@ -47,6 +49,7 @@ export default function AppNavTabs({
   const createEventEnabled = isFlagEnabled('ff.create-event');
   const paidFeaturesEnabled = isFlagEnabled('ff.coach-portfolio');
   const mapBusinessEnabled = isFlagEnabled('ff.gbp-listing');
+  const repositoryEnabled = isFlagEnabled('ff.repository');
   const upcomingEventsEnabled = isFlagEnabled('ff.events');
   const scrollerRef = useRef(null);
 
@@ -87,7 +90,7 @@ export default function AppNavTabs({
   return (
     <div
       ref={scrollerRef}
-      className="max-w-lg mx-auto px-0.5 xxs:px-1 xs:px-2 flex items-center justify-around overflow-x-auto scrollbar-hide w-full"
+      className="max-w-lg mx-auto px-1 xs:px-2 flex items-center justify-start gap-0.5 xs:gap-1 overflow-x-auto scrollbar-hide w-full"
       style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
     >
       {allow('home') && (
@@ -220,6 +223,19 @@ export default function AppNavTabs({
           ariaLabel="Google Map Business"
         />
       )}
+      {repositoryEnabled && allow('repository') && (
+        <NavTabButton
+          onClick={onShowRepository ?? (() => { })}
+          active={activePage === 'repository'}
+          icon={FolderOpen}
+          iconActiveClass="text-teal-800"
+          iconClass="text-teal-700"
+          labelActiveClass="text-teal-900"
+          labelClass="text-teal-800"
+          label="Library"
+          ariaLabel="Library"
+        />
+      )}
       {createEventEnabled && allow('event-check-in') && (
         <NavTabButton
           onClick={onShowEventCheckIn ?? onShowCreateEvent ?? (() => { })}
@@ -235,4 +251,6 @@ export default function AppNavTabs({
       )}
     </div>
   );
-}
+});
+
+export default AppNavTabs;

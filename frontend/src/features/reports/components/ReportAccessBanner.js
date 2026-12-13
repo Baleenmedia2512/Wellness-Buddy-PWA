@@ -1,6 +1,9 @@
 import React from 'react';
-import { Check, ChevronRight, Sparkles, UserRound } from 'lucide-react';
+import { Check, ChevronRight, Crown, Sparkles, UserRound } from 'lucide-react';
+import { isFlagEnabled } from '../../../config/featureFlags';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
+import { canAccessNavPage } from '../../nav-page-access/domain/navAccess.rules.js';
+import GoPremiumButton from '../../payments/components/GoPremiumButton';
 import { requestCommunityPositionFill } from '../../user/domain/communityPositionFocus';
 
 function daysLeftLabel(daysLeft) {
@@ -20,10 +23,10 @@ function needsCommunityPosition(error) {
   return /community position/i.test(String(error || ''));
 }
 
-function TrialMark() {
+function PremiumMark() {
   return (
-    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 shadow-lg shadow-emerald-900/20">
-      <Sparkles className="h-7 w-7 text-white" aria-hidden />
+    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-300 to-amber-500 shadow-lg shadow-amber-900/20">
+      <Crown className="h-7 w-7 text-white" aria-hidden />
     </div>
   );
 }
@@ -60,8 +63,58 @@ function PositionFillCard({ featureName }) {
   );
 }
 
+function TrialEndedCard({ centered, featureName, lengthLabel, onLeave }) {
+  const handlePress = typeof onLeave === 'function' ? onLeave : undefined;
+
+  if (!centered) {
+    return (
+      <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 shadow-sm">
+        <p className="text-sm font-semibold text-amber-950">
+          Your {lengthLabel}-day free trial has ended.
+        </p>
+        <TouchFeedbackButton
+          onClick={handlePress}
+          ariaLabel="Free trial ends"
+          className="shrink-0 rounded-full bg-amber-700 px-4 py-2 text-xs font-bold text-white"
+        >
+          Free trial ends
+        </TouchFeedbackButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-[0_24px_60px_-28px_rgba(6,78,59,0.55)]">
+      <div className="relative overflow-hidden bg-gradient-to-br from-emerald-800 via-emerald-600 to-teal-500 px-6 pb-7 pt-8 text-center text-white">
+        <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -left-6 bottom-0 h-20 w-20 rounded-full bg-amber-300/20" />
+        <div className="relative mx-auto mb-4 w-fit">
+          <PremiumMark />
+        </div>
+        <p className="relative text-[11px] font-bold uppercase tracking-[0.2em] text-amber-200">
+          {featureName}
+        </p>
+        <h2 className="relative mt-2 text-2xl font-extrabold tracking-tight">Free trial ends</h2>
+        <p className="relative mt-2 text-sm text-emerald-50">
+          Your {lengthLabel}-day free trial has ended.
+        </p>
+      </div>
+      <div className="px-6 pb-6 pt-5 text-center">
+        <TouchFeedbackButton
+          onClick={handlePress}
+          ariaLabel="Free trial ends"
+          className="flex w-full items-center justify-center rounded-2xl bg-emerald-700 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-900/20"
+        >
+          Free trial ends
+        </TouchFeedbackButton>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Free-trial banner for Reports / Digital Portfolio.
+ * Trial and Go Premium banner (Reports / Digital Portfolio).
+ * Paid members render nothing.
  */
 export default function ReportAccessBanner({
   access,
@@ -70,13 +123,19 @@ export default function ReportAccessBanner({
   starting = false,
   onStartTrial,
   onRetry,
+  userId,
+  onPremiumCheck,
   centered = false,
   trialLengthDays = 14,
+  allowedPages = null,
   featureName = 'Reports',
+  onLeave,
 }) {
   const days = Number(trialLengthDays);
   const lengthLabel = Number.isFinite(days) && days > 0 ? days : 14;
   const perks = perksFor(featureName);
+
+  if (access === 'premium') return null;
 
   if (error) {
     const fillPosition = needsCommunityPosition(error);
@@ -127,19 +186,32 @@ export default function ReportAccessBanner({
   }
 
   if (access === 'ended') {
+    const canPay = isFlagEnabled('ff.go-premium')
+      && canAccessNavPage(allowedPages, 'go-premium')
+      && userId != null
+      && String(userId).trim() !== '';
+    if (canPay) {
+      return (
+        <GoPremiumButton
+          userId={userId}
+          isPremium={false}
+          renew
+          openOnMount
+          onDismiss={onLeave}
+          onPremiumCheck={onPremiumCheck}
+          allowedPages={allowedPages}
+        />
+      );
+    }
     return (
-      <p
-        className={centered
-          ? 'w-full max-w-sm rounded-3xl border border-amber-100 bg-white px-6 py-8 text-center text-sm font-semibold text-amber-950 shadow-xl'
-          : 'mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm font-semibold text-amber-950'}
-        role="status"
-      >
-        Your free trial has ended.
-      </p>
+      <TrialEndedCard
+        centered={centered}
+        featureName={featureName}
+        lengthLabel={lengthLabel}
+        onLeave={onLeave}
+      />
     );
   }
-
-  if (access !== 'none') return null;
 
   return (
     <div className={centered
@@ -151,9 +223,9 @@ export default function ReportAccessBanner({
           <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
           <div className="pointer-events-none absolute -left-6 bottom-0 h-20 w-20 rounded-full bg-amber-300/20" />
           <div className="relative mx-auto mb-4 w-fit">
-            <TrialMark />
+            <PremiumMark />
           </div>
-          <p className="relative text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-100">Free trial</p>
+          <p className="relative text-[11px] font-bold uppercase tracking-[0.2em] text-amber-200">Premium feature</p>
           <h2 className="relative mt-2 text-2xl font-extrabold tracking-tight">{featureName}</h2>
           <p className="relative mt-2 text-sm text-emerald-50">
             Free trial for {lengthLabel} days
@@ -183,7 +255,7 @@ export default function ReportAccessBanner({
             {starting ? 'Starting' : 'Start free trial'}
           </TouchFeedbackButton>
           <p className="mt-3 text-center text-[11px] leading-relaxed text-gray-500">
-            {lengthLabel} days free.
+            {lengthLabel} days free. Continue with Premium whenever you are ready.
           </p>
         </div>
       ) : (

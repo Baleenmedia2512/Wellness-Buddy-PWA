@@ -46,14 +46,56 @@ describe('ReportAccessBanner', () => {
   it('shows the days left during the trial', () => {
     const view = renderBanner({ access: 'trial', daysLeft: 14 });
     expect(view.container.textContent).toMatch(/14 days left/);
+    expect(view.container.querySelector('button[aria-label="Go Premium"]')).toBeNull();
     view.unmount();
   });
 
-  it('shows a trial-ended notice after the trial ends', () => {
-    const view = renderBanner({ access: 'ended', userId: '42' });
-    expect(view.container.textContent).toMatch(/Your free trial has ended/);
-    expect(view.container.querySelector('button')).toBeNull();
+  it('shows a Free trial ends button instead of payment when checkout is disabled', () => {
+    window.localStorage.removeItem('ff.go-premium');
+    let left = false;
+    const view = renderBanner({
+      centered: true,
+      featureName: 'Reports',
+      access: 'ended',
+      userId: '42',
+      onLeave: () => { left = true; },
+      onPremiumCheck: async () => false,
+    });
+    const button = view.container.querySelector('button[aria-label="Free trial ends"]');
+    expect(button).not.toBeNull();
+    expect(button.textContent).toMatch(/Free trial ends/);
+    expect(document.body.textContent).not.toMatch(/Pay Now|Premium plan|Please recharge/);
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(left).toBe(true);
     view.unmount();
+  });
+
+  it('shows compact Free trial ends banner when not centered and checkout is disabled', () => {
+    window.localStorage.removeItem('ff.go-premium');
+    const view = renderBanner({
+      centered: false,
+      access: 'ended',
+      userId: '42',
+    });
+    const button = view.container.querySelector('button[aria-label="Free trial ends"]');
+    expect(button).not.toBeNull();
+    expect(view.container.textContent).toMatch(/free trial has ended/i);
+    view.unmount();
+  });
+
+  it('opens the payment page after the trial ends when checkout is enabled', () => {
+    window.localStorage.setItem('ff.go-premium', 'true');
+    try {
+      const view = renderBanner({ access: 'ended', userId: '42', onPremiumCheck: async () => false });
+      expect(document.body.textContent).toMatch(/Premium plan/);
+      expect(document.body.textContent).not.toMatch(/Please recharge/);
+      expect(view.container.querySelector('button[aria-label="Recharge Premium"]')).toBeNull();
+      view.unmount();
+    } finally {
+      window.localStorage.removeItem('ff.go-premium');
+    }
   });
 
   it('asks to fill Community Position and opens profile', () => {
@@ -72,8 +114,8 @@ describe('ReportAccessBanner', () => {
     view.unmount();
   });
 
-  it('shows nothing when access is not a trial gate state', () => {
-    const view = renderBanner({ access: 'open' });
+  it('shows nothing for a paid member', () => {
+    const view = renderBanner({ access: 'premium' });
     expect(view.container.textContent).toBe('');
     view.unmount();
   });

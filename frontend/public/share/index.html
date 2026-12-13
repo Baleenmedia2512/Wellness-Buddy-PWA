@@ -16,12 +16,30 @@
       var isIOS = /iPhone|iPad|iPod/i.test(ua);
       var isAndroid = /Android/i.test(ua);
       var playStoreUrl = 'https://play.google.com/store/apps/details?id=com.wellnessvalley.app';
+      var playStoreNativeUrl = 'market://details?id=com.wellnessvalley.app';
       var appStoreUrl = 'https://apps.apple.com/in/app/wellness-valley/id6764327692';
+      var appStoreNativeUrl = 'itms-apps://apps.apple.com/in/app/wellness-valley/id6764327692';
+
+      function openStoreWithFallback(nativeUrl, webUrl) {
+        var fallbackTimer = setTimeout(function () {
+          window.location.replace(webUrl);
+        }, 700);
+
+        function cancelFallback() {
+          clearTimeout(fallbackTimer);
+        }
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) cancelFallback();
+        });
+        window.addEventListener('pagehide', cancelFallback);
+        window.location.href = nativeUrl;
+      }
 
       if (isIOS) {
-        window.location.replace(appStoreUrl);
+        openStoreWithFallback(appStoreNativeUrl, appStoreUrl);
       } else if (isAndroid) {
-        window.location.replace(playStoreUrl);
+        openStoreWithFallback(playStoreNativeUrl, playStoreUrl);
       }
     })();
   </script>

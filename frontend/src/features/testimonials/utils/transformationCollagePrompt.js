@@ -133,8 +133,8 @@ ${bottomSection}
 - Below the green bottom section, add a full-width dark green rounded pill/bar disclaimer box with a thin white border.
 - On the left side inside the bar, display a yellow warning triangle icon followed by bold yellow uppercase text: "DISCLAIMER", separated by a thin vertical white divider line.
 - To the right of the divider, left-align this exact two-line disclaimer text in crisp, readable white font:
-  "The views expressed are those of individuals."
-  "These products are not intended to diagnose, treat or cure any disease."
+  "The views and results expressed are those of the individuals and reflect their personal experiences."
+  "Results may vary from person to person, and similar results are not guaranteed."
 
 **VISUAL DESIGN:**
 - Professional health and fitness advertisement.

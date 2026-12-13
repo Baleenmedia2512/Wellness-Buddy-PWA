@@ -20,3 +20,5 @@ export { useMealMutations } from './useMealMutations';
 export { useMealItemMutations } from './useMealItemMutations';
 export { useMealDeleteMutations } from './useMealDeleteMutations';
 export { useDeleteWithUndo } from './useDeleteWithUndo';
+export { default as useFoodVoiceInput } from './useFoodVoiceInput';
+

@@ -4,6 +4,10 @@
  * Active downline via indexed reporting hierarchy (matches Ideal Weight / Reports).
  * Sponsor / Co-Sponsor leads keep Mine/Direct/Full UI even with 0 own members
  * (shared-team partner roster may still populate).
+ *
+ * Direct Team includes the viewer (level 0) so coaches stay visible after the
+ * Activity Report UI drops the Mine option (labels feature). Legacy clients
+ * may still request mine.
  */
 import { getMysqlClient } from '../../../utils/mysqlClient.js';
 import { resolveLeadSeatForUser } from '../../../utils/coachTeamSeats.js';
@@ -11,6 +15,7 @@ import {
   buildActivityReportCoachScope,
   selfActivityReportMemberMeta,
 } from './activity-report.hierarchy.js';
+import { mergeViewerIntoDirectTeamIds } from './activity-report.labels.js';
 
 export const TEAM_SCOPES = Object.freeze({
   MINE: 'mine',
@@ -45,12 +50,15 @@ export function mergeViewerIntoFullTeamIds(userId, fullIds = []) {
   return [rootId, ...downline];
 }
 
-function buildTeamScopeCounts(directIds, fullIds, { isSharedLead = false } = {}) {
+function buildTeamScopeCounts(directIds, fullIds, { isSharedLead = false, includeViewerInDirect = true } = {}) {
   const hasRoster = directIds.length > 0 || fullIds.length > 0;
   const hasTeam = hasRoster || isSharedLead;
+  const directCount = includeViewerInDirect
+    ? (hasTeam ? directIds.length + 1 : 0)
+    : directIds.length;
   return {
     mine: 1,
-    direct: directIds.length,
+    direct: directCount,
     // Full Team badge = viewer (level 0) + Active downline.
     full: hasTeam ? fullIds.length + 1 : 0,
     hasTeam,
@@ -62,7 +70,7 @@ function buildTeamScopeCounts(directIds, fullIds, { isSharedLead = false } = {})
  */
 async function resolveTeamScope(userId) {
   const db = getMysqlClient();
-  const [{ directIds, fullIds, memberMeta }, seat] = await Promise.all([
+  const [{ directIds, fullIds, qrSharedSponsorIds, memberMeta }, seat] = await Promise.all([
     buildActivityReportCoachScope(userId),
     resolveLeadSeatForUser(db, userId),
   ]);
@@ -70,6 +78,7 @@ async function resolveTeamScope(userId) {
   return {
     directIds,
     fullIds,
+    qrSharedSponsorIds: qrSharedSponsorIds || [],
     memberMeta,
     teamScopeCounts: buildTeamScopeCounts(directIds, fullIds, { isSharedLead }),
   };
@@ -83,6 +92,7 @@ async function resolveTeamScope(userId) {
  *   userIds: number[],
  *   teamScope: string,
  *   teamScopeCounts: object,
+ *   qrSharedSponsorIds: number[],
  *   memberMeta: { levelByUserId: Map<number, number>, memberTypeByUserId: Map<number, string> },
  * }>}
  */
@@ -94,28 +104,40 @@ export async function resolveActivityReportUserIds({ userId, role, teamScope }) 
       userIds: [userId],
       teamScope: TEAM_SCOPES.MINE,
       teamScopeCounts: { mine: 1, direct: 0, full: 0, hasTeam: false },
+      qrSharedSponsorIds: [],
       memberMeta: selfActivityReportMemberMeta(userId),
     };
   }
 
-  const { directIds, fullIds, teamScopeCounts, memberMeta } = await resolveTeamScope(userId);
+  const {
+    directIds, fullIds, teamScopeCounts, qrSharedSponsorIds, memberMeta,
+  } = await resolveTeamScope(userId);
 
   if (!teamScopeCounts.hasTeam) {
     scope = TEAM_SCOPES.MINE;
   }
 
   if (scope === TEAM_SCOPES.MINE) {
-    return { userIds: [userId], teamScope: scope, teamScopeCounts, memberMeta };
+    return {
+      userIds: [userId], teamScope: scope, teamScopeCounts, qrSharedSponsorIds, memberMeta,
+    };
   }
 
   if (scope === TEAM_SCOPES.DIRECT) {
-    return { userIds: directIds, teamScope: scope, teamScopeCounts, memberMeta };
+    return {
+      userIds: mergeViewerIntoDirectTeamIds(userId, directIds),
+      teamScope: scope,
+      teamScopeCounts,
+      qrSharedSponsorIds,
+      memberMeta,
+    };
   }
 
   return {
     userIds: mergeViewerIntoFullTeamIds(userId, fullIds),
     teamScope: scope,
     teamScopeCounts,
+    qrSharedSponsorIds,
     memberMeta,
   };
 }

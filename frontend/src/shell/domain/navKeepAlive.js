@@ -23,6 +23,7 @@ export const NAV_KEEP_ALIVE_PAGES = Object.freeze([
   'event-check-in',
   'paid-features',
   'map-business',
+  'repository',
   'reports',
 ]);
 
