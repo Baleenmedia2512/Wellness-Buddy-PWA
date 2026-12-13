@@ -2,7 +2,7 @@
  * Profile introduction limits. Matches backend/features/user/domain/profileIntro.rules.js.
  * About me is 500 characters. Qualification is 250 characters.
  */
-import { WORLD_LANGUAGES } from './worldLanguages';
+import { WORLD_LANGUAGES } from './worldLanguages.js';
 
 export const PROFESSIONAL_TITLE_MAX = 80;
 export const ABOUT_ME_MAX = 500;
@@ -51,6 +51,20 @@ export function isoToHerbalifeDate(iso) {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+const MONTH_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/**
+ * Display only: dd/mm/yyyy → DD/MMM/YYYY (e.g. 12/DEC/2003). Storage stays dd/mm/yyyy.
+ * Incomplete or invalid dates return ''.
+ */
+export function herbalifeDateToDisplay(raw) {
+  const { day, month, year } = splitHerbalifeDate(raw);
+  if (day.length !== 2 || month.length !== 2 || year.length !== 4) return '';
+  const monthIndex = Number(month) - 1;
+  if (monthIndex < 0 || monthIndex > 11) return '';
+  return `${day}/${MONTH_SHORT[monthIndex]}/${year}`;
+}
+
 /** Today as yyyy-MM-dd in IST (UTC+5:30), matching backend join-date max. */
 export function herbalifeDateMaxIso(now = new Date()) {
   const ist = new Date(now.getTime() + (5 * 60 + 30) * 60 * 1000);
@@ -95,8 +109,12 @@ function hostAllowed(raw, kind) {
 
 export function validateProfileIntro(values = {}, keys = PROFILE_INTRO_KEYS) {
   const ask = (key) => !keys || keys.includes(key);
-  if (ask('professionalTitle') && String(values.professionalTitle || '').trim().length > PROFESSIONAL_TITLE_MAX) {
-    return `Professional title can be up to ${PROFESSIONAL_TITLE_MAX} characters.`;
+  if (ask('professionalTitle')) {
+    const title = String(values.professionalTitle || '').trim();
+    if (!title) return 'Professional title is required.';
+    if (title.length > PROFESSIONAL_TITLE_MAX) {
+      return `Professional title can be up to ${PROFESSIONAL_TITLE_MAX} characters.`;
+    }
   }
   if (ask('instagram') && !hostAllowed(values.instagram, 'instagram')) {
     return 'Enter an Instagram link, such as https://instagram.com/your-name.';

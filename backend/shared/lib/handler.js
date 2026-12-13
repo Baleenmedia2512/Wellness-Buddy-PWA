@@ -64,6 +64,6 @@ async function executeService(res, fn) {
       return res.status(err.status).json({ success: false, message: err.message });
     }
     console.error('[handler] Unhandled error:', err);
-    return res.status(500).json({ success: false, message: err?.message || 'Internal server error' });
+    return res.status(500).json({ success: false, message: 'Internal server error' });
   }
 }

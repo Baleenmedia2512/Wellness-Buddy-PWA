@@ -110,7 +110,7 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/@southdevs/capacitor-google-auth"
 
 SPEC CHECKSUMS:
-  AppAuth: d4f13a8fe0baf391b2108511793e4b479691fb73
+  AppAuth: 58e37c546bb9bf2073c1392ccba8cef35ff283cb
   Capacitor: 52f999235b8bd6a7d01694753f4f4d54d182e3a3
   CapacitorApp: 305bd13c44f6f9d164e2ee66a4faa956ed8c0e06
   CapacitorCamera: 1b9dde3aaffbd1f051486f4cee2b4cdd962662ae
@@ -125,8 +125,8 @@ SPEC CHECKSUMS:
   CapacitorStatusBar: eca7bc2b58d9f886f1ef9edb66e57a9b29c121af
   CapawesomeCapacitorAndroidSmsRetriever: bdf1fbee742fe8dcada86ff2d89ae6f149db7aac
   CapgoCapacitorNavigationBar: b2a0e0b37cfa4a080af05db377d021d9c9e45d4a
-  GoogleSignIn: 5651ce3a61e56ca864160e79b484cd9ed3f49b7a
-  GTMAppAuth: 0ff230db599948a9ad7470ca667337803b3fc4dd
+  GoogleSignIn: 1b228430d3ec773375d543ecff3e25b991d8a498
+  GTMAppAuth: d0586bbaa51de0378f81c62533ccc856c9f9b28f
   GTMSessionFetcher: 3a63d75eecd6aa32c2fc79f578064e1214dfdec2
   IONCameraLib: ecbd8ef0077d481df429cee267bbeb1a7b9bddd0
   IONFilesystemLib: e6610c2b260d15e4b9cb9d5e37a87095479b669e

@@ -12,6 +12,8 @@ import { sendMdtSms } from './data/mdt-sms.client.js';
 
 import { nowUtc } from '../../shared/lib/datetime/index.js';
 import { syncUserTimezoneIfChanged } from '../user/timezone-sync.service.js';
+import { setEventProfilePreferences } from '../user/user.repository.js';
+import { DEFAULT_COMMUNITY_POSITION_CODE } from '../user/domain/communityPosition.rules.js';
 import { isEnabled } from '../../shared/lib/feature-flags.js';
 import {
   consentInsertFields,
@@ -29,6 +31,17 @@ import {
 
 function consentGateOn() {
   return isEnabled('ff.consent-gate');
+}
+
+async function assignDefaultGuestPosition(userInfo) {
+  if (!userInfo?.UserId) return;
+  try {
+    await setEventProfilePreferences(userInfo.UserId, {
+      eventLevel: DEFAULT_COMMUNITY_POSITION_CODE,
+    });
+  } catch {
+    // Non-fatal on environments without EventLevel column.
+  }
 }
 
 /**
@@ -169,12 +182,14 @@ async function resolveUserAfterOtp({ recipient, contactType, consentInput }) {
           CoachApproved: 0,
           Role: 'user',
           PhoneNumber: storedPhone,
+          EventLevel: 'GUEST',
         },
         recipient,
       );
       userInfo = row;
       isNewUser = created;
       if (created) {
+        await assignDefaultGuestPosition(userInfo);
         logger.info('[verify-otp] new phone user created (consent pending)', {
           phoneHint: maskPhoneForLog(recipient),
           storedPhoneHint: storedPhone.length >= 4 ? `***${storedPhone.slice(-4)}` : '****',
@@ -212,8 +227,10 @@ async function resolveUserAfterOtp({ recipient, contactType, consentInput }) {
       CoachApproved: 0,
       Role: 'user',
       Email: recipient,
+      EventLevel: 'GUEST',
     });
     isNewUser = true;
+    await assignDefaultGuestPosition(userInfo);
     logger.debug('🆕 [verify-otp] New user created (consent pending):', recipient);
   }
 
@@ -425,6 +442,7 @@ async function handleDemoVerify({ recipient, otp, purpose, consentInput, contact
         Email: recipient,
       });
       isNewUser = true;
+      await assignDefaultGuestPosition(userInfo);
       logger.debug('🆕 [verify-otp] Demo account created in DB (consent pending):', recipient);
     }
   }
@@ -477,10 +495,10 @@ export async function verifyOtp(input) {
     return { httpStatus: 400, body: { success: false, message: 'Invalid OTP' } };
   }
 
-  await repo.markOtpVerified(otpData.ID);
-
   const resolved = await resolveUserAfterOtp({ recipient, contactType, consentInput: input });
   const { isNewUser, user } = resolved;
+
+  await repo.markOtpVerified(otpData.ID);
 
   await syncUserTimezoneIfChanged(user.id, input.timezoneIana);
 

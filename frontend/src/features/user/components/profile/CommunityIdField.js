@@ -10,12 +10,9 @@ import {
   COMMUNITY_ID_PLACEHOLDER,
   sanitizeCommunityIdInput,
   validateCommunityId,
-  communityIdPendingApprovalParts,
   communityIdPairDisplayParts,
 } from '../../domain/communityId';
-import { EMAIL_OTP_LENGTH } from '../../domain/otpLength';
-import useOtpInput from '../../hooks/useOtpInput';
-import OtpInputCells from '../../../../shared/components/OtpInputCells.jsx';
+import CoachEmailApprovalBanner from './CoachEmailApprovalBanner';
 
 const inputCls =
   'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 outline-none';
@@ -43,12 +40,12 @@ const CommunityIdField = ({
   communityIdPair = null,
   onCreate,
   onVerify,
+  onRefresh = null,
   busy = false,
   error = '',
   sponsorName = '',
   sponsorEmail = '',
 }) => {
-  const otpCtl = useOtpInput(EMAIL_OTP_LENGTH);
   const inputRef = useRef(null);
   const confirmed = otpEnabled && !!teamSeat;
   const pending = otpEnabled && pendingRequest && pendingRequest.status === 'pending';
@@ -89,15 +86,6 @@ const CommunityIdField = ({
   );
   const showCancelIcon = (editingConfirmed || editingPending) && !busy;
   const pairParts = communityIdPairDisplayParts(communityIdPair || {});
-  const pendingParts = communityIdPendingApprovalParts({
-    sponsorName: pendingRequest?.approverName || sponsorName,
-    sponsorEmail: resolveApproverEmail(pendingRequest, sponsorEmail),
-  });
-
-  useEffect(() => {
-    otpCtl.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when a new request arrives
-  }, [pendingRequest?.id]);
 
   // Snapshot the confirmed / pending code; restore pending code if the field was cleared.
   // When a pending OTP request arrives, always exit edit mode so the OTP cells show
@@ -130,11 +118,6 @@ const CommunityIdField = ({
       inputRef.current.select();
     }
   }, [editingConfirmed, editingPending]);
-
-  const handleVerify = (code) => {
-    if (!onVerify || busy) return;
-    onVerify(code);
-  };
 
   const handleStartChange = () => {
     if (busy) return;
@@ -301,37 +284,20 @@ const CommunityIdField = ({
       )}
 
       {pending && !editingPending && (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            {pendingParts.before}
-            <strong>{pendingParts.highlight}</strong>
-            {pendingParts.after}
-          </p>
-          <OtpInputCells
-            otpCtl={otpCtl}
-            length={EMAIL_OTP_LENGTH}
-            emailOtp
-            disabled={busy}
-            onComplete={handleVerify}
-            cellClassName="w-10 h-12 text-center text-lg font-semibold border border-gray-300 rounded-lg"
-          />
-          <button
-            type="button"
-            disabled={busy || !otpCtl.isComplete}
-            onClick={() => handleVerify(otpCtl.value)}
-            className="w-full py-2 rounded-lg text-sm font-semibold text-white bg-green-600 disabled:bg-gray-300 disabled:text-gray-500"
-          >
-            {busy ? 'Checking…' : 'Confirm code'}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !canSubmit}
-            onClick={handleSubmit}
-            className="w-full py-2 rounded-lg text-xs font-medium text-green-700 border border-green-200"
-          >
-            Resend code
-          </button>
-        </div>
+        <CoachEmailApprovalBanner
+          className="mt-3"
+          title="Waiting for sponsor approval"
+          coachName={pendingRequest?.approverName || sponsorName || 'your sponsor'}
+          coachEmail={resolveApproverEmail(pendingRequest, sponsorEmail)}
+          changedFields={
+            pendingRequest?.communityId || pendingRequest?.CommunityId
+              ? [`Community ID ${pendingRequest.communityId || pendingRequest.CommunityId}`]
+              : ['Community ID']
+          }
+          busy={busy}
+          onResend={handleSubmit}
+          resendLabel="Resend email"
+        />
       )}
 
       {error && (

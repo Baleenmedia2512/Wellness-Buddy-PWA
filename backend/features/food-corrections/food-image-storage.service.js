@@ -1,11 +1,11 @@
 /**
- * Upload meal photos to R2 (≤22 KB / 256 px) and save ImageKey.
+ * Upload meal photos to R2 (≤180 KB / 800 px, diary clarity budget) and save ImageKey.
  * Non-fatal: callers keep writing food_nutrition_data_table.ImageBase64.
  */
 import crypto from 'crypto';
 import { isEnabled } from '../../shared/lib/feature-flags.js';
 import { parseStoredImage, shouldStoreFoodImageInR2 } from '../../shared/lib/images/dataUri.js';
-import { compressAvatarJpeg } from '../../shared/lib/images/avatarJpeg.js';
+import { compressDiaryJpeg } from '../../shared/lib/images/clarityJpeg.js';
 import {
   isR2Configured,
   putObject,
@@ -42,7 +42,7 @@ export async function uploadFoodImage(userId, mealId, imageBase64) {
   const parsed = parseStoredImage(imageBase64);
   if (!parsed) return null;
 
-  const compressed = await compressAvatarJpeg(parsed.bytes);
+  const compressed = await compressDiaryJpeg(parsed.bytes);
   const hash = crypto.createHash('sha256').update(compressed.bytes).digest('hex').slice(0, 16);
   const key = buildFoodObjectKey(userId, mealId, hash, 'jpg');
   if (!isKeyInFolder(key, R2_FOLDERS.food)) {

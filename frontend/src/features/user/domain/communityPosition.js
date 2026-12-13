@@ -5,6 +5,18 @@
 import { rememberProfileOtpConfirmation } from './profileOtpHold.js';
 
 export const COMMUNITY_POSITION_OTP_FLAG = 'ff.community-position-otp';
+export const DEFAULT_COMMUNITY_POSITION_CODE = 'GUEST';
+
+export function isGuestCommunityPosition(code) {
+  return String(code || '').trim().replace(/\s+/g, ' ').toUpperCase() === DEFAULT_COMMUNITY_POSITION_CODE;
+}
+
+export function filterSelectableCommunityPositions(positions = []) {
+  return (Array.isArray(positions) ? positions : []).filter((item) => {
+    const code = typeof item === 'string' ? item : item?.code;
+    return !isGuestCommunityPosition(code);
+  });
+}
 
 export function communityPositionStorageKey(userId) {
   if (userId == null || String(userId).trim() === '') return '';
@@ -129,8 +141,8 @@ export function communityPositionFromProfile(data, userId, storage = browserSess
     rememberSavedCommunityPosition(userId, fromServer);
     return fromServer;
   }
-  if (!key || !storage) return '';
-  try { return String(storage.getItem(key) || '').trim(); } catch { return ''; }
+  if (!key || !storage) return 'GUEST';
+  try { return String(storage.getItem(key) || '').trim() || 'GUEST'; } catch { return 'GUEST'; }
 }
 
 /**
@@ -154,7 +166,7 @@ export function communityPositionDraftAfterSync({
     return { draft: settled, pending: null, clearSettled: parentCaughtUp };
   }
   return {
-    draft: pendingCode || confirmed,
+    draft: pendingCode || confirmed || 'GUEST',
     pending: pendingRequest || null,
     clearSettled: false,
   };

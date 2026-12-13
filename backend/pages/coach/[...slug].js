@@ -40,6 +40,12 @@ import {
   getAppPortfolioHeroPhotoUrl,
   getAppWorkingClubForPortfolio,
 } from '../../features/coach-portfolio/api/hydrate-from-app.service.js';
+import { applyLiveClubToPublicPage } from '../../features/coach-portfolio/domain/applyLiveClubToPublicPage.js';
+import { applyLiveProfileToPublicPage } from '../../features/coach-portfolio/domain/applyLiveProfileToPublicPage.js';
+import { formatWorkingDaysLabel } from '../../features/coach-portfolio/domain/formatWorkingDaysLabel.js';
+import * as publicRatingRepo from '../../features/coach-portfolio/data/public-rating.repo.js';
+import * as entitlementsRepo from '../../features/coach-portfolio/data/site-entitlements.repo.js';
+import { getProfileIntro } from '../../features/user/user.repository.js';
 import { fetchCityVillage } from '../../shared/lib/reverseGeocode.js';
 
 function absoluteUrl(baseUrl, maybeUrl) {
@@ -55,6 +61,23 @@ function whatsappHref(digits) {
   // India 10-digit mobile → add country code for wa.me
   const intl = raw.length === 10 ? `91${raw}` : raw;
   return `https://wa.me/${intl}`;
+}
+
+const DEFAULT_BOOK_NOTE = 'I would like to consult for my weight loss programme';
+const BOOK_NOTE_PLACEHOLDER = `e.g. ${DEFAULT_BOOK_NOTE}`;
+
+/**
+ * About me is stored in background; uniqueApproach is often mirrored for API
+ * compatibility — never paste the same copy twice on the public page.
+ */
+function pickAboutText(background, uniqueApproach) {
+  const a = String(background || '').trim();
+  const b = String(uniqueApproach || '').trim();
+  if (!a) return b;
+  if (!b) return a;
+  if (a === b) return a;
+  if (a.includes(b) || b.includes(a)) return a.length >= b.length ? a : b;
+  return `${a} ${b}`.trim();
 }
 
 function telHref(phone) {
@@ -73,6 +96,78 @@ function nameInitials(displayName) {
   const a = parts[0][0] || '';
   const b = (parts[1] || parts[0])[0] || '';
   return `${a}${b}`.toUpperCase();
+}
+
+const STAR_PATH = 'M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.8 6.2 20.3l1.1-6.4L2.6 9.3l6.5-.9L12 2.5z';
+
+/** 5 stars with fractional fill (e.g. 4.7 → four full + partial fifth). No review text. */
+function FractionalStars({ value, size = 18 }) {
+  const v = Math.min(5, Math.max(0, Number(value) || 0));
+  const px = Number(size) || 18;
+  return (
+    <span className="biz-stars" aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((i) => {
+        const fill = Math.min(1, Math.max(0, v - i));
+        return (
+          <span key={i} className="biz-star" style={{ width: px, height: px }}>
+            <svg className="biz-star-base" viewBox="0 0 24 24" width={px} height={px} aria-hidden="true">
+              <path fill="currentColor" d={STAR_PATH} />
+            </svg>
+            {fill > 0 ? (
+              <span className="biz-star-clip" style={{ width: `${fill * 100}%` }}>
+                <svg className="biz-star-fill" viewBox="0 0 24 24" width={px} height={px} aria-hidden="true">
+                  <path fill="currentColor" d={STAR_PATH} />
+                </svg>
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Clickable 1–5 stars for visitors (no comments). */
+function RateCoachStars({
+  value = 0,
+  disabled = false,
+  onRate,
+}) {
+  const [hover, setHover] = useState(0);
+  const shown = hover || value || 0;
+  return (
+    <div
+      className="hero-rate-stars"
+      role="group"
+      aria-label="Rate this coach"
+      onMouseLeave={() => setHover(0)}
+    >
+      {[1, 2, 3, 4, 5].map((star) => {
+        const filled = shown >= star;
+        return (
+          <button
+            key={star}
+            type="button"
+            className={`hero-rate-star${filled ? ' is-filled' : ''}`}
+            disabled={disabled}
+            aria-label={`${star} star${star === 1 ? '' : 's'}`}
+            aria-pressed={value === star}
+            onMouseEnter={() => setHover(star)}
+            onFocus={() => setHover(star)}
+            onBlur={() => setHover(0)}
+            onClick={() => {
+              if (disabled || typeof onRate !== 'function') return;
+              onRate(star);
+            }}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path fill="currentColor" d={STAR_PATH} />
+            </svg>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 export async function getServerSideProps({ params, req }) {
@@ -138,6 +233,20 @@ export async function getServerSideProps({ params, req }) {
     return { notFound: true };
   }
 
+  // Site-slot entitlements: if this submission has any paid rows, require an active year.
+  // Legacy published sites with zero entitlement rows stay visible (§5.1).
+  try {
+    if (row.id != null) {
+      const entRows = await entitlementsRepo.listEntitlementsBySubmissionId(row.id);
+      if (entRows.length > 0) {
+        const active = await entitlementsRepo.isSubmissionActive(row.id);
+        if (!active) return { notFound: true };
+      }
+    }
+  } catch {
+    /* entitlement lookup best-effort — do not hide legacy sites on infra blip */
+  }
+
   const page = toPublicPortfolioPage(row);
   const pathSlug = page.slug || parts.join('/');
   let teamMedia = emptyPublicTeamMedia();
@@ -160,6 +269,14 @@ export async function getServerSideProps({ params, req }) {
     /* keep FormJson photo if profile lookup fails */
   }
 
+  // Live app intro: title + about (name already wins in toPublicPortfolioPage).
+  try {
+    const intro = await getProfileIntro(row.userId);
+    applyLiveProfileToPublicPage(page, intro);
+  } catch {
+    /* keep FormJson title/about */
+  }
+
   // Map: only the submission's linked club — never the owner's primary club fallback.
   // Freestyle (CenterId NULL) keeps FormJson City/Area and must not show Demo center 1.
   let hasClub = false;
@@ -172,27 +289,38 @@ export async function getServerSideProps({ params, req }) {
       hasClub = Boolean(club?.hasClub)
         && Number(club.centerId) === linkedCenterId;
       if (hasClub) {
-        page.centerName = club.centerName || '';
-        page.mapsLink = club.mapsLink || '';
         page.locality = '';
         page.city = '';
         page.address = club.centerName || '';
         const lat = Number(club.latitude);
         const lng = Number(club.longitude);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
-          page.geoLatitude = lat;
-          page.geoLongitude = lng;
           try {
             const place = await fetchCityVillage(lat, lng);
             const locality = String(place?.village || '').trim();
             const city = String(place?.city || '').trim();
-            page.locality = locality;
-            page.city = city;
             const label = [locality, city].filter(Boolean).join(', ');
-            if (label) page.address = label;
+            applyLiveClubToPublicPage(page, {
+              ...club,
+              locality,
+              city,
+              address: label || club.centerName || '',
+            });
           } catch {
-            /* keep empty locality/city — map still works via GPS */
+            applyLiveClubToPublicPage(page, {
+              ...club,
+              locality: '',
+              city: '',
+              address: club.centerName || '',
+            });
           }
+        } else {
+          applyLiveClubToPublicPage(page, {
+            ...club,
+            locality: '',
+            city: '',
+            address: club.centerName || '',
+          });
         }
       }
     }
@@ -234,11 +362,20 @@ export async function getServerSideProps({ params, req }) {
   page.seoDescription = seo.seoDescription;
   page.seoKeywords = seo.seoKeywords;
 
+  let publicRating = null;
+  try {
+    publicRating = await publicRatingRepo.getPublicRatingSummary(row.id);
+  } catch {
+    publicRating = null;
+  }
+
   return {
     props: {
       page,
       hasClub,
       teamMedia,
+      publicRating,
+      publicSlug: pathSlug,
       baseUrl,
       pageUrl: `${baseUrl}/coach/${pathSlug}`,
     },
@@ -394,21 +531,33 @@ export default function CoachPortfolioPage({
   page,
   hasClub: hasClubProp = false,
   teamMedia = null,
+  publicRating: publicRatingProp = null,
+  publicSlug = '',
   baseUrl,
   pageUrl,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [heroRating, setHeroRating] = useState(
+    publicRatingProp && publicRatingProp.count > 0 ? publicRatingProp : null,
+  );
+  const [myRating, setMyRating] = useState(0);
+  const [ratingBusy, setRatingBusy] = useState(false);
+  const [ratingNote, setRatingNote] = useState('');
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [lightboxItems, setLightboxItems] = useState([]);
   const [videoSrc, setVideoSrc] = useState(null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [activeAlbumId, setActiveAlbumId] = useState('all');
   const [faqOpen, setFaqOpen] = useState(0);
-  const [servicesExpanded, setServicesExpanded] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
   const [bookName, setBookName] = useState('');
   const [bookPhone, setBookPhone] = useState('');
   const [bookNote, setBookNote] = useState('');
+  const [bookBusy, setBookBusy] = useState(false);
+  const [bookDone, setBookDone] = useState(false);
+  const [bookError, setBookError] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareNote, setShareNote] = useState('');
   const mediaPageSize = useCarouselPageSize(1, 2);
   const touchStartX = useRef(null);
   const photo = absoluteUrl(baseUrl, page.profilePhoto);
@@ -416,7 +565,14 @@ export default function CoachPortfolioPage({
     || absoluteUrl(baseUrl, (page.activityPhotos || [])[0])
     || absoluteUrl(baseUrl, (page.interiorPhotos || [])[0]);
   const logo = absoluteUrl(baseUrl, page.logo);
-  const ogImage = photo || logo || (baseUrl ? `${baseUrl}/wellness-valley-icon.png` : null);
+  // Same mark as the mobile app Header (icon only, transparent bg — no baked text / white card).
+  const brandLogoUrl = baseUrl
+    ? `${baseUrl}/wellness-valley-icon.png`
+    : '/wellness-valley-icon.png';
+  const brandMarkUrl = baseUrl
+    ? `${baseUrl}/wellness-valley-mark.png`
+    : '/wellness-valley-mark.png';
+  const ogImage = photo || logo || brandLogoUrl;
   const wa = whatsappHref(page.whatsapp);
   const call = telHref(page.phone);
   const heroName = firstName(page.displayName);
@@ -432,6 +588,31 @@ export default function CoachPortfolioPage({
       .trim();
     return [locality, city].filter(Boolean).join(', ') || city || placeShort || null;
   })();
+  const submitPublicRating = async (stars) => {
+    const slug = String(publicSlug || page?.slug || '').trim();
+    if (!slug || ratingBusy) return;
+    setRatingBusy(true);
+    setRatingNote('');
+    setMyRating(stars);
+    try {
+      const res = await fetch('/api/coach-portfolio/public-rating', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ publicSlug: slug, rating: stars }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.message || 'Could not save rating');
+      }
+      const summary = json?.data?.summary || null;
+      if (summary && summary.count > 0) setHeroRating(summary);
+      setRatingNote('Thanks for your rating');
+    } catch (err) {
+      setRatingNote(err?.message || 'Could not save rating');
+    } finally {
+      setRatingBusy(false);
+    }
+  };
 
   const hasGallery = Boolean(
     page.entrancePhoto
@@ -444,10 +625,8 @@ export default function CoachPortfolioPage({
   const whatWeDo = Array.isArray(teamMedia?.whatWeDo) ? teamMedia.whatWeDo : [];
   const hasWhatWeSay = whatWeSay.length > 0;
   const hasWhatWeDo = whatWeDo.length > 0;
-  // Club site → centre name. Freestyle (no centre) → "Coach {Name}".
-  const bizTitle = hasClubProp && String(page.centerName || '').trim()
-    ? String(page.centerName).trim()
-    : buildCoachVisibleHeading(page);
+  // Always coach profile name in hero (even when a centre is linked).
+  const bizTitle = buildCoachVisibleHeading(page);
   const introVideoSrcs = uniqueMediaUrls(
     (Array.isArray(page.introVideos) && page.introVideos.length
       ? page.introVideos
@@ -461,10 +640,7 @@ export default function CoachPortfolioPage({
   const hasMedia = hasGallery || introVideoSrcs.length > 0 || hasTransformations;
   const basedIn = placeShort || page.city || null;
   const heroTag = page.title || 'Professional Wellness Coach';
-  const aboutText = [
-    page.background,
-    page.uniqueApproach,
-  ].filter(Boolean).join(' ').trim()
+  const aboutText = pickAboutText(page.background, page.uniqueApproach)
     || String(page.qualifications || '').trim()
     || [
       page.displayName || heroName,
@@ -502,12 +678,163 @@ export default function CoachPortfolioPage({
     { title: 'Trusted Support', line: 'Kind, clear check-ins', icon: '💚' },
     { title: 'Holistic Approach', line: 'Food, movement, habits', icon: '🪷' },
   ];
-  const openBook = () => setBookOpen(true);
+  const resetBookForm = () => {
+    setBookName('');
+    setBookPhone('');
+    setBookNote('');
+    setBookBusy(false);
+    setBookDone(false);
+    setBookError('');
+  };
+
+  const openBook = () => {
+    resetBookForm();
+    setBookOpen(true);
+  };
+
+  const closeBook = () => {
+    setBookOpen(false);
+    resetBookForm();
+  };
+
+  const submitBookConsultation = async (e) => {
+    e.preventDefault();
+    if (bookBusy || bookDone) return;
+    const slug = String(publicSlug || page?.slug || '').trim();
+    const name = bookName.trim();
+    const phone = bookPhone.trim();
+    const note = bookNote.trim() || DEFAULT_BOOK_NOTE;
+    if (!slug || !name || !phone) return;
+    setBookBusy(true);
+    setBookError('');
+    try {
+      const res = await fetch('/api/coach-portfolio/book-consultation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ publicSlug: slug, name, phone, note }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.message || 'Could not send your request');
+      }
+      setBookDone(true);
+      setBookName('');
+      setBookPhone('');
+      setBookNote('');
+    } catch (err) {
+      setBookError(err?.message || 'Could not send your request');
+    } finally {
+      setBookBusy(false);
+    }
+  };
 
   // yearsExperience / title / about copy are FormJson-only — reflect the CMS form.
   const coachTitle = String(page.title || '').trim();
   const coachDisplayName = String(page.displayName || page.fullName || heroName || '').trim() || 'Coach';
-  const centerLabel = String(page.centerName || '').trim();
+
+  const getSharePayload = () => {
+    const url = String(pageUrl || (typeof window !== 'undefined' ? window.location.href : '')).trim();
+    const title = String(page.seoTitle || coachDisplayName || 'Wellness Valley').trim();
+    const text = `${title}\n${url}`.trim();
+    return { url, title, text };
+  };
+
+  const openShareSheet = () => {
+    setShareNote('');
+    setShareOpen(true);
+  };
+
+  const closeShareSheet = () => {
+    setShareOpen(false);
+    setShareNote('');
+  };
+
+  const copyShareLink = async () => {
+    const { url } = getSharePayload();
+    if (!url) return false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        return true;
+      }
+    } catch {
+      // fall through
+    }
+    try {
+      if (typeof document === 'undefined') return false;
+      const input = document.createElement('input');
+      input.value = url;
+      input.setAttribute('readonly', '');
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(input);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const shareVia = async (channel) => {
+    const { url, title, text } = getSharePayload();
+    if (!url) return;
+
+    if (channel === 'whatsapp') {
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+      closeShareSheet();
+      return;
+    }
+    if (channel === 'facebook') {
+      window.open(
+        `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
+        '_blank',
+        'noopener,noreferrer',
+      );
+      closeShareSheet();
+      return;
+    }
+    if (channel === 'telegram') {
+      window.open(
+        `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
+        '_blank',
+        'noopener,noreferrer',
+      );
+      closeShareSheet();
+      return;
+    }
+    if (channel === 'sms') {
+      window.location.href = `sms:?&body=${encodeURIComponent(text)}`;
+      closeShareSheet();
+      return;
+    }
+    if (channel === 'instagram') {
+      const copied = await copyShareLink();
+      setShareNote(copied
+        ? 'Link copied — open Instagram and paste it in a message or story.'
+        : 'Copy the page link, then paste it in Instagram.');
+      return;
+    }
+    if (channel === 'copy') {
+      const copied = await copyShareLink();
+      setShareNote(copied ? 'Link copied' : 'Could not copy the link');
+      return;
+    }
+    if (channel === 'more') {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.share) {
+          await navigator.share({ title, url, text: title });
+          closeShareSheet();
+          return;
+        }
+      } catch {
+        // cancelled or unsupported
+      }
+      const copied = await copyShareLink();
+      setShareNote(copied ? 'Link copied' : 'Could not share from this browser');
+    }
+  };
   // Hero dashed line = form Professional Title (Other → professionalTitleOther via page.title).
   const heroRoleLabel = coachTitle || 'Wellness Coach';
   const aboutKicker = coachTitle
@@ -529,12 +856,13 @@ export default function CoachPortfolioPage({
   const mapsLink = String(page.mapsLink || '').trim();
   const mapsEmbedSrc = mapsEmbedSrcFromLink(mapsLink);
   const showMap = Boolean(mapsEmbedSrc);
+  // Use coach name in hero lead (centre code/name can look like RS02E02 on public pages).
   const heroSupport = page.highlight
     || [
       'Get personalized wellness guidance from',
-      centerLabel || coachDisplayName,
-      basedIn ? `in ${basedIn}` : null,
-      '— simple habits, clear support, lasting results.',
+      coachDisplayName,
+      basedIn ? `at ${basedIn}` : null,
+      '— Simple Habits, Clear Support, Lasting Results.',
     ].filter(Boolean).join(' ');
   const closeMenu = () => setMenuOpen(false);
 
@@ -755,7 +1083,7 @@ export default function CoachPortfolioPage({
   };
 
   useEffect(() => {
-    if (!menuOpen && lightboxIndex == null && !videoSrc && !galleryOpen && !bookOpen) {
+    if (!menuOpen && lightboxIndex == null && !videoSrc && !galleryOpen && !bookOpen && !shareOpen) {
       return undefined;
     }
     const total = lightboxItems.length;
@@ -766,7 +1094,11 @@ export default function CoachPortfolioPage({
           return;
         }
         if (bookOpen) {
-          setBookOpen(false);
+          closeBook();
+          return;
+        }
+        if (shareOpen) {
+          closeShareSheet();
           return;
         }
         if (videoSrc) {
@@ -789,7 +1121,7 @@ export default function CoachPortfolioPage({
       }
     };
     const prevOverflow = document.body.style.overflow;
-    if (menuOpen || lightboxIndex != null || videoSrc || galleryOpen || bookOpen) {
+    if (menuOpen || lightboxIndex != null || videoSrc || galleryOpen || bookOpen || shareOpen) {
       document.body.style.overflow = 'hidden';
     }
     window.addEventListener('keydown', onKey);
@@ -797,7 +1129,7 @@ export default function CoachPortfolioPage({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [menuOpen, lightboxIndex, lightboxItems.length, videoSrc, galleryOpen, bookOpen]);
+  }, [menuOpen, lightboxIndex, lightboxItems.length, videoSrc, galleryOpen, bookOpen, shareOpen]);
 
   const jsonLd = buildCoachPageJsonLd(page, {
     pageUrl,
@@ -838,7 +1170,7 @@ export default function CoachPortfolioPage({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        <style>{PAGE_CSS}</style>
+        <style dangerouslySetInnerHTML={{ __html: PAGE_CSS }} />
       </Head>
 
       <div className="page" id="top">
@@ -846,7 +1178,11 @@ export default function CoachPortfolioPage({
           <div className="shell header-row">
             <a className="brand" href="#top" aria-label="Wellness Valley home" onClick={closeMenu}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/wellness-valley-logo.png" alt="Wellness Valley" className="brand-logo" width={72} height={72} />
+              <img src={brandMarkUrl} alt="" className="brand-logo" width={48} height={48} />
+              <span className="brand-text">
+                <span className="brand-name">Wellness Valley</span>
+                <span className="brand-tag">Tracking Wellness with Ease</span>
+              </span>
             </a>
             <nav className="desk-nav" aria-label="Primary">
               {navItems.map((item) => (
@@ -854,7 +1190,21 @@ export default function CoachPortfolioPage({
               ))}
             </nav>
             <button type="button" className="btn btn-primary header-cta" onClick={openBook}>
-              Book Consultation
+              Send Enquiry
+            </button>
+            <button
+              type="button"
+              className="header-share"
+              aria-label="Share this page"
+              title="Share"
+              onClick={openShareSheet}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none">
+                <circle cx="18" cy="5" r="2.6" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="6" cy="12" r="2.6" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="18" cy="19" r="2.6" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M8.4 10.8l7.2-4.2M8.4 13.2l7.2 4.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
             </button>
             <button
               type="button"
@@ -875,8 +1225,11 @@ export default function CoachPortfolioPage({
           <div className="side-menu-top">
             <div className="side-menu-brand">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/wellness-valley-logo.png" alt="" width={36} height={36} />
-              <p className="side-menu-title">Wellness Valley</p>
+              <img src={brandMarkUrl} alt="" width={40} height={40} />
+              <div>
+                <p className="side-menu-title">Wellness Valley</p>
+                <p className="side-menu-tag">Tracking Wellness with Ease</p>
+              </div>
             </div>
             <button type="button" className="side-menu-close" onClick={closeMenu} aria-label="Close">✕</button>
           </div>
@@ -887,7 +1240,7 @@ export default function CoachPortfolioPage({
           </nav>
           <div className="side-menu-foot">
             <button type="button" className="btn btn-primary side-menu-cta" onClick={() => { closeMenu(); openBook(); }}>
-              Book Consultation
+              Send Enquiry
             </button>
           </div>
         </aside>
@@ -907,6 +1260,27 @@ export default function CoachPortfolioPage({
                     </svg>
                   </span>
                   <p className="biz-listing-name">{bizTitle}</p>
+                  {heroRating ? (
+                    <p
+                      className="biz-listing-review biz-listing-review-inline"
+                      aria-label={`Rated ${heroRating.label} out of 5 from ${heroRating.count} ${heroRating.count === 1 ? 'rating' : 'ratings'}`}
+                    >
+                      <span className="biz-rating-badge">
+                        <span className="biz-listing-score">{heroRating.label}</span>
+                        <svg className="biz-listing-score-star" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                          <path
+                            fill="currentColor"
+                            d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.4L12 17.8 6.2 20.3l1.1-6.4L2.6 9.3l6.5-.9L12 2.5z"
+                          />
+                        </svg>
+                      </span>
+                      <span className="biz-listing-count">
+                        {heroRating.count}
+                        {' '}
+                        {heroRating.count === 1 ? 'Rating' : 'Ratings'}
+                      </span>
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               {heroPlace ? (
@@ -925,6 +1299,52 @@ export default function CoachPortfolioPage({
                   <span className="biz-listing-place-text">{heroPlace}</span>
                 </p>
               ) : null}
+              <div className="hero-rate-wrap hero-rate-wrap-brand">
+                <RateCoachStars
+                  value={myRating}
+                  disabled={ratingBusy}
+                  onRate={submitPublicRating}
+                />
+                {ratingNote ? (
+                  <p className="hero-rate-note" aria-live="polite">{ratingNote}</p>
+                ) : null}
+              </div>
+              <div className="hero-actions">
+                {wa ? (
+                  <a className="btn btn-whatsapp" href={wa} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M20.5 3.5A11 11 0 0 0 3.2 17.7L2 22l4.4-1.2A11 11 0 1 0 20.5 3.5zm-8.6 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-2.7.7.7-2.6-.2-.3a9.1 9.1 0 1 1 7.1 3.7zm5-6.8c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 0 1-2.2-1.4 8.2 8.2 0 0 1-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.1-.3a.5.5 0 0 0 0-.5l-.6-1.5c-.2-.4-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9 15 15 0 0 0 1.5.5 3.6 3.6 0 0 0 1.6.1 2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.6-.3z" /></svg>
+                    <span className="btn-label-full">Chat on WhatsApp</span>
+                    <span className="btn-label-short" aria-hidden="true">WhatsApp</span>
+                  </a>
+                ) : null}
+                {call ? (
+                  <a className="btn btn-call" href={call} aria-label="Call">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none">
+                      <path
+                        d="M6.6 3.8c.5-.5 1.3-.6 1.9-.3l2.1 1.1c.6.3.9 1 .8 1.7l-.4 2.2a1.6 1.6 0 0 1-.9 1.2l-1 .5a11.5 11.5 0 0 0 5.4 5.4l.5-1a1.6 1.6 0 0 1 1.2-.9l2.2-.4c.7-.1 1.4.2 1.7.8l1.1 2.1c.3.6.2 1.4-.3 1.9l-1.3 1.3c-.5.5-1.2.7-1.9.6-3.4-.5-6.6-2.4-9.1-4.9S5 9.8 4.5 6.4c-.1-.7.1-1.4.6-1.9L6.6 3.8z"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    <span className="btn-label-full">Call</span>
+                    <span className="btn-label-short" aria-hidden="true">Call</span>
+                  </a>
+                ) : null}
+                <button type="button" className="btn btn-book" onClick={openBook} aria-label="Send Enquiry">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none">
+                    <path
+                      d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7A2.5 2.5 0 0 1 16.5 16H11l-3.8 2.7c-.7.5-1.7 0-1.7-.85V6.5z"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                    />
+                    <path d="M8.5 9h7M8.5 12h4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
+                  <span className="btn-label-full">Send Enquiry</span>
+                  <span className="btn-label-short" aria-hidden="true">Enquiry</span>
+                </button>
+              </div>
             </div>
 
             <div className={photo ? 'hero-visual' : 'hero-visual empty'}>
@@ -952,29 +1372,22 @@ export default function CoachPortfolioPage({
               </h1>
               <p className="hero-lead">{heroSupport}</p>
               {coachDisplayName ? (
-                <div className="hero-coach-chip">
-                  <span className="hero-coach-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-                      <circle cx="12" cy="8" r="3.5" stroke="currentColor" strokeWidth="1.8" />
-                      <path d="M5 19.5c1.6-3.2 4-4.8 7-4.8s5.4 1.6 7 4.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                    </svg>
-                  </span>
-                  <p className="hero-coach-text">
-                    Coach:
-                    {' '}
-                    <strong>{coachDisplayName}</strong>
-                  </p>
+                <div className="hero-coach-row">
+                  <div className="hero-coach-chip">
+                    <span className="hero-coach-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                        <circle cx="12" cy="8" r="3.5" stroke="currentColor" strokeWidth="1.8" />
+                        <path d="M5 19.5c1.6-3.2 4-4.8 7-4.8s5.4 1.6 7 4.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                      </svg>
+                    </span>
+                    <p className="hero-coach-text">
+                      Coach:
+                      {' '}
+                      <strong>{coachDisplayName}</strong>
+                    </p>
+                  </div>
                 </div>
               ) : null}
-              <div className="hero-actions">
-                {wa ? (
-                  <a className="btn btn-whatsapp" href={wa} target="_blank" rel="noreferrer">
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M20.5 3.5A11 11 0 0 0 3.2 17.7L2 22l4.4-1.2A11 11 0 1 0 20.5 3.5zm-8.6 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-2.7.7.7-2.6-.2-.3a9.1 9.1 0 1 1 7.1 3.7zm5-6.8c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 0 1-2.2-1.4 8.2 8.2 0 0 1-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.1-.3a.5.5 0 0 0 0-.5l-.6-1.5c-.2-.4-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9 15 15 0 0 0 1.5.5 3.6 3.6 0 0 0 1.6.1 2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.6-.3z" /></svg>
-                    Chat on WhatsApp
-                  </a>
-                ) : null}
-                <button type="button" className="btn btn-outline" onClick={openBook}>Book a Consultation</button>
-              </div>
               <div className="trust-row">
                 {trustItems.map((item) => (
                   <div key={item.title} className="trust-item">
@@ -1047,9 +1460,7 @@ export default function CoachPortfolioPage({
                         <h2>Our Services</h2>
                         <p className="panel-sub">Comprehensive guidance for a healthier you</p>
                         <div className="services-grid">
-                          {(page.offeringCards || [])
-                            .slice(0, servicesExpanded ? undefined : 3)
-                            .map((item) => (
+                          {(page.offeringCards || []).map((item) => (
                             <article key={item.label} className="service-card">
                               <span className="service-icon-wrap" aria-hidden="true">
                                 <span className="service-emoji">{item.emoji}</span>
@@ -1058,19 +1469,6 @@ export default function CoachPortfolioPage({
                             </article>
                           ))}
                         </div>
-                        {(page.offeringCards || []).length > 3 ? (
-                          <div className="panel-cta">
-                            <button
-                              type="button"
-                              className="btn btn-primary"
-                              onClick={() => setServicesExpanded((v) => !v)}
-                            >
-                              {servicesExpanded ? 'Show less' : 'Show more'}
-                              {' '}
-                              <span aria-hidden="true">{servicesExpanded ? '↑' : '→'}</span>
-                            </button>
-                          </div>
-                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -1081,7 +1479,7 @@ export default function CoachPortfolioPage({
                 <section id="gallery" className="section gallery-section">
                   <div className="shell">
                     <div className="section-head center">
-                      <h2>Our Wellness Center</h2>
+                      <h2>Our Wellness Centre</h2>
                       <p className="panel-sub">A calm and welcoming space for your wellness journey</p>
                     </div>
                     <button
@@ -1099,7 +1497,7 @@ export default function CoachPortfolioPage({
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={src}
-                              alt={`${page.centerName || page.displayName || 'Wellness'} center photo${placeAlt ? ` in ${placeAlt}` : ''}`}
+                              alt={`${page.centerName || page.displayName || 'Wellness'} centre photo${placeAlt ? ` in ${placeAlt}` : ''}`}
                               loading="lazy"
                             />
                           </span>
@@ -1226,7 +1624,26 @@ export default function CoachPortfolioPage({
                         <span>{item.q}</span>
                         <span className="faq-plus" aria-hidden="true">{faqOpen === idx ? '−' : '+'}</span>
                       </button>
-                      {faqOpen === idx ? <p className="faq-a">{item.a}</p> : null}
+                      {faqOpen === idx ? (
+                        item.waCta && wa ? (
+                          <p className="faq-a">
+                            <a
+                              className="faq-wa-cta"
+                              href={`${wa}?text=${encodeURIComponent('Hi')}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                                <path fill="currentColor" d="M20.5 3.5A11 11 0 0 0 3.2 17.7L2 22l4.4-1.2A11 11 0 1 0 20.5 3.5zm-8.6 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-2.7.7.7-2.6-.2-.3a9.1 9.1 0 1 1 7.1 3.7zm5-6.8c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 0 1-2.2-1.4 8.2 8.2 0 0 1-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.1-.3a.5.5 0 0 0 0-.5l-.6-1.5c-.2-.4-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9 15 15 0 0 0 1.5.5 3.6 3.6 0 0 0 1.6.1 2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.6-.3z" />
+                              </svg>
+                              Click here to say hi
+                            </a>
+                            . You will get clear next steps for your goals.
+                          </p>
+                        ) : (
+                          <p className="faq-a">{item.a}</p>
+                        )
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -1254,16 +1671,7 @@ export default function CoachPortfolioPage({
                       </div>
                     </li>
                   ) : null}
-                  {hasClub && page.centerName ? (
-                    <li>
-                      <span className="contact-ico" aria-hidden="true">📍</span>
-                      <div>
-                        <span className="contact-label">Club</span>
-                        <p>{page.centerName}</p>
-                      </div>
-                    </li>
-                  ) : null}
-                  {!hasClub && (page.locality || page.city) ? (
+                  {(page.locality || page.city) ? (
                     <li>
                       <span className="contact-ico" aria-hidden="true">📍</span>
                       <div>
@@ -1272,12 +1680,17 @@ export default function CoachPortfolioPage({
                       </div>
                     </li>
                   ) : null}
-                  {hasClub && (page.openingTime || page.closingTime) ? (
+                  {hasClub && (page.openingTime || page.closingTime || (page.workingDays || []).length) ? (
                     <li>
                       <span className="contact-ico" aria-hidden="true">🕒</span>
                       <div>
                         <span className="contact-label">Hours</span>
-                        <p>{page.openingTime || '—'} – {page.closingTime || '—'}</p>
+                        {(page.openingTime || page.closingTime) ? (
+                          <p>{page.openingTime || '—'} – {page.closingTime || '—'}</p>
+                        ) : null}
+                        {(page.workingDays || []).length ? (
+                          <p className="contact-sub">{formatWorkingDaysLabel(page.workingDays)}</p>
+                        ) : null}
                       </div>
                     </li>
                   ) : null}
@@ -1288,7 +1701,7 @@ export default function CoachPortfolioPage({
                 <div className="map-panel">
                   <div className="map-frame">
                     <iframe
-                      title={hasClub ? 'Club location' : 'Location'}
+                      title={hasClub ? 'Wellness centre location' : 'Location'}
                       src={mapsEmbedSrc}
                       loading="lazy"
                       referrerPolicy="no-referrer-when-downgrade"
@@ -1306,103 +1719,208 @@ export default function CoachPortfolioPage({
         <footer className="site-footer">
           <div className="shell footer-grid">
             <div className="footer-brand-block">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/wellness-valley-logo.png" alt="" width={44} height={44} />
-              <p className="footer-brand">Wellness Valley</p>
+              <div className="footer-logo-row" aria-label="Wellness Valley">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={brandMarkUrl} alt="" className="footer-logo-mark" width={48} height={48} />
+                <div className="footer-logo-copy">
+                  <p className="footer-logo-name">Wellness Valley</p>
+                  <p className="footer-logo-tag">Tracking Wellness with Ease</p>
+                </div>
+              </div>
               <p className="footer-copy">© {new Date().getFullYear()} Wellness Valley. All rights reserved.</p>
             </div>
-            <div>
-              <p className="footer-label">Follow Us</p>
-              <div className="footer-social">
-                {social.facebook ? (
-                  <a href={social.facebook} target="_blank" rel="noreferrer" aria-label="Facebook" className="social-ico" title="Facebook">
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M14 8h3V5h-3c-2.2 0-4 1.8-4 4v2H8v3h2v7h3v-7h2.6l.4-3H13V9c0-.6.4-1 1-1z" /></svg>
-                  </a>
-                ) : null}
-                {social.instagram ? (
-                  <a href={social.instagram} target="_blank" rel="noreferrer" aria-label="Instagram" className="social-ico" title="Instagram">
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7zm11 1.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 7.5A4.5 4.5 0 1 1 12 16.5 4.5 4.5 0 0 1 12 7.5zm0 2A2.5 2.5 0 1 0 12 14.5 2.5 2.5 0 0 0 12 9.5z" /></svg>
-                  </a>
-                ) : null}
-                {social.youtube ? (
-                  <a href={social.youtube} target="_blank" rel="noreferrer" aria-label="YouTube" className="social-ico" title="YouTube">
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M23 12.2s0-3.2-.4-4.7c-.2-.9-.9-1.6-1.8-1.8C19.3 5.3 12 5.3 12 5.3s-7.3 0-8.8.4c-.9.2-1.6.9-1.8 1.8C1 9 1 12.2 1 12.2s0 3.2.4 4.7c.2.9.9 1.6 1.8 1.8 1.5.4 8.8.4 8.8.4s7.3 0 8.8-.4c.9-.2 1.6-.9 1.8-1.8.4-1.5.4-4.7.4-4.7zM9.8 15.5v-6.6l6.2 3.3-6.2 3.3z" /></svg>
-                  </a>
-                ) : null}
-                {social.linkedin ? (
-                  <a href={social.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="social-ico" title="LinkedIn">
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.5 8.5H3.7V21h2.8V8.5zM5.1 3A1.6 1.6 0 1 0 5.1 6.2 1.6 1.6 0 0 0 5.1 3zM20.3 21h-2.8v-6.1c0-1.7-.7-2.3-1.7-2.3s-1.9.8-1.9 2.4V21H11V8.5h2.7v1.5c.5-.9 1.7-1.8 3.5-1.8 2.4 0 3.1 1.4 3.1 4.1V21z" /></svg>
-                  </a>
-                ) : null}
-                {!social.instagram && !social.facebook && !social.youtube && !social.linkedin ? (
-                  <span className="footer-muted">Coming soon</span>
-                ) : null}
+            {(social.instagram || social.youtube || social.linkedin || social.facebook) ? (
+              <div>
+                <p className="footer-label">Follow Us</p>
+                <div className="footer-social">
+                  {social.instagram ? (
+                    <a href={social.instagram} target="_blank" rel="noreferrer" aria-label="Instagram" className="social-ico" title="Instagram">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7zm11 1.5a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zM12 7.5A4.5 4.5 0 1 1 12 16.5 4.5 4.5 0 0 1 12 7.5zm0 2A2.5 2.5 0 1 0 12 14.5 2.5 2.5 0 0 0 12 9.5z" /></svg>
+                    </a>
+                  ) : null}
+                  {social.youtube ? (
+                    <a href={social.youtube} target="_blank" rel="noreferrer" aria-label="YouTube" className="social-ico" title="YouTube">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M23 12.2s0-3.2-.4-4.7c-.2-.9-.9-1.6-1.8-1.8C19.3 5.3 12 5.3 12 5.3s-7.3 0-8.8.4c-.9.2-1.6.9-1.8 1.8C1 9 1 12.2 1 12.2s0 3.2.4 4.7c.2.9.9 1.6 1.8 1.8 1.5.4 8.8.4 8.8.4s7.3 0 8.8-.4c.9-.2 1.6-.9 1.8-1.8.4-1.5.4-4.7.4-4.7zM9.8 15.5v-6.6l6.2 3.3-6.2 3.3z" /></svg>
+                    </a>
+                  ) : null}
+                  {social.linkedin ? (
+                    <a href={social.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn" className="social-ico" title="LinkedIn">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M6.5 8.5H3.7V21h2.8V8.5zM5.1 3A1.6 1.6 0 1 0 5.1 6.2 1.6 1.6 0 0 0 5.1 3zM20.3 21h-2.8v-6.1c0-1.7-.7-2.3-1.7-2.3s-1.9.8-1.9 2.4V21H11V8.5h2.7v1.5c.5-.9 1.7-1.8 3.5-1.8 2.4 0 3.1 1.4 3.1 4.1V21z" /></svg>
+                    </a>
+                  ) : null}
+                  {social.facebook ? (
+                    <a href={social.facebook} target="_blank" rel="noreferrer" aria-label="Facebook" className="social-ico" title="Facebook">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M14 8h3V5h-3c-2.2 0-4 1.8-4 4v2H8v3h2v7h3v-7h2.6l.4-3H13V9c0-.6.4-1 1-1z" /></svg>
+                    </a>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
         </footer>
 
-        {wa ? (
-          <a className="float-wa" href={wa} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp" title="WhatsApp">
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M20.5 3.5A11 11 0 0 0 3.2 17.7L2 22l4.4-1.2A11 11 0 1 0 20.5 3.5zm-8.6 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-2.7.7.7-2.6-.2-.3a9.1 9.1 0 1 1 7.1 3.7zm5-6.8c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 0 1-2.2-1.4 8.2 8.2 0 0 1-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.1-.3a.5.5 0 0 0 0-.5l-.6-1.5c-.2-.4-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9 15 15 0 0 0 1.5.5 3.6 3.6 0 0 0 1.6.1 2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.6-.3z" /></svg>
-          </a>
+        {(wa || call) ? (
+          <div className={`float-actions${bookOpen || shareOpen ? ' float-actions-hidden' : ''}`}>
+            {wa ? (
+              <a className="float-wa" href={wa} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp" title="WhatsApp">
+                <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M20.5 3.5A11 11 0 0 0 3.2 17.7L2 22l4.4-1.2A11 11 0 1 0 20.5 3.5zm-8.6 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-2.7.7.7-2.6-.2-.3a9.1 9.1 0 1 1 7.1 3.7zm5-6.8c-.3-.1-1.6-.8-1.8-.9s-.4-.1-.6.1-.7.9-.8 1-.3.2-.6.1a7.4 7.4 0 0 1-2.2-1.4 8.2 8.2 0 0 1-1.5-1.9c-.2-.3 0-.4.1-.6l.4-.5.1-.3a.5.5 0 0 0 0-.5l-.6-1.5c-.2-.4-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.5 11.5 0 0 0 4.4 3.9 15 15 0 0 0 1.5.5 3.6 3.6 0 0 0 1.6.1 2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .2-1.2c-.1-.1-.3-.2-.6-.3z" /></svg>
+              </a>
+            ) : null}
+            {call ? (
+              <a className="float-call" href={call} aria-label="Call" title="Call">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none">
+                  <path
+                    d="M6.6 3.8c.5-.5 1.3-.6 1.9-.3l2.1 1.1c.6.3.9 1 .8 1.7l-.4 2.2a1.6 1.6 0 0 1-.9 1.2l-1 .5a11.5 11.5 0 0 0 5.4 5.4l.5-1a1.6 1.6 0 0 1 1.2-.9l2.2-.4c.7-.1 1.4.2 1.7.8l1.1 2.1c.3.6.2 1.4-.3 1.9l-1.3 1.3c-.5.5-1.2.7-1.9.6-3.4-.5-6.6-2.4-9.1-4.9S5 9.8 4.5 6.4c-.1-.7.1-1.4.6-1.9L6.6 3.8z"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+
+        {shareOpen ? (
+          <div className="share-sheet" role="dialog" aria-modal="true" aria-label="Share this page">
+            <button type="button" className="share-backdrop" aria-label="Close" onClick={closeShareSheet} />
+            <div className="share-panel">
+              <div className="share-panel-head">
+                <h3>Share</h3>
+                <button type="button" className="book-close" onClick={closeShareSheet} aria-label="Close">✕</button>
+              </div>
+              <p className="share-lead">Choose where to share this coach page</p>
+              <div className="share-grid">
+                <button type="button" className="share-option share-wa" onClick={() => shareVia('whatsapp')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M20.5 3.5A11 11 0 0 0 3.2 17.7L2 22l4.4-1.2A11 11 0 1 0 20.5 3.5zm-8.6 17a9.1 9.1 0 0 1-4.6-1.3l-.3-.2-2.7.7.7-2.6-.2-.3a9.1 9.1 0 1 1 7.1 3.7z" /></svg>
+                  </span>
+                  <span>WhatsApp</span>
+                </button>
+                <button type="button" className="share-option share-ig" onClick={() => shareVia('instagram')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                      <rect x="3.5" y="3.5" width="17" height="17" rx="5" stroke="currentColor" strokeWidth="1.8" />
+                      <circle cx="12" cy="12" r="4.2" stroke="currentColor" strokeWidth="1.8" />
+                      <circle cx="17.2" cy="6.8" r="1.1" fill="currentColor" />
+                    </svg>
+                  </span>
+                  <span>Instagram</span>
+                </button>
+                <button type="button" className="share-option share-fb" onClick={() => shareVia('facebook')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M14.5 8.5V7.2c0-.7.5-1.2 1.2-1.2H17V3.5h-2.1C12.4 3.5 11 5 11 7.1v1.4H9v2.8h2V20.5h3.5v-9.2h2.3l.4-2.8h-2.7z" /></svg>
+                  </span>
+                  <span>Facebook</span>
+                </button>
+                <button type="button" className="share-option share-tg" onClick={() => shareVia('telegram')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M20.6 4.3 3.9 10.7c-1.1.4-1.1 1.1-.2 1.4l4.3 1.3 1.6 5c.2.6.1.8.7.8.5 0 .7-.2 1-.5l2.3-2.2 4.5 3.3c.8.5 1.4.2 1.6-.8L21.8 5.6c.3-1.1-.4-1.6-1.2-1.3zM9.7 13.9l7.8-4.9c.4-.2.7 0 .4.3l-6.3 5.7-.2 2.5-1.7-3.6z" /></svg>
+                  </span>
+                  <span>Telegram</span>
+                </button>
+                <button type="button" className="share-option share-sms" onClick={() => shareVia('sms')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                      <path d="M5 5.5h14a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V7.5a2 2 0 0 1 2-2z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+                    </svg>
+                  </span>
+                  <span>Message</span>
+                </button>
+                <button type="button" className="share-option share-copy" onClick={() => shareVia('copy')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                      <rect x="8" y="8" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
+                      <path d="M6 16V6.5A1.5 1.5 0 0 1 7.5 5H16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                  <span>Copy link</span>
+                </button>
+                <button type="button" className="share-option share-more" onClick={() => shareVia('more')}>
+                  <span className="share-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                      <circle cx="6" cy="12" r="1.6" fill="currentColor" />
+                      <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+                      <circle cx="18" cy="12" r="1.6" fill="currentColor" />
+                    </svg>
+                  </span>
+                  <span>More</span>
+                </button>
+              </div>
+              {shareNote ? <p className="share-note" role="status">{shareNote}</p> : null}
+            </div>
+          </div>
         ) : null}
 
         {bookOpen ? (
-          <div className="book-modal" role="dialog" aria-modal="true" aria-label="Book a consultation">
-            <button type="button" className="book-backdrop" aria-label="Close" onClick={() => setBookOpen(false)} />
+          <div className="book-modal" role="dialog" aria-modal="true" aria-label="Send enquiry">
+            <button type="button" className="book-backdrop" aria-label="Close" onClick={closeBook} />
             <div className="book-panel">
               <div className="book-panel-head">
-                <h3>Book a Consultation</h3>
-                <button type="button" className="book-close" onClick={() => setBookOpen(false)} aria-label="Close">✕</button>
+                <h3>Send Enquiry</h3>
+                <button type="button" className="book-close" onClick={closeBook} aria-label="Close">✕</button>
               </div>
-              <p className="book-lead">Share a few details and we will reach out on WhatsApp.</p>
-              <form
-                className="book-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = bookName.trim();
-                  const phone = bookPhone.trim();
-                  const note = bookNote.trim();
-                  if (!name || !phone) return;
-                  if (wa) {
-                    const msg = encodeURIComponent(
-                      `Hi ${page.displayName || 'Coach'},\n\nI would like to book a consultation.\nName: ${name}\nPhone: ${phone}${note ? `\nNote: ${note}` : ''}`,
-                    );
-                    window.open(`${wa}?text=${msg}`, '_blank', 'noopener,noreferrer');
-                  }
-                  setBookOpen(false);
-                  setBookName('');
-                  setBookPhone('');
-                  setBookNote('');
-                }}
-              >
-                <label className="book-field">
-                  <span>Your name</span>
-                  <input type="text" required maxLength={60} value={bookName} onChange={(e) => setBookName(e.target.value)} placeholder="Full name" />
-                </label>
-                <label className="book-field">
-                  <span>Phone / WhatsApp</span>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    required
-                    maxLength={15}
-                    value={bookPhone}
-                    onChange={(e) => setBookPhone(e.target.value.replace(/\D/g, ''))}
-                    placeholder="10-digit mobile"
-                    autoComplete="tel"
-                  />
-                </label>
-                <label className="book-field">
-                  <span>Message (optional)</span>
-                  <textarea rows={3} maxLength={240} value={bookNote} onChange={(e) => setBookNote(e.target.value)} placeholder="Your goal or preferred time" />
-                </label>
-                <button type="submit" className="btn btn-primary book-submit">
-                  {wa ? 'Send on WhatsApp' : 'Submit enquiry'}
-                </button>
-              </form>
+              {bookDone ? (
+                <div className="book-success" role="status">
+                  <p className="book-success-title">Your request submitted</p>
+                  <p className="book-success-lead">
+                    The coach will contact you soon on the phone number you shared.
+                  </p>
+                  <button type="button" className="btn btn-primary book-submit" onClick={closeBook}>
+                    Done
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="book-lead">
+                    Share a few details. We will email your request to the coach.
+                  </p>
+                  <form className="book-form" onSubmit={submitBookConsultation}>
+                    <label className="book-field">
+                      <span>Your name</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={60}
+                        value={bookName}
+                        onChange={(e) => setBookName(e.target.value)}
+                        placeholder="Full name"
+                        disabled={bookBusy}
+                      />
+                    </label>
+                    <label className="book-field">
+                      <span>Phone</span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        required
+                        maxLength={15}
+                        value={bookPhone}
+                        onChange={(e) => setBookPhone(e.target.value.replace(/\D/g, ''))}
+                        placeholder="10-digit mobile"
+                        autoComplete="tel"
+                        disabled={bookBusy}
+                      />
+                    </label>
+                    <label className="book-field">
+                      <span>Message</span>
+                      <textarea
+                        rows={3}
+                        maxLength={240}
+                        value={bookNote}
+                        onChange={(e) => setBookNote(e.target.value)}
+                        placeholder={BOOK_NOTE_PLACEHOLDER}
+                        disabled={bookBusy}
+                      />
+                    </label>
+                    {bookError ? <p className="book-error" role="alert">{bookError}</p> : null}
+                    <button type="submit" className="btn btn-primary book-submit" disabled={bookBusy}>
+                      {bookBusy ? 'Sending…' : 'Send Enquiry'}
+                    </button>
+                  </form>
+                </>
+              )}
             </div>
           </div>
         ) : null}
@@ -1411,7 +1929,7 @@ export default function CoachPortfolioPage({
           <div className="gallery-shell" role="dialog" aria-modal="true" aria-label="Photo gallery">
             <div className="gallery-brand">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/wellness-valley-logo.png" alt="" className="gallery-brand-logo" width={36} height={36} />
+              <img src={brandLogoUrl} alt="" className="gallery-brand-logo" width={36} height={36} />
               <p className="gallery-brand-name">Wellness Valley</p>
               <button type="button" className="gallery-close" aria-label="Close gallery" onClick={closeGallery}>
                 ✕
@@ -1731,18 +2249,54 @@ img { max-width: 100%; }
   align-items: center;
   gap: 18px;
   min-height: var(--header-h);
+  overflow: visible;
 }
 .brand {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   text-decoration: none;
+  /* Never shrink — old bug was alt text clipped inside a tiny img box. */
   flex: 0 0 auto;
+  min-width: max-content;
+  max-width: none;
+  overflow: visible;
 }
 .brand-logo {
-  width: 72px;
-  height: 72px;
+  width: 48px;
+  height: 48px;
+  max-width: none;
   object-fit: contain;
   display: block;
+  flex: 0 0 auto;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.brand-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.brand-name {
+  font-family: var(--sans);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--botanical);
+  white-space: nowrap;
+  line-height: 1.15;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.brand-tag {
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: #3d8f68;
+  white-space: nowrap;
+  line-height: 1.2;
 }
 .desk-nav {
   display: none;
@@ -1759,8 +2313,24 @@ img { max-width: 100%; }
 }
 .desk-nav a:hover { color: var(--botanical); opacity: 1; }
 .btn.header-cta { display: none; }
-.menu-btn {
+.header-share {
   margin-left: auto;
+  appearance: none;
+  border: 0;
+  background: rgba(45, 106, 79, 0.08);
+  color: var(--botanical);
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.header-share:hover { background: rgba(45, 106, 79, 0.14); }
+.header-share svg { display: block; }
+.menu-btn {
+  margin-left: 0;
   appearance: none;
   border: 0;
   background: transparent;
@@ -1847,6 +2417,14 @@ img { max-width: 100%; }
   text-transform: uppercase;
   color: var(--forest-deep);
 }
+.side-menu-tag {
+  margin: 2px 0 0;
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: #3d8f68;
+  line-height: 1.2;
+}
 .side-menu-close {
   border: 0;
   background: var(--sage);
@@ -1860,24 +2438,27 @@ img { max-width: 100%; }
   flex: 0 0 auto;
 }
 .side-menu-nav {
-  display: grid;
-  gap: 2px;
-  margin-top: 8px;
-  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 16px;
+  flex: 0 1 auto;
   overflow-y: auto;
-  padding: 4px 0;
+  padding: 4px 0 8px;
 }
 .side-menu-nav a {
+  display: block;
   text-decoration: none;
-  font-weight: 600;
-  font-size: 15px;
-  padding: 12px 12px;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.3;
+  padding: 14px 12px;
   border-radius: 12px;
   color: var(--ink);
   background: transparent;
-  border-bottom: 1px solid rgba(27, 77, 62, 0.06);
+  border-bottom: 0;
 }
-.side-menu-nav a:last-child { border-bottom: 0; }
 .side-menu-nav a:active,
 .side-menu-nav a:hover {
   background: var(--sage);
@@ -1885,7 +2466,7 @@ img { max-width: 100%; }
 }
 .side-menu-foot {
   margin-top: auto;
-  padding-top: 12px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 .side-menu-cta {
@@ -1922,6 +2503,14 @@ img { max-width: 100%; }
   border: 1.5px solid rgba(255,255,255,0.45);
 }
 .btn-whatsapp { background: #25d366; color: #fff; }
+.btn-call { background: var(--botanical); color: #fff; }
+.btn-call:hover { background: var(--forest); }
+.btn-book {
+  background: #2f6bff;
+  color: #fff;
+  border: 1.5px solid #2f6bff;
+}
+.btn-book:hover { background: #1f56e0; border-color: #1f56e0; }
 
 .hero {
   position: relative;
@@ -1974,19 +2563,24 @@ img { max-width: 100%; }
 }
 .biz-listing-title-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  gap: 8px 10px;
   min-width: 0;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
 }
 .biz-leaf-mark {
   flex: 0 0 auto;
   display: inline-flex;
+  align-self: center;
   color: var(--botanical);
 }
 .biz-listing-name {
   position: relative;
   margin: 0;
   min-width: 0;
+  flex: 0 1 auto;
   font-family: var(--serif);
   font-size: clamp(28px, 6vw, 42px);
   font-weight: 600;
@@ -1995,6 +2589,44 @@ img { max-width: 100%; }
   letter-spacing: -0.01em;
   color: var(--forest-deep);
   text-wrap: balance;
+}
+.biz-listing-review-inline {
+  margin: 0;
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 0;
+}
+.biz-rating-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--botanical);
+  color: #fff;
+  line-height: 1;
+}
+.biz-rating-badge .biz-listing-score {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.biz-listing-score-star {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  color: #fff;
+  display: block;
+}
+.biz-listing-review-inline .biz-listing-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
 }
 .biz-listing-name::after {
   content: "";
@@ -2021,13 +2653,13 @@ img { max-width: 100%; }
 .biz-stars {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   line-height: 0;
 }
 .biz-star {
   position: relative;
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
   flex: 0 0 auto;
   color: rgba(196, 165, 116, 0.28);
 }
@@ -2114,10 +2746,11 @@ img { max-width: 100%; }
   color: var(--forest-deep);
 }
 .hero-h1-script {
-  font-family: var(--script);
-  font-size: clamp(34px, 6vw, 52px);
-  font-weight: 400;
-  line-height: 1.05;
+  font-family: var(--serif);
+  font-size: clamp(28px, 5.2vw, 44px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
   color: var(--botanical);
 }
 .hero-lead {
@@ -2127,8 +2760,15 @@ img { max-width: 100%; }
   line-height: 1.6;
   max-width: 44ch;
 }
-.hero-coach-chip {
+.hero-coach-row {
   margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+.hero-coach-chip {
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -2138,6 +2778,52 @@ img { max-width: 100%; }
   background: rgba(45, 106, 79, 0.10);
   border: 1px solid rgba(45, 106, 79, 0.22);
   box-shadow: 0 6px 16px rgba(27, 67, 50, 0.06);
+}
+.hero-rate-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.hero-rate-wrap-brand {
+  margin-top: 2px;
+}
+.hero-rate-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.hero-rate-star {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  margin: 0;
+  line-height: 0;
+  cursor: pointer;
+  color: rgba(196, 165, 116, 0.32);
+  transition: color 0.12s ease, transform 0.12s ease;
+}
+.hero-rate-star.is-filled {
+  color: var(--gold);
+}
+.hero-rate-star:hover:not(:disabled),
+.hero-rate-star:focus-visible:not(:disabled) {
+  color: var(--gold);
+  transform: translateY(-1px);
+  outline: none;
+}
+.hero-rate-star:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.hero-rate-note {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--botanical);
+  line-height: 1.2;
 }
 .hero-coach-icon {
   width: 34px;
@@ -2163,11 +2849,12 @@ img { max-width: 100%; }
   color: var(--forest-deep);
 }
 .hero-actions {
-  margin-top: 18px;
+  margin-top: 14px;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
 }
+.btn-label-short { display: none; }
 .trust-row {
   margin-top: 26px;
   display: grid;
@@ -2327,7 +3014,7 @@ img { max-width: 100%; }
   position: absolute;
   inset: -18px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(45, 106, 79, 0.16) 0%, rgba(45, 106, 79, 0) 70%);
+  background: radial-gradient(circle, rgba(45, 106, 79, 0.10) 0%, rgba(45, 106, 79, 0) 70%);
   z-index: 0;
   pointer-events: none;
 }
@@ -2399,9 +3086,10 @@ img { max-width: 100%; }
 .about-text {
   grid-area: body;
   margin: 0;
-  color: var(--muted);
-  line-height: 1.55;
-  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.6;
+  font-size: 14.5px;
+  font-weight: 500;
 }
 .about-bullets {
   grid-area: bullets;
@@ -2949,6 +3637,16 @@ img { max-width: 100%; }
   font-size: 14px;
   line-height: 1.55;
 }
+.faq-wa-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #128C7E;
+  font-weight: 700;
+  text-decoration: none;
+}
+.faq-wa-cta:hover { text-decoration: underline; }
+.faq-wa-cta svg { flex: 0 0 auto; }
 .contact-list {
   list-style: none;
   margin: 18px 0 20px;
@@ -2982,6 +3680,12 @@ img { max-width: 100%; }
   color: var(--ink);
   line-height: 1.4;
   font-size: 14px;
+}
+.contact-sub {
+  margin-top: 4px !important;
+  font-weight: 500 !important;
+  color: var(--muted) !important;
+  font-size: 12px !important;
 }
 .faq-panel,
 .contact-panel {
@@ -3048,13 +3752,50 @@ img { max-width: 100%; }
   display: grid;
   gap: 28px;
 }
-.footer-brand-block img { display: block; }
-.footer-brand {
-  margin: 12px 0 6px;
-  font-family: var(--serif);
-  font-size: 22px;
-  font-weight: 600;
+.footer-brand-block {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.footer-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.footer-logo-mark {
+  display: block;
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0;
+  flex: 0 0 auto;
+}
+.footer-logo-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.footer-logo-name {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
   color: #fff;
+}
+.footer-logo-tag {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: rgba(220, 238, 228, 0.88);
 }
 .footer-copy { margin: 0; font-size: 12px; opacity: 0.7; }
 .footer-label {
@@ -3077,20 +3818,126 @@ img { max-width: 100%; }
 .social-ico svg { display: block; }
 .footer-muted { opacity: 0.7; font-size: 14px; }
 
-.float-wa {
+.float-actions {
   position: fixed;
   right: 18px;
   bottom: 18px;
-  z-index: 35;
+  z-index: 55;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 12px;
+  pointer-events: none;
+}
+.float-actions-hidden { display: none; }
+.float-wa,
+.float-call {
   width: 58px;
   height: 58px;
   border-radius: 999px;
-  background: #25d366;
-  color: #08381c;
   display: grid;
   place-items: center;
-  box-shadow: 0 14px 30px rgba(37,211,102,0.42);
   text-decoration: none;
+  pointer-events: auto;
+}
+.float-wa {
+  background: #25d366;
+  color: #08381c;
+  box-shadow: 0 14px 30px rgba(37,211,102,0.42);
+}
+.float-call {
+  background: var(--botanical);
+  color: #fff;
+  box-shadow: 0 14px 30px rgba(45,106,79,0.35);
+}
+
+.share-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  padding: 12px;
+}
+.share-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(10, 20, 14, 0.55);
+  cursor: pointer;
+}
+.share-panel {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  background: #fff;
+  border-radius: 22px 22px 18px 18px;
+  padding: 18px 18px 20px;
+  box-shadow: 0 24px 60px rgba(0,0,0,0.22);
+}
+.share-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.share-panel-head h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--forest-deep);
+}
+.share-lead {
+  margin: 8px 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.share-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.share-option {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--offwhite);
+  border-radius: 14px;
+  padding: 12px 8px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.share-option:hover { background: #fff; border-color: rgba(45, 106, 79, 0.28); }
+.share-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.share-wa .share-ico { background: #25d366; color: #08381c; }
+.share-ig .share-ico {
+  background: linear-gradient(135deg, #f58529 0%, #dd2a7b 45%, #8134af 100%);
+}
+.share-fb .share-ico { background: #1877f2; }
+.share-tg .share-ico { background: #2aabee; }
+.share-sms .share-ico { background: var(--botanical); }
+.share-copy .share-ico { background: #4b5d54; }
+.share-more .share-ico { background: #1a2a22; }
+.share-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--forest);
+  text-align: center;
 }
 
 .book-modal {
@@ -3136,7 +3983,29 @@ img { max-width: 100%; }
   font-weight: 500;
   background: var(--offwhite);
 }
+.book-field input:disabled,
+.book-field textarea:disabled { opacity: 0.7; }
 .book-submit { width: 100%; margin-top: 4px; }
+.book-error {
+  margin: 0;
+  color: #9b1c1c;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.book-success { display: grid; gap: 10px; margin-top: 8px; }
+.book-success-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--forest-deep);
+}
+.book-success-lead {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
 
 /* Gallery / lightbox */
 .photo-album-play {
@@ -3262,23 +4131,23 @@ img { max-width: 100%; }
   .hero-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(260px, 320px);
-    grid-template-areas:
-      "brand visual"
-      "copy visual";
     gap: 12px 36px;
     align-items: start;
     min-height: 460px;
   }
   .hero-brand {
-    grid-area: brand;
+    grid-column: 1;
+    grid-row: 1;
     padding-top: 28px;
   }
   .hero-copy {
-    grid-area: copy;
+    grid-column: 1;
+    grid-row: 2;
     padding: 8px 0 48px;
   }
   .hero-visual {
-    grid-area: visual;
+    grid-column: 2;
+    grid-row: 1 / span 2;
     width: 100%;
     max-width: 300px;
     margin: 28px auto 48px;
@@ -3438,9 +4307,11 @@ img { max-width: 100%; }
 
 @media (max-width: 719px) {
   .shell { width: min(1140px, calc(100% - 28px)); }
-  :root { --header-h: 76px; }
-  .header-row { gap: 12px; }
-  .brand-logo { width: 60px; height: 60px; }
+  :root { --header-h: 64px; }
+  .header-row { gap: 10px; }
+  .brand-logo { width: 40px; height: 40px; }
+  .brand-name { font-size: 15px; }
+  .brand-tag { font-size: 10.5px; }
   .section { padding: 36px 0; }
   .section-head.center { margin-bottom: 20px; }
   .section-head h2,
@@ -3465,77 +4336,179 @@ img { max-width: 100%; }
     aspect-ratio: 4 / 5;
     border-radius: 26px;
   }
-  .hero-copy {
-    text-align: center;
-    padding: 8px 0 26px;
-  }
-  /* One accent script only ("Starts Here"); center name stays solid serif. */
-  .biz-listing {
+  .hero-brand {
     gap: 8px;
-    margin: 0 auto 18px;
+    margin: 0 auto;
     justify-items: center;
     text-align: center;
     max-width: 100%;
+    padding-top: 6px;
+  }
+  .hero-copy {
+    text-align: center;
+    padding: 10px 0 26px;
+  }
+  .hero-coach-row {
+    justify-content: center;
+  }
+  .hero-rate-wrap,
+  .hero-rate-wrap-brand {
+    align-items: center;
+    width: 100%;
+  }
+  .biz-listing-title-row {
+    justify-content: center;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px 8px;
   }
   .biz-listing-name {
-    font-family: var(--script);
-    font-size: clamp(42px, 12vw, 52px);
-    font-weight: 400;
-    letter-spacing: 0.02em;
-    color: var(--botanical);
-    line-height: 1.02;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .biz-listing-name::after {
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .biz-listing-review-inline {
+    margin: 0;
+  }
+  .biz-listing-name {
+    font-family: var(--serif);
+    font-size: clamp(30px, 8.2vw, 38px);
+    font-weight: 600;
+    font-style: italic;
+    letter-spacing: -0.01em;
+    color: var(--forest-deep);
+    line-height: 1.08;
   }
   .biz-listing-name::after {
     width: min(68%, 8rem);
     height: 9px;
+    margin-left: auto;
+    margin-right: auto;
   }
   .biz-listing-review { justify-content: center; gap: 6px; }
+  .biz-listing-review-inline {
+    justify-content: flex-start;
+    gap: 7px;
+    flex-wrap: nowrap;
+  }
+  .biz-rating-badge {
+    padding: 4px 9px;
+  }
+  .biz-rating-badge .biz-listing-score {
+    font-size: 12.5px;
+  }
+  .biz-listing-review-inline .biz-listing-count {
+    font-size: 12.5px;
+  }
   .biz-listing-place {
     justify-content: center;
-    max-width: min(100%, 20rem);
+    max-width: min(100%, 22rem);
     padding: 0;
     border: 0;
     background: transparent;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--forest-deep);
   }
-  .biz-listing-score { font-size: 15px; }
-  .biz-listing-count { font-size: 12px; }
+  .biz-listing-place svg { width: 16px; height: 16px; }
+  .biz-listing-score { font-size: 16px; }
+  .biz-listing-count { font-size: 14px; color: var(--forest-deep); }
+  .biz-star { width: 20px; height: 20px; }
+  .hero-role-line {
+    font-size: 17px;
+    margin-bottom: 12px;
+  }
   .hero-tagline { gap: 4px; }
   .hero-h1-main {
-    font-size: clamp(26px, 7.4vw, 34px);
+    font-size: clamp(28px, 7.6vw, 36px);
     line-height: 1.14;
   }
   .hero-h1-script {
-    font-size: clamp(38px, 11vw, 48px);
-    line-height: 1;
+    font-size: clamp(28px, 7.6vw, 36px);
+    line-height: 1.14;
   }
   .trust-row { display: none; }
   .hero-lead {
-    margin: 10px auto 0;
-    font-size: 13px;
-    max-width: 30ch;
+    margin: 12px auto 0;
+    font-size: 15.5px;
+    line-height: 1.55;
+    max-width: 34ch;
+    color: var(--ink);
   }
+  .hero-coach-text { font-size: 15px; }
   .hero-actions {
-    margin-top: 20px;
-    flex-direction: column;
+    margin-top: 12px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: stretch;
-    gap: 10px;
+    gap: 8px;
   }
   .hero-actions .btn {
+    box-sizing: border-box;
     width: 100%;
-    padding: 15px 18px;
-    font-size: 15px;
+    min-width: 0;
+    min-height: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 13px;
     font-weight: 700;
+    line-height: 1;
     border-radius: 999px;
+    border-width: 1.5px;
+    border-style: solid;
+    white-space: nowrap;
+    transform: none;
   }
-  .hero-actions .btn-outline {
-    background: transparent;
+  .hero-actions .btn:hover { transform: none; }
+  .hero-actions .btn-whatsapp,
+  .hero-actions .btn-call,
+  .hero-actions .btn-book {
+    border-color: transparent;
+  }
+  .hero-actions .btn svg {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 auto;
+    display: block;
+  }
+  .hero-actions .btn-label-full { display: none; }
+  .hero-actions .btn-label-short {
+    display: inline;
+    line-height: 1;
+  }
+  .hero-actions .btn-book {
+    background: #2f6bff;
+    color: #fff;
   }
   /* Same photo fade as base — do not swap crop/vignette on mobile. */
-  /* Hero already has WhatsApp CTA — hide floating duplicate on small screens. */
-  .float-wa { display: none; }
+  /* Keep floating WhatsApp / Call on mobile for quick contact. */
+  .float-actions {
+    right: 14px;
+    bottom: 16px;
+  }
+  .float-wa,
+  .float-call {
+    width: 54px;
+    height: 54px;
+  }
+
+  /* Soften leaf band so About copy stays readable on phones. */
+  .page-leaf {
+    opacity: 0.18;
+    width: min(30vw, 110px);
+  }
+  .page-glow { opacity: 0.28; }
+  .page-wave-foot { opacity: 0.45; }
+  .about-photo-wrap::before { opacity: 0.45; }
 
   /* About mobile: avatar | title row, then full-width text + bullets */
   .about-services-grid { gap: 18px; }
@@ -3547,6 +4520,10 @@ img { max-width: 100%; }
       "bullets bullets";
     column-gap: 12px;
     row-gap: 10px;
+    background: rgba(250, 250, 248, 0.94);
+    border: 1px solid rgba(45, 106, 79, 0.08);
+    border-radius: 18px;
+    padding: 14px 12px 14px;
   }
   .about-photo-wrap,
   .about-media {
@@ -3556,18 +4533,22 @@ img { max-width: 100%; }
   }
   .about-fallback { font-size: 22px; }
   .about-intro { align-self: center; }
-  .about-intro h2 { font-size: 20px; }
+  .about-intro h2 { font-size: 22px; }
   .about-intro .lined-kicker {
-    font-size: 10px;
+    font-size: 11px;
     gap: 6px;
   }
   .about-intro .lined-kicker::before,
   .about-intro .lined-kicker::after {
     flex: 0 0 10px;
   }
-  .about-text { font-size: 13px; }
+  .about-text {
+    font-size: 15px;
+    color: var(--ink);
+    line-height: 1.65;
+  }
   .about-bullets { gap: 8px; }
-  .about-bullets li { font-size: 12px; }
+  .about-bullets li { font-size: 14px; }
 
   .services-panel {
     height: auto;
@@ -3642,13 +4623,14 @@ img { max-width: 100%; }
     display: grid;
     justify-items: center;
   }
-  .footer-social { justify-content: center; }
-  .float-wa {
-    right: 14px;
-    bottom: 14px;
-    width: 54px;
-    height: 54px;
+  .footer-logo-row {
+    justify-content: center;
+    text-align: left;
   }
+  .footer-social { justify-content: center; }
+  .share-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .share-option { padding: 10px 6px; font-size: 11.5px; }
+  .share-ico { width: 40px; height: 40px; }
 }
 
 @media (max-width: 560px) {
@@ -3663,8 +4645,8 @@ img { max-width: 100%; }
     width: 64px;
     height: 64px;
   }
-  .about-intro h2 { font-size: 18px; }
-  .about-text { font-size: 12.5px; }
+  .about-intro h2 { font-size: 20px; }
+  .about-text { font-size: 14.5px; color: var(--ink); }
   .photos-preview-tile { max-height: 132px; }
 }
 

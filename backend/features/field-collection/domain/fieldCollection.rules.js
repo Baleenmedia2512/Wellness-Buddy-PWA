@@ -7,8 +7,9 @@
  * A saved value closes the field. Skips left and time left do not show it again.
  * While entering, a missing field blocks. An empty later field can be skipped
  * until the skip limit or the must-fill day, then it blocks.
- * Every (days) is the gap before the next ask while the value is still empty.
- * 0 asks again the same day only when the field is still empty.
+ * Every (days) ≥ 1: days after onboarding (EntryDateTime) before the first ask,
+ * and the gap before the next ask after a skip while the value is still empty.
+ * Ask-later fields are never shown on the onboarding day when Every is used.
  * A field limited to specific positions stays hidden until a position is saved.
  *
  * Mirrors frontend/src/features/field-collection/domain/fieldCollection.rules.js
@@ -60,10 +61,13 @@ export const PHOTO_SLOT_BY_KEY = Object.freeze({
 
 const PHOTO_KEYS = Object.freeze(Object.keys(PHOTO_SLOT_BY_KEY));
 
+/** Transformation photo slots stay in schema/rules but are hidden from UI & onboarding prompts. */
+export const HIDDEN_FIELD_KEYS = Object.freeze(['photoLeft', 'photoCentre', 'photoRight']);
+
 export const FIELD_LABELS = Object.freeze({
   communityPosition: 'Community Position',
   gender: 'Gender',
-  age: 'Age',
+  age: 'Date of birth (as per Aadhaar)',
   height: 'Height',
   diet: 'Diet',
   lifestyle: 'Lifestyle',
@@ -183,6 +187,19 @@ export function hasFieldValue(key, values = {}) {
 }
 
 export function defaultFieldConfig(key) {
+  if (HIDDEN_FIELD_KEYS.includes(key)) {
+    return {
+      key,
+      label: FIELD_LABELS[key],
+      phase: 'profile',
+      audience: 'both',
+      positions: 'all',
+      askEveryDays: null,
+      maxSkips: 0,
+      mustFillWithinDays: null,
+      locked: false,
+    };
+  }
   if (PROFILE_INTRO_KEYS.includes(key)) {
     return {
       key,
@@ -290,13 +307,19 @@ export function normalizeFieldPolicy(input) {
         locked: false,
       };
     }
-    const askEveryDays = clampInt(row.askEveryDays, 0, 365, base.askEveryDays ?? 1);
+    const askEveryDays = clampInt(row.askEveryDays, 1, 365, base.askEveryDays ?? 1);
     const maxSkips = clampInt(row.maxSkips, 0, 30, base.maxSkips);
+    // Golden rule: mustFillWithinDays >= askEveryDays * (maxSkips + 1) so configured skips are usable.
+    const minMustFillDays = Math.min(365, askEveryDays * (maxSkips + 1));
+    const fallbackMustFill = Math.max(
+      minMustFillDays,
+      base.mustFillWithinDays || scheduledMustFillDays(askEveryDays),
+    );
     const mustFillWithinDays = clampInt(
       row.mustFillWithinDays,
-      1,
+      minMustFillDays,
       365,
-      base.mustFillWithinDays || scheduledMustFillDays(askEveryDays),
+      fallbackMustFill,
     );
     return {
       ...base,
@@ -329,8 +352,10 @@ export function decideField({
   state = null,
   role = 'member',
   now,
+  onboardedAt = null,
 }) {
   if (!field) return 'hidden';
+  if (HIDDEN_FIELD_KEYS.includes(field.key)) return 'hidden';
   if (role === 'exempt') return 'hidden';
   const position = values.communityPosition;
   if (!audienceAllows(field.audience, role)) return 'hidden';
@@ -344,8 +369,16 @@ export function decideField({
 
   const row = state || emptyState();
   const configuredEvery = Number(field.askEveryDays);
-  const askEveryDays = Number.isFinite(configuredEvery) ? configuredEvery : 1;
-  // 0 means an empty field is due again the same day, including after a skip.
+  const askEveryDays = Number.isFinite(configuredEvery) && configuredEvery >= 1
+    ? configuredEvery
+    : 1;
+
+  // First ask waits Every (days) after onboarding. Missing onboardedAt
+  // keeps prior behaviour (due now) so cron/admin paths without a date still work.
+  const neverOpened = !row.cycleStartedAt && !row.lastSkippedAt;
+  if (neverOpened && onboardedAt && istDaysSince(onboardedAt, now) < askEveryDays) {
+    return 'satisfied';
+  }
 
   const deadlineHit = Boolean(
     row.cycleStartedAt
@@ -357,7 +390,7 @@ export function decideField({
   // Exhausted skips become blocking only on the *next* due ask, not immediately
   // after the user taps Skip (that felt like skip was broken).
   // Must-fill deadline still wins over a recent skip.
-  const skippedRecently = askEveryDays > 0 && Boolean(
+  const skippedRecently = Boolean(
     row.lastSkippedAt && istDaysSince(row.lastSkippedAt, now) < askEveryDays,
   );
   if (skippedRecently && !deadlineHit) return 'satisfied';
@@ -365,10 +398,27 @@ export function decideField({
   return 'ask_skippable';
 }
 
+function scheduledPromptItem(item, states = {}) {
+  const state = states[item.field.key] || emptyState();
+  const maxSkips = item.field.maxSkips || 0;
+  return {
+    key: item.field.key,
+    label: item.field.label,
+    mode: item.mode,
+    phase: item.field.phase,
+    askEveryDays: item.field.askEveryDays ?? null,
+    maxSkips,
+    mustFillWithinDays: item.field.mustFillWithinDays ?? null,
+    skipCount: state.skipCount || 0,
+    skipsRemaining: Math.max(0, maxSkips - (state.skipCount || 0)),
+  };
+}
+
 /**
  * Next screen for this person.
  * Entry fields first, including Community Position when it is set to
- * while entering. Then photos, lifestyle, then the first later field that is due.
+ * while entering. Then photos, lifestyle, then blocking later fields
+ * together on one page, then skippable later fields.
  */
 export function planCollectionStep({
   fields,
@@ -377,6 +427,7 @@ export function planCollectionStep({
   role = 'member',
   now,
   deferKeys = [],
+  onboardedAt = null,
 }) {
   const policy = normalizeFieldPolicy(fields);
   const decisions = policy.map((field) => ({
@@ -387,6 +438,7 @@ export function planCollectionStep({
       state: states[field.key] || null,
       role,
       now,
+      onboardedAt,
     }),
   }));
 
@@ -397,6 +449,8 @@ export function planCollectionStep({
       entryFields: [],
       photoSlots: [],
       scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
     };
   }
 
@@ -404,19 +458,41 @@ export function planCollectionStep({
     .filter((item) => ENTRY_SCALAR_KEYS.includes(item.field.key) && item.mode === 'ask_blocking')
     .map((item) => item.field.key);
   if (entryFields.length > 0) {
-    return { step: 'entryFields', entryFields, photoSlots: [], scheduled: null };
+    return {
+      step: 'entryFields',
+      entryFields,
+      photoSlots: [],
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   const photoSlots = decisions
     .filter((item) => PHOTO_KEYS.includes(item.field.key) && item.mode === 'ask_blocking')
     .map((item) => PHOTO_SLOT_BY_KEY[item.field.key]);
   if (photoSlots.length > 0) {
-    return { step: 'photos', entryFields: [], photoSlots, scheduled: null };
+    return {
+      step: 'photos',
+      entryFields: [],
+      photoSlots,
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   const lifestyle = decisions.find((item) => item.field.key === 'lifestyle');
   if (lifestyle?.mode === 'ask_blocking') {
-    return { step: 'lifestyle', entryFields: [], photoSlots: [], profileFields: [], scheduled: null };
+    return {
+      step: 'lifestyle',
+      entryFields: [],
+      photoSlots: [],
+      profileFields: [],
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
   // Only while-entering intro fields use the About you page. Ask-later intro
@@ -427,38 +503,86 @@ export function planCollectionStep({
       && item.mode === 'ask_blocking')
     .map((item) => item.field.key);
   if (profileFields.length > 0) {
-    return { step: 'profileIntro', entryFields: [], photoSlots: [], profileFields, scheduled: null };
+    return {
+      step: 'profileIntro',
+      entryFields: [],
+      photoSlots: [],
+      profileFields,
+      scheduled: null,
+      scheduledFields: [],
+      skippableFields: [],
+    };
   }
 
-  const deferred = new Set(deferKeys);
-  const scheduled = decisions.find((item) => {
-    // A skip closes the field for this visit. The next time the app opens,
-    // an empty field can be asked again, including when no skips remain.
-    const passedForNow = deferred.has(item.field.key);
-    return item.field.phase === 'scheduled'
-      && (item.mode === 'ask_blocking' || item.mode === 'ask_skippable')
-      && !passedForNow;
-  });
-  if (scheduled) {
-    const state = states[scheduled.field.key] || emptyState();
+  // Any prompt-based field configured as "Required while entering" (e.g. healthIssues,
+  // currentWeight, fatPercent, bodyAge, chest, waist, hip) that is blocking:
+  const blockingEntries = decisions.filter(
+    (item) => item.field.phase === 'entry' && item.mode === 'ask_blocking',
+  );
+  if (blockingEntries.length > 0) {
+    const scheduledFields = blockingEntries.map((item) => scheduledPromptItem(item, {}));
     return {
       step: 'scheduled',
       entryFields: [],
       photoSlots: [],
-      scheduled: {
-        key: scheduled.field.key,
-        label: scheduled.field.label,
-        mode: scheduled.mode,
-        askEveryDays: scheduled.field.askEveryDays,
-        maxSkips: scheduled.field.maxSkips,
-        mustFillWithinDays: scheduled.field.mustFillWithinDays,
-        skipCount: state.skipCount || 0,
-        skipsRemaining: Math.max(0, (scheduled.field.maxSkips || 0) - (state.skipCount || 0)),
-      },
+      profileFields: [],
+      scheduled: scheduledFields[0],
+      scheduledFields,
+      skippableFields: [],
     };
   }
 
-  return { step: 'done', entryFields: [], photoSlots: [], scheduled: null };
+  const deferred = new Set(deferKeys);
+  // Overdue / skip-exhausted fields lock the user and are collected together on
+  // one single page; session defer only applies to skippable fields.
+  const blockingScheduled = decisions.filter(
+    (item) => item.field.phase === 'scheduled' && item.mode === 'ask_blocking',
+  );
+  const skippableScheduled = decisions.filter(
+    (item) => item.field.phase === 'scheduled'
+      && item.mode === 'ask_skippable'
+      && !deferred.has(item.field.key),
+  );
+  const skippableFields = skippableScheduled.map((item) => ({
+    key: item.field.key,
+    label: item.field.label,
+  }));
+
+  if (blockingScheduled.length > 0) {
+    const scheduledFields = blockingScheduled.map((item) => scheduledPromptItem(item, states));
+    return {
+      step: 'scheduled',
+      entryFields: [],
+      photoSlots: [],
+      profileFields: [],
+      scheduled: scheduledFields[0],
+      scheduledFields,
+      skippableFields,
+    };
+  }
+
+  if (skippableScheduled.length > 0) {
+    const current = scheduledPromptItem(skippableScheduled[0], states);
+    return {
+      step: 'scheduled',
+      entryFields: [],
+      photoSlots: [],
+      profileFields: [],
+      scheduled: current,
+      scheduledFields: [current],
+      skippableFields,
+    };
+  }
+
+  return {
+    step: 'done',
+    entryFields: [],
+    photoSlots: [],
+    profileFields: [],
+    scheduled: null,
+    scheduledFields: [],
+    skippableFields: [],
+  };
 }
 
 export function valuesFromProfile(data = {}) {

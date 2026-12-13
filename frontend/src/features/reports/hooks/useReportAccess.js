@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { blankEntitlement } from '../../payments/domain/entitlementSnapshot';
-import { premiumStatusStore, watchEntitlementUser } from '../../payments/services/premiumStatus';
+import { entitlementStore, watchEntitlementUser } from '../../payments/services/entitlementStatus';
 import { startReportTrial } from '../services/reportAccessApi';
 
 const EMPTY = {
@@ -19,8 +19,8 @@ function viewOf(snapshot, { error = '', starting = false } = {}) {
   return {
     loaded: snapshot?.reportLoaded === true,
     access,
-    daysLeft: access === 'premium' ? (snapshot.daysLeft ?? null) : (onTrial || access === 'ended' ? snapshot.trialDaysLeft : null),
-    expiresAtDisplay: onTrial ? (snapshot.trialExpiresAtDisplay ?? null) : (access === 'premium' ? snapshot.expiresAtDisplay : null),
+    daysLeft: onTrial || access === 'ended' ? (snapshot.trialDaysLeft ?? null) : null,
+    expiresAtDisplay: onTrial ? (snapshot.trialExpiresAtDisplay ?? null) : null,
     canSeeDetails: snapshot?.canSeeReportDetails === true,
     error,
     starting,
@@ -37,15 +37,15 @@ export default function useReportAccess(userId) {
   const [version, setVersion] = useState(0);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
-  const snapshot = key ? premiumStatusStore.getStatus(key) : blankEntitlement();
+  const snapshot = key ? entitlementStore.getStatus(key) : blankEntitlement();
   void version;
 
   useEffect(() => {
     if (!key) return undefined;
     setError('');
-    const unsubscribe = premiumStatusStore.subscribe(key, () => setVersion((value) => value + 1));
-    const current = premiumStatusStore.getStatus(key);
-    premiumStatusStore.load(key, { force: current.reportLoaded !== true });
+    const unsubscribe = entitlementStore.subscribe(key, () => setVersion((value) => value + 1));
+    const current = entitlementStore.getStatus(key);
+    entitlementStore.load(key, { force: current.reportLoaded !== true });
     const stopWatch = watchEntitlementUser(key);
     return () => {
       unsubscribe();
@@ -55,8 +55,8 @@ export default function useReportAccess(userId) {
 
   const refresh = useCallback(async () => {
     if (!key) return null;
-    await premiumStatusStore.load(key, { force: true });
-    const next = premiumStatusStore.getStatus(key);
+    await entitlementStore.load(key, { force: true });
+    const next = entitlementStore.getStatus(key);
     if (next.reportLoaded !== true) {
       setError('Could not check report access');
       return null;
@@ -71,7 +71,7 @@ export default function useReportAccess(userId) {
     setError('');
     try {
       const access = await startReportTrial(key);
-      premiumStatusStore.applyReport(key, access);
+      entitlementStore.applyReport(key, access);
       setStarting(false);
       return access;
     } catch (startError) {

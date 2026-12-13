@@ -91,6 +91,20 @@ describe('resolveActivityReportTableUserIds', () => {
       [1, 3],
     );
   });
+
+  it('filters out hidden users from not_posted table rows', () => {
+    assert.deepEqual(
+      resolveActivityReportTableUserIds('not_posted', [1, 2, 3, 4], [2], [4]),
+      [1, 3],
+    );
+  });
+
+  it('filters out hidden users from posted table rows too', () => {
+    assert.deepEqual(
+      resolveActivityReportTableUserIds('posted', [1, 2, 3, 4], [2, 4], [4]),
+      [2],
+    );
+  });
 });
 
 describe('buildNotPostedSummaryCounts', () => {

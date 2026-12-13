@@ -25,6 +25,7 @@ const UserProfileModal = ({ isOpen, onClose, user, userRole = 'user', onProfileU
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [hasSaved, setHasSaved] = useState(false);
+  const [hasVerifiedCommunityId, setHasVerifiedCommunityId] = useState(false);
   const [communityPositionRequest, setCommunityPositionRequest] = useState(null);
 
   const loadProfile = useCallback(async (options = {}) => {
@@ -76,6 +77,7 @@ const UserProfileModal = ({ isOpen, onClose, user, userRole = 'user', onProfileU
           languages: Array.isArray(data.languages) ? data.languages : [],
           bodyMetrics: data.bodyMetrics || null,
         });
+        setHasVerifiedCommunityId(Boolean(data?.teamSeat || data?.communityId || data?.teamId));
         setCommunityPositionRequest(data.communityPositionRequest || null);
         setLatestWeight(data.latestWeight ? parseFloat(data.latestWeight) : null);
         setInitialWeight(data.initialWeight != null ? parseFloat(data.initialWeight) : null);
@@ -163,6 +165,7 @@ const UserProfileModal = ({ isOpen, onClose, user, userRole = 'user', onProfileU
           initialWeightDate={initialWeightDate}
           marathonWeightComparison={marathonWeightComparison}
           userId={user?.id || user?.UserId || user?.userId || null}
+          hasVerifiedCommunityId={hasVerifiedCommunityId}
           communityPositionRequest={communityPositionRequest}
           onCommunityPositionSettled={() => {
             setCommunityPositionRequest(null);

@@ -7,8 +7,8 @@ const LONG_PRESS_MS = 700;
 const MOVE_CANCEL_PX = 12;
 
 /**
- * Long-press menu to hide an inactive (Not Posted) Activity Report member.
- * Normal click / tap does not open this menu.
+ * Press-and-hold / right-click menu to hide an Activity Report member
+ * (Posted or Not Posted). Normal click / tap does not open this menu.
  */
 export default function ActivityReportHideUserMenu({
   open,
@@ -79,13 +79,23 @@ export default function ActivityReportHideUserMenu({
   );
 }
 
+/** Browsers fire emulated mouse events right after a touch — ignore them. */
+const TOUCH_MOUSE_GUARD_MS = 1000;
+
 /**
- * Touch long-press on the member name only.
- * Blocks browser context menu. Left-click / short tap never opens Hide.
+ * Opens the Hide menu on the member name, on every device:
+ * - Touch (iOS Safari, Android, PWA): press and hold.
+ * - Mouse (desktop / laptop): press and hold the left button, or right-click.
+ * - Keyboard: the context-menu key / Shift+F10.
+ * A normal short click / tap never opens Hide (it still opens the profile).
  */
 export function useActivityReportHideLongPress({ enabled, onOpen }) {
   const timerRef = useRef(null);
   const startRef = useRef({ x: 0, y: 0 });
+  const lastTouchAtRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
 
   const clearTimer = () => {
     if (timerRef.current) {
@@ -100,45 +110,102 @@ export function useActivityReportHideLongPress({ enabled, onOpen }) {
     return {};
   }
 
+  const startPress = (x, y) => {
+    startRef.current = { x, y };
+    suppressClickRef.current = false;
+    clearTimer();
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      // The release after a long-press must not open the profile.
+      suppressClickRef.current = true;
+      if (
+        typeof navigator !== 'undefined'
+        && 'vibrate' in navigator
+        && navigator.userActivation?.isActive !== false
+      ) {
+        try { navigator.vibrate(12); } catch { /* ignore */ }
+      }
+      onOpenRef.current({ x, y });
+    }, LONG_PRESS_MS);
+  };
+
+  const cancelIfMoved = (x, y) => {
+    if (!timerRef.current) return;
+    const dx = Math.abs(x - startRef.current.x);
+    const dy = Math.abs(y - startRef.current.y);
+    if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
+      clearTimer();
+    }
+  };
+
+  const recentlyTouched = () => Date.now() - lastTouchAtRef.current < TOUCH_MOUSE_GUARD_MS;
+
   return {
     onContextMenu: (event) => {
-      // Block OS menu; do not open Hide on click / right-click.
+      // Right-click (desktop), long-press (Android) and the keyboard menu key.
+      // Always block the OS menu; open ours instead.
       event.preventDefault();
       event.stopPropagation();
+      clearTimer();
+      suppressClickRef.current = true;
+      let x = event.clientX;
+      let y = event.clientY;
+      if (!x && !y && event.currentTarget?.getBoundingClientRect) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        x = rect.left + 16;
+        y = rect.top + rect.height / 2;
+      }
+      onOpenRef.current({ x, y });
+    },
+    onClickCapture: (event) => {
+      // Swallow the click that follows a long-press release.
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }
     },
     onClick: (event) => {
       // Short tap / click must never open Hide.
       event.stopPropagation();
     },
     onTouchStart: (event) => {
+      lastTouchAtRef.current = Date.now();
       const touch = event.touches?.[0];
       if (!touch) return;
-      startRef.current = { x: touch.clientX, y: touch.clientY };
-      clearTimer();
-      const x = touch.clientX;
-      const y = touch.clientY;
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        if (
-          typeof navigator !== 'undefined'
-          && 'vibrate' in navigator
-          && navigator.userActivation?.isActive !== false
-        ) {
-          try { navigator.vibrate(12); } catch { /* ignore */ }
-        }
-        onOpen({ x, y });
-      }, LONG_PRESS_MS);
+      startPress(touch.clientX, touch.clientY);
     },
     onTouchMove: (event) => {
+      lastTouchAtRef.current = Date.now();
       const touch = event.touches?.[0];
-      if (!touch || !timerRef.current) return;
-      const dx = Math.abs(touch.clientX - startRef.current.x);
-      const dy = Math.abs(touch.clientY - startRef.current.y);
-      if (dx > MOVE_CANCEL_PX || dy > MOVE_CANCEL_PX) {
-        clearTimer();
-      }
+      if (!touch) return;
+      cancelIfMoved(touch.clientX, touch.clientY);
     },
-    onTouchEnd: clearTimer,
-    onTouchCancel: clearTimer,
+    onTouchEnd: () => {
+      lastTouchAtRef.current = Date.now();
+      clearTimer();
+    },
+    onTouchCancel: () => {
+      lastTouchAtRef.current = Date.now();
+      clearTimer();
+    },
+    onMouseDown: (event) => {
+      if (recentlyTouched()) return;
+      // Left button only; ctrl+click on macOS is a right-click (contextmenu).
+      if (event.button !== 0 || event.ctrlKey) return;
+      startPress(event.clientX, event.clientY);
+    },
+    onMouseMove: (event) => {
+      if (recentlyTouched()) return;
+      cancelIfMoved(event.clientX, event.clientY);
+    },
+    onMouseUp: () => {
+      if (recentlyTouched()) return;
+      clearTimer();
+    },
+    onMouseLeave: () => {
+      if (recentlyTouched()) return;
+      clearTimer();
+    },
   };
 }

@@ -4,7 +4,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  TRANSFORMATION_SAFE_BYTES,
+  arrayBufferToBase64,
   browserHonoredExifOrientation,
+  canPassThroughOriginalJpeg,
+  compressImage,
   displaySizeAfterOrientation,
   isPortraitAfterOrientation,
   readJpegSize,
@@ -92,5 +96,75 @@ describe('readJpegSize', () => {
 
   it('returns null for non-JPEG', () => {
     assert.equal(readJpegSize(new Uint8Array([0x00, 0x00]).buffer), null);
+  });
+});
+
+describe('2 MB safe pass-through without compression', () => {
+  it('defines TRANSFORMATION_SAFE_BYTES as 2 MB', () => {
+    assert.equal(TRANSFORMATION_SAFE_BYTES, 2 * 1024 * 1024);
+  });
+
+  it('passes through unrotated JPEG within 2 MB limit', () => {
+    const jpeg = new Uint8Array([
+      0xFF, 0xD8,
+      0xFF, 0xC0, 0x00, 0x0B,
+      0x08, 0x04, 0x00, 0x03, 0x20, 0x03, 0x01, 0x22, 0x00,
+      0xFF, 0xDA, 0x00, 0x02,
+    ]);
+    assert.equal(canPassThroughOriginalJpeg({
+      buffer: jpeg.buffer,
+      orientation: 1,
+      passThroughMaxBytes: TRANSFORMATION_SAFE_BYTES,
+      allowLandscape: true,
+      width: 800,
+      height: 1024,
+    }), true);
+  });
+
+  it('rejects pass-through for PNG, rotated EXIF, or files above 2 MB', () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    assert.equal(canPassThroughOriginalJpeg({
+      buffer: png.buffer,
+      orientation: 1,
+      passThroughMaxBytes: TRANSFORMATION_SAFE_BYTES,
+      allowLandscape: true,
+    }), false);
+
+    const smallJpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0]);
+    assert.equal(canPassThroughOriginalJpeg({
+      buffer: smallJpeg.buffer,
+      orientation: 6,
+      passThroughMaxBytes: TRANSFORMATION_SAFE_BYTES,
+      allowLandscape: true,
+    }), false);
+
+    assert.equal(canPassThroughOriginalJpeg({
+      buffer: { byteLength: TRANSFORMATION_SAFE_BYTES + 1 },
+      orientation: 1,
+      passThroughMaxBytes: TRANSFORMATION_SAFE_BYTES,
+      allowLandscape: true,
+    }), false);
+  });
+
+  it('compressImage returns exact original base64 bytes for unrotated JPEG <= 2 MB', async () => {
+    const jpeg = new Uint8Array([
+      0xFF, 0xD8,
+      0xFF, 0xC0, 0x00, 0x0B,
+      0x08, 0x04, 0x00, 0x03, 0x20, 0x03, 0x01, 0x22, 0x00,
+      0xFF, 0xDA, 0x00, 0x02,
+    ]);
+    const file = {
+      type: 'image/jpeg',
+      async arrayBuffer() {
+        return jpeg.buffer;
+      },
+    };
+    const result = await compressImage(file, {
+      allowLandscape: true,
+      passThroughMaxBytes: TRANSFORMATION_SAFE_BYTES,
+      targetBytes: TRANSFORMATION_SAFE_BYTES,
+    });
+    assert.equal(result.base64, arrayBufferToBase64(jpeg.buffer));
+    assert.equal(result.preview, `data:image/jpeg;base64,${result.base64}`);
   });
 });

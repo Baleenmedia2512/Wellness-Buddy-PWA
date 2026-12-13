@@ -10,12 +10,15 @@ import {
 import { normalizeCommunityId, validateCommunityId, COMMUNITY_ID_OTP_FLAG } from '../domain/communityId';
 import { COMMUNITY_POSITION_OTP_FLAG } from '../domain/communityPosition';
 import { HEIGHT_CHANGE_OTP_FLAG, isHeightLocked } from '../domain/heightChange';
+import { usesUnifiedProfileChangeOtp } from '../domain/profileChange';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import { introPayload, validateProfileIntro } from '../domain/profileIntro';
+import { ageFromDateOfBirth } from '../domain/dateOfBirth';
 
 const cleanPhone = (s) => s.trim().replace(/[\s\-()]/g, '');
 
 const EMPTY_BODY_METRICS = {
+  dateOfBirth: '',
   age: '',
   fatPercent: '',
   bmi: '',
@@ -31,8 +34,15 @@ function metricsFromProfile(p) {
   const fat = m.fatPercent != null && m.fatPercent !== ''
     ? m.fatPercent
     : fatFallback;
+  const dob = m.dateOfBirth != null && m.dateOfBirth !== ''
+    ? String(m.dateOfBirth)
+    : (p?.dateOfBirth != null && p.dateOfBirth !== '' ? String(p.dateOfBirth) : '');
+  const derivedAge = ageFromDateOfBirth(dob);
   return {
-    age: m.age != null && m.age !== '' ? String(m.age) : '',
+    dateOfBirth: dob,
+    age: derivedAge != null
+      ? String(derivedAge)
+      : (m.age != null && m.age !== '' ? String(m.age) : ''),
     fatPercent: fat != null && fat !== '' ? String(fat) : '',
     bmi: m.bmi != null && m.bmi !== '' ? String(m.bmi) : '',
     bodyAge: m.bodyAge != null && m.bodyAge !== '' ? String(m.bodyAge) : '',
@@ -72,6 +82,7 @@ function formSnapshot(values) {
     aboutMe: values.aboutMe ?? '',
     qualification: values.qualification ?? '',
     languages: values.languages ?? [],
+    dateOfBirth: metrics.dateOfBirth ?? '',
     age: metrics.age ?? '',
     fatPercent: metrics.fatPercent ?? '',
     bodyAge: metrics.bodyAge ?? '',
@@ -136,7 +147,8 @@ export default function useProfileForm(initial = {}) {
   const [workingPhysicalCentreId, setWorkingPhysicalCentreId] = useState(initial.workingPhysicalCentreId || '');
   const [eventTranslation, setEventTranslation] = useState(initial.eventTranslation || '');
   const [eventYourCity, setEventYourCity] = useState(initial.eventYourCity || '');
-  const [eventLevel, setEventLevel] = useState(initial.eventLevel || '');
+  const [eventYourCityValid, setEventYourCityValid] = useState(true);
+  const [eventLevel, setEventLevel] = useState(initial.eventLevel || 'GUEST');
   const [professionalTitle, setProfessionalTitle] = useState(initial.professionalTitle || '');
   const [instagram, setInstagram] = useState(initial.instagram || '');
   const [youtube, setYoutube] = useState(initial.youtube || '');
@@ -190,7 +202,16 @@ export default function useProfileForm(initial = {}) {
   });
 
   const setBodyMetricField = (key, value) => {
-    if (key === 'bmi') return;
+    if (key === 'bmi' || key === 'age') return;
+    if (key === 'dateOfBirth') {
+      const derived = ageFromDateOfBirth(value);
+      setBodyMetrics((prev) => ({
+        ...prev,
+        dateOfBirth: value,
+        age: derived != null ? String(derived) : '',
+      }));
+      return;
+    }
     setBodyMetrics((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -210,7 +231,7 @@ export default function useProfileForm(initial = {}) {
     const nextCentre = p.workingPhysicalCentreId != null ? String(p.workingPhysicalCentreId) : '';
     const nextTranslation = p.eventTranslation ? String(p.eventTranslation) : '';
     const nextCity = p.eventYourCity ? String(p.eventYourCity) : '';
-    const nextLevel = p.eventLevel ? String(p.eventLevel) : '';
+    const nextLevel = p.eventLevel ? String(p.eventLevel) : 'GUEST';
     const nextTitle = p.professionalTitle ? String(p.professionalTitle) : '';
     const nextInstagram = p.instagram ? String(p.instagram) : '';
     const nextYoutube = p.youtube ? String(p.youtube) : '';
@@ -242,6 +263,9 @@ export default function useProfileForm(initial = {}) {
     setWorkingPhysicalCentreId(nextCentre);
     setEventTranslation(nextTranslation);
     setEventYourCity(nextCity);
+    if (!preserveDraft) {
+      setEventYourCityValid(true);
+    }
     setEventLevel(nextLevel);
     setProfessionalTitle(nextTitle);
     setInstagram(nextInstagram);
@@ -310,18 +334,24 @@ export default function useProfileForm(initial = {}) {
     if (requireFat && !fatPercentValid) {
       return `Please enter Fat % (${MIN_BODY_FAT_PCT}–${MAX_BODY_FAT_PCT}%).`;
     }
-    const skipCommunityIdOnSave = isFlagEnabled(COMMUNITY_ID_OTP_FLAG);
+    const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
+    const skipCommunityIdOnSave = !unifiedSaveOtp && isFlagEnabled(COMMUNITY_ID_OTP_FLAG);
     if (!skipCommunityIdOnSave) {
       const communityIdCheck = validateCommunityId(communityId);
       if (!communityIdCheck.valid) return communityIdCheck.message;
     }
     const introMessage = validateProfileIntro(introValues());
     if (introMessage) return introMessage;
+    if (!eventYourCityValid && String(eventYourCity || '').trim() !== '') {
+      return 'Please select a valid Living city from the suggestions.';
+    }
     return '';
   };
 
   const payload = (emailArg, extras = {}) => {
-    const skipHeightOnSave = isFlagEnabled(HEIGHT_CHANGE_OTP_FLAG)
+    const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
+    const skipHeightOnSave = !unifiedSaveOtp
+      && isFlagEnabled(HEIGHT_CHANGE_OTP_FLAG)
       && isHeightLocked(extras.lockedHeight);
     const body = {
       email: emailArg,
@@ -333,6 +363,10 @@ export default function useProfileForm(initial = {}) {
       phoneNumber: phone.trim() || undefined,
       weightGoalMode: weightGoalMode || 'loss',
       age: parseOptionalNumber(bodyMetrics.age, { integer: true }),
+      // Always send so Save persists / clears. Older backends ignore unknown keys.
+      dateOfBirth: bodyMetrics.dateOfBirth && String(bodyMetrics.dateOfBirth).trim() !== ''
+        ? String(bodyMetrics.dateOfBirth).trim()
+        : null,
       bodyAge: parseOptionalNumber(bodyMetrics.bodyAge),
       chestCm: parseOptionalNumber(bodyMetrics.chestCm),
       waistCm: parseOptionalNumber(bodyMetrics.waistCm),
@@ -340,13 +374,17 @@ export default function useProfileForm(initial = {}) {
       recoveredHealthIssues: Array.isArray(recoveredHealthIssues) ? recoveredHealthIssues : [],
       ...extras,
     };
+    if (body.dateOfBirth) {
+      const derived = ageFromDateOfBirth(body.dateOfBirth);
+      if (derived != null) body.age = derived;
+    }
     delete body.lockedHeight;
 
     if (!skipHeightOnSave) {
       body.height = height ? parseFloat(height) : undefined;
     }
 
-    if (!isFlagEnabled(COMMUNITY_ID_OTP_FLAG)) {
+    if (unifiedSaveOtp || !isFlagEnabled(COMMUNITY_ID_OTP_FLAG)) {
       body.communityId = normalizeCommunityId(communityId);
     }
 
@@ -363,7 +401,7 @@ export default function useProfileForm(initial = {}) {
     body.eventYourCity = eventYourCity && String(eventYourCity).trim() !== ''
       ? String(eventYourCity).trim()
       : null;
-    if (!isFlagEnabled(COMMUNITY_POSITION_OTP_FLAG)) {
+    if (unifiedSaveOtp || !isFlagEnabled(COMMUNITY_POSITION_OTP_FLAG)) {
       body.eventLevel = eventLevel && String(eventLevel).trim() !== ''
         ? String(eventLevel).trim()
         : null;
@@ -387,6 +425,7 @@ export default function useProfileForm(initial = {}) {
     workingPhysicalCentreId, setWorkingPhysicalCentreId,
     eventTranslation, setEventTranslation,
     eventYourCity, setEventYourCity,
+    eventYourCityValid, setEventYourCityValid,
     eventLevel, setEventLevel,
     professionalTitle,
     instagram,

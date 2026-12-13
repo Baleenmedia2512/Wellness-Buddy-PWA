@@ -104,6 +104,7 @@ Delete **one item at a time**: click it → right-click **Delete** → **Yes**.
 - `migrations`
 - `public`
 
+
 ### Delete these files
 
 - `package.json`
@@ -125,11 +126,13 @@ Delete **one item at a time**: click it → right-click **Delete** → **Yes**.
 - `node_modules`
 - `.next`
 - `tmp`
+- `data`
 - `android`
 - `coverage`
 - `stderr.log`
 - `wellness-api-update.zip`
 - `wellness-api.zip` (old zip, if present)
+
 
 When this step is done, the folder should look almost empty except the keep list above.
 

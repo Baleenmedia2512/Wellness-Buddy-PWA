@@ -11,7 +11,6 @@ import {
   Map,
   Trophy,
   FileBarChart,
-  Megaphone,
   CalendarPlus,
   Sparkles,
   MapPinned,
@@ -35,7 +34,6 @@ export default function AppNavTabs({
   onShowWellnessCounselling,
   onShowNutritionCentersMap,
   onShowTestimonials,
-  onShowBroadcast,
   onShowCreateEvent,
   onShowPaidFeatures,
   onShowMapBusiness,
@@ -46,7 +44,6 @@ export default function AppNavTabs({
   allowedPages = null,
 }) {
   const allow = (pageKey) => canAccessNavPage(allowedPages, pageKey);
-  const broadcastEnabled = isFlagEnabled('ff.broadcast');
   const createEventEnabled = isFlagEnabled('ff.create-event');
   const paidFeaturesEnabled = isFlagEnabled('ff.coach-portfolio');
   const mapBusinessEnabled = isFlagEnabled('ff.gbp-listing');
@@ -72,10 +69,16 @@ export default function AppNavTabs({
 
     const activeEl = root.querySelector('[aria-current="page"]');
     if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-      // Keep Reports / late tabs visible after page remount.
+      // Only scroll into view if the active tab is actually clipped outside the strip.
       requestAnimationFrame(() => {
-        activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
-        savedNavScrollLeft = root.scrollLeft;
+        const left = activeEl.offsetLeft;
+        const right = left + activeEl.offsetWidth;
+        const viewLeft = root.scrollLeft;
+        const viewRight = viewLeft + root.clientWidth;
+        if (left < viewLeft || right > viewRight) {
+          activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+          savedNavScrollLeft = root.scrollLeft;
+        }
       });
     }
     return undefined;
@@ -85,11 +88,11 @@ export default function AppNavTabs({
     <div
       ref={scrollerRef}
       className="max-w-lg mx-auto px-0.5 xxs:px-1 xs:px-2 flex items-center justify-around overflow-x-auto scrollbar-hide w-full"
-      style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
+      style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
     >
       {allow('home') && (
         <NavTabButton
-          onClick={onShowHome ?? (() => {})}
+          onClick={onShowHome ?? (() => { })}
           active={activePage === 'home'}
           icon={Home}
           label="Home"
@@ -97,7 +100,7 @@ export default function AppNavTabs({
       )}
       {upcomingEventsEnabled && allow('events') && (
         <NavTabButton
-          onClick={onShowEvents ?? (() => {})}
+          onClick={onShowEvents ?? (() => { })}
           active={activePage === 'events' || activePage === 'create-event'}
           icon={CalendarDays}
           label="Events"
@@ -106,7 +109,7 @@ export default function AppNavTabs({
       )}
       {allow('dashboard') && (
         <NavTabButton
-          onClick={() => (onShowBackgroundHistory ?? (() => {}))()}
+          onClick={() => (onShowBackgroundHistory ?? (() => { }))()}
           active={activePage === 'dashboard'}
           icon={LayoutDashboard}
           label="Diary"
@@ -114,10 +117,8 @@ export default function AppNavTabs({
       )}
       {allow('activity-report') && (
         <NavTabButton
-          onClick={onShowActivityReport ?? (() => {})}
+          onClick={onShowActivityReport ?? (() => { })}
           active={activePage === 'activity-report'}
-          activeBg="bg-violet-100"
-          hoverBg="hover:bg-violet-50"
           icon={BarChart2}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -129,10 +130,8 @@ export default function AppNavTabs({
       )}
       {allow('enrollment') && (
         <NavTabButton
-          onClick={onShowWellnessEnrollment ?? (() => {})}
+          onClick={onShowWellnessEnrollment ?? (() => { })}
           active={activePage === 'enrollment'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={GraduationCap}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"
@@ -144,10 +143,8 @@ export default function AppNavTabs({
       )}
       {allow('counselling') && (
         <NavTabButton
-          onClick={onShowWellnessCounselling ?? (() => {})}
+          onClick={onShowWellnessCounselling ?? (() => { })}
           active={activePage === 'counselling'}
-          activeBg="bg-pink-100"
-          hoverBg="hover:bg-pink-50"
           icon={Heart}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -159,10 +156,8 @@ export default function AppNavTabs({
       )}
       {allow('physical-club') && (
         <NavTabButton
-          onClick={onShowNutritionCentersMap ?? (() => {})}
+          onClick={onShowNutritionCentersMap ?? (() => { })}
           active={activePage === 'physical-club'}
-          activeBg="bg-teal-100"
-          hoverBg="hover:bg-teal-50"
           icon={Map}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -174,10 +169,8 @@ export default function AppNavTabs({
       )}
       {allow('testimonials') && (
         <NavTabButton
-          onClick={onShowTestimonials ?? (() => {})}
+          onClick={onShowTestimonials ?? (() => { })}
           active={activePage === 'testimonials'}
-          activeBg="bg-teal-100"
-          hoverBg="hover:bg-teal-50"
           icon={Trophy}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -189,10 +182,8 @@ export default function AppNavTabs({
       )}
       {reportsEnabled && allow('reports') && (
         <NavTabButton
-          onClick={onShowReports ?? (() => {})}
+          onClick={onShowReports ?? (() => { })}
           active={activePage === 'reports'}
-          activeBg="bg-teal-100"
-          hoverBg="hover:bg-teal-50"
           icon={FileBarChart}
           iconActiveClass="text-teal-700"
           iconClass="text-teal-600"
@@ -202,43 +193,24 @@ export default function AppNavTabs({
           ariaLabel="Reports Dashboard"
         />
       )}
-      {broadcastEnabled && allow('broadcast') && (
-        <NavTabButton
-          onClick={onShowBroadcast ?? (() => {})}
-          active={activePage === 'broadcast'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
-          icon={Megaphone}
-          iconActiveClass="text-emerald-800"
-          iconClass="text-emerald-700"
-          labelActiveClass="text-emerald-900"
-          labelClass="text-emerald-800"
-          label="BroadCast"
-          ariaLabel="BroadCast"
-        />
-      )}
 
       {paidFeaturesEnabled && allow('paid-features') && (
         <NavTabButton
-          onClick={onShowPaidFeatures ?? (() => {})}
+          onClick={onShowPaidFeatures ?? (() => { })}
           active={activePage === 'paid-features'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={Sparkles}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"
           labelActiveClass="text-emerald-900"
           labelClass="text-emerald-800"
-          label="Digital Portfolio"
-          ariaLabel="Digital Portfolio"
+          label="Paid Feature"
+          ariaLabel="Paid Feature"
         />
       )}
       {mapBusinessEnabled && allow('map-business') && (
         <NavTabButton
-          onClick={onShowMapBusiness ?? (() => {})}
+          onClick={onShowMapBusiness ?? (() => { })}
           active={activePage === 'map-business'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={MapPinned}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"
@@ -250,10 +222,8 @@ export default function AppNavTabs({
       )}
       {createEventEnabled && allow('event-check-in') && (
         <NavTabButton
-          onClick={onShowEventCheckIn ?? onShowCreateEvent ?? (() => {})}
+          onClick={onShowEventCheckIn ?? onShowCreateEvent ?? (() => { })}
           active={activePage === 'event-check-in'}
-          activeBg="bg-emerald-100"
-          hoverBg="hover:bg-emerald-50"
           icon={ScanLine}
           iconActiveClass="text-emerald-800"
           iconClass="text-emerald-700"

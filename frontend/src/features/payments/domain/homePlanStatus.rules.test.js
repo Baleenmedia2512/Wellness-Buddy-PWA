@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildHomePlanStatus } from './homePlanStatus.rules.js';
 
-describe('home plan status card', () => {
+describe('home plan status card (trial only)', () => {
   it('builds the free-trial card from the design', () => {
     assert.deepEqual(
       buildHomePlanStatus({
@@ -24,27 +24,9 @@ describe('home plan status card', () => {
     );
   });
 
-  it('uses the same card for Premium', () => {
-    assert.deepEqual(
-      buildHomePlanStatus({
-        premium: true,
-        daysLeft: 18,
-        expiresAtDisplay: '13 Dec 2026, 11:59 PM',
-      }),
-      {
-        title: 'Premium Active',
-        badge: 'Premium Active',
-        daysLabel: '18 days left',
-        endsOn: '13 Dec 2026, 11:59 PM (IST)',
-        progressPercent: 60,
-        urgent: false,
-      },
-    );
-  });
-
-  it('says today when Premium ends today', () => {
+  it('says today when the trial ends today', () => {
     const card = buildHomePlanStatus({
-      premium: true,
+      trial: true,
       daysLeft: 0,
       expiresAtDisplay: '13 Nov 2026, 11:59 PM (IST)',
     });
@@ -55,9 +37,8 @@ describe('home plan status card', () => {
   });
 
   it('turns red for the last two days and stays calm on day three', () => {
-    assert.equal(buildHomePlanStatus({ premium: true, daysLeft: 2, expiresAtDisplay: '18 Nov 2026, 11:59 PM' }).urgent, true);
     assert.equal(buildHomePlanStatus({ trial: true, daysLeft: 2, expiresAtDisplay: '18 Nov 2026, 12:00 AM' }).urgent, true);
-    assert.equal(buildHomePlanStatus({ premium: true, daysLeft: 3, expiresAtDisplay: '19 Nov 2026, 11:59 PM' }).urgent, false);
+    assert.equal(buildHomePlanStatus({ trial: true, daysLeft: 3, expiresAtDisplay: '19 Nov 2026, 12:00 AM' }).urgent, false);
   });
 
   it('keeps the trial card when the end time is missing', () => {
@@ -69,19 +50,8 @@ describe('home plan status card', () => {
     assert.equal(card.urgent, true);
   });
 
-  it('stays hidden when there is no plan', () => {
+  it('stays hidden when there is no trial', () => {
     assert.equal(buildHomePlanStatus({ daysLeft: 4 }), null);
-    assert.equal(buildHomePlanStatus({ premium: true }), null);
-  });
-
-  it('lets Premium win when both flags are set', () => {
-    const card = buildHomePlanStatus({
-      premium: true,
-      trial: true,
-      daysLeft: 12,
-      expiresAtDisplay: '1 Dec 2026, 11:59 PM',
-    });
-    assert.equal(card.title, 'Premium Active');
-    assert.equal(card.progressPercent, 40);
+    assert.equal(buildHomePlanStatus({}), null);
   });
 });

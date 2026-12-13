@@ -14,6 +14,7 @@ import {
   buildActivityReportShareText,
   formatActivityReportLevel,
   formatActivityReportMemberType,
+  formatActivityReportTime,
 } from '../utils/activityReportShareText';
 import { enrichActivityReportWeightDeltas } from '../utils/activityReportWeightDelta';
 import {
@@ -589,8 +590,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       clearTimeout(timer);
       controller.abort();
     };
-  // intentionally omit selectedActivity — tab switches use handleActivityClick
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // intentionally omit selectedActivity — tab switches use handleActivityClick
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, sortColumn, sortDirection, tableFiltersKey, roleReady, user?.id, apiBaseUrl, summary]);
 
   const handleRefresh = () => {
@@ -760,9 +761,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     activityAvailable: true,
   });
 
-  /** Long-press Hide User is for inactive (Not Posted) members only. */
-  const canHideInactiveUsers = canManageHidden
-    && attendanceStatus === ACTIVITY_REPORT_ATTENDANCE.NOT_POSTED;
+  /** Hide User works on both Posted and Not Posted tables. */
+  const canHideInactiveUsers = canManageHidden;
 
   const showUnhideButton = canManageHidden && hiddenCount > 0;
 
@@ -825,8 +825,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       // Background sync (do not block the Hide action).
       void refreshAfterVisibilityChange();
     } catch (err) {
+      // Shown in the error banner; do not re-throw (nothing awaits this from the menu).
+      setHideMenu(null);
       setError(err?.message || 'Failed to hide user');
-      throw err;
     } finally {
       setHideBusy(false);
     }
@@ -892,7 +893,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         `"${displayClub}"`,
         `"${record.sponsorName || record.coachName || 'N/A'}"`,
         record.date || 'N/A',
-        record.time || 'N/A',
+        formatActivityReportTime(record.time) || record.time || 'N/A',
         `"${record.idealCoachName || ''}"`,
         `"${record.phone || 'N/A'}"`,
         `"${record.city || 'N/A'}"`,
@@ -1274,7 +1275,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     <tr key={`${record.userId}-${record.date}-${record.time}-${index}`} className="hover:bg-gray-50">
                       <ActivityReportMemberNameCell
                         record={record}
-                        canHide={canHideInactiveUsers}
+                        canHide={canManageHidden && Number(record.userId) !== Number(user?.id)}
                         onOpenHideMenu={setHideMenu}
                         onOpenProfile={setProfileUserId}
                       />
@@ -1311,7 +1312,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
 
                       {/* --- COMMON DATA --- */}
                       <td className="px-4 py-3 text-sm text-gray-900 whitespace-nowrap">{display(record.date)}</td>
-                      <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">{display(record.time)}</td>
+                      <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">{display(formatActivityReportTime(record.time) || record.time)}</td>
                       <td className="px-4 py-3 text-sm text-gray-600">{record.idealCoachName ? display(record.idealCoachName) : '—'}</td>
                       <td className="px-4 py-3 text-sm text-gray-600">
                         <PhoneContactActions phone={record.phone} size="sm" />

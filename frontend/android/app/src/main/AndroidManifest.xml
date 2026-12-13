@@ -74,7 +74,7 @@
         <package android:name="com.instagram.android" />
         <!-- Facebook -->
         <package android:name="com.facebook.katana" />
-        <!-- UPI apps (Premium pay). Additive; does not change share queries. -->
+        <!-- UPI apps (Cashfree checkout). Additive; does not change share queries. -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="upi" />
@@ -219,7 +219,7 @@
             android:foregroundServiceType="dataSync|location"
             android:stopWithTask="false" />
 
-        <!-- Restarts GalleryMonitorService after device reboot -->
+        <!-- After reboot: schedule WorkManager heartbeat only (do not start FGS from boot) -->
         <receiver
             android:name=".services.BootCompletedReceiver"
             android:exported="false">

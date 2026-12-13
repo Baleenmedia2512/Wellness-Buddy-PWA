@@ -18,6 +18,7 @@ import useOtpInput from '../../hooks/useOtpInput';
 import { EMAIL_OTP_LENGTH } from '../../domain/otpLength';
 import useResendCountdown from '../../hooks/useResendCountdown';
 import OtpInputCells from '../../../../shared/components/OtpInputCells.jsx';
+import { notifyIfNoCoach } from '../../../../shared/services/noCoachNotice';
 
 const iconBtnCls =
   'shrink-0 p-1.5 rounded-md transition-colors disabled:opacity-40 disabled:pointer-events-none';
@@ -60,6 +61,8 @@ const ProfileEmailKycSection = ({
   const [error, setError] = useState('');
   const [otpExpiresIn, setOtpExpiresIn] = useState(ONBOARDING_EMAIL_OTP_SECONDS);
   const [isChanging, setIsChanging] = useState(false);
+  // Shown after the code is verified but the coach must still approve the new email.
+  const [pendingNotice, setPendingNotice] = useState('');
   const inputRef = useRef(null);
   const baselineEmail = String(verifiedEmail || '').trim().toLowerCase();
 
@@ -131,6 +134,7 @@ const ProfileEmailKycSection = ({
 
   const handleSendCode = useCallback(async () => {
     setError('');
+    setPendingNotice('');
     if (!emailValid) {
       setError(isRecover
         ? 'Enter the email of the account you want to recover.'
@@ -149,6 +153,7 @@ const ProfileEmailKycSection = ({
         sendOtp: !isRecover,
       });
       if (!check.ok || (!check.data?.success && check.status >= 400)) {
+        notifyIfNoCoach(check.data?.message);
         setError(check.data?.message || 'Could not check that email. Try again.');
         return;
       }
@@ -240,7 +245,18 @@ const ProfileEmailKycSection = ({
         setError(data.message || EMAIL_TAKEN_ADOPT_MESSAGE);
         return;
       }
+      if (data.pendingCoachApproval) {
+        // Code is correct, but the email is saved only after the coach approves.
+        setPendingNotice(data.message || 'Waiting for your coach to approve this email.');
+        setIsChanging(false);
+        setStep('form');
+        setEmail('');
+        otpCtl.reset();
+        onModeChange?.('verify');
+        return;
+      }
       if (!result.ok || !data.success) {
+        notifyIfNoCoach(data.message);
         setError(data.message || 'Invalid or expired code. Try again.');
         return;
       }
@@ -309,6 +325,9 @@ const ProfileEmailKycSection = ({
         <p className="text-xs text-gray-500">
           Verified emails can appear as a sponsor option for new members.
         </p>
+        {pendingNotice && (
+          <p className="text-xs text-amber-800 bg-amber-100 rounded-lg p-2">{pendingNotice}</p>
+        )}
       </div>
     );
   }
@@ -343,6 +362,10 @@ const ProfileEmailKycSection = ({
               : 'Verify so new members can find you as a sponsor.'}
         </p>
       </div>
+
+      {pendingNotice && (
+        <p className="text-xs text-amber-800 bg-amber-100 rounded-lg p-2">{pendingNotice}</p>
+      )}
 
       {step === 'form' && (
         <>

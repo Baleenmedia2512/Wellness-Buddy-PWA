@@ -17,14 +17,14 @@ export const MAX_IMAGE_DIMENSION_PX = 1600;
 /** JPEG quality used by client-side image compression. */
 export const IMAGE_JPEG_QUALITY = 0.82;
 
-/** Profile avatar: max side length (px) after crop. */
-export const PROFILE_IMAGE_MAX_DIMENSION_PX = 256;
+/** Profile avatar: max side length (px) after crop. Keep in sync with backend clarityJpeg.js. */
+export const PROFILE_IMAGE_MAX_DIMENSION_PX = 1080;
 
 /** Profile avatar: starting JPEG quality (may step down to hit target bytes). */
-export const PROFILE_IMAGE_JPEG_QUALITY = 0.65;
+export const PROFILE_IMAGE_JPEG_QUALITY = 0.9;
 
-/** Profile avatar: max decoded JPEG size before base64 (~22 KB). Must match backend avatarJpeg.js. */
-export const PROFILE_IMAGE_TARGET_BYTES = 22 * 1024;
+/** Profile avatar: max decoded JPEG size (~300 KB). Must match backend compressProfileJpeg. */
+export const PROFILE_IMAGE_TARGET_BYTES = 300 * 1024;
 
 /**
  * Diary / capture storage thumb after AI (or on pending capture write).
@@ -37,6 +37,14 @@ export const STORAGE_IMAGE_JPEG_QUALITY = 0.65;
 
 /** Storage thumb: max decoded JPEG size (~22 KB). */
 export const STORAGE_IMAGE_TARGET_BYTES = 22 * 1024;
+
+/**
+ * Diary meal / capture photos: saved clear enough to read the food (not the 22 KB thumb).
+ * Keep in sync with backend clarityJpeg.js (DIARY_CLARITY_*).
+ */
+export const DIARY_STORAGE_IMAGE_MAX_DIMENSION_PX = 800;
+export const DIARY_STORAGE_IMAGE_JPEG_QUALITY = 0.85;
+export const DIARY_STORAGE_IMAGE_TARGET_BYTES = 180 * 1024;
 
 /** Good Habit Manual Log images: ~30 KB after compression. */
 export const GOOD_HABIT_IMAGE_TARGET_BYTES = 30 * 1024;

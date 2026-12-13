@@ -45,7 +45,7 @@ const AUTO_PRESELECT_USUAL_COMBO = false;
 
 /** Session cache so Clear all / cancel cannot wipe the next Target Nutrition prefill. */
 function usualComboCacheKey(userId, slot) {
-  return `wv:dry-salad-usual-combo:${String(userId || "")}:${String(slot || "any")}`;
+  return `wv:dry-salad-usual-combo:v2:${String(userId || "")}:${String(slot || "any")}`;
 }
 
 function readUsualComboCache(userId, slot) {

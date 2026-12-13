@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Cancel Upline Coach Approval Request
  * POST /api/upline/cancel-request
  *
@@ -9,6 +9,8 @@
 import { getMysqlClient } from '../../../utils/mysqlClient.js';
 import { nowUtc } from '../../../shared/lib/datetime/index.js';
 import { buildTeamTableClearOnCancelRequest } from '../../../utils/coachTeamSeats.js';
+import { cancelApproval } from '../../../features/approvals/approval.service.js';
+import { APPROVAL_TYPE_UPLINE_COACH } from '../../../features/approvals/workflows/uplineCoach.workflow.js';
 
 async function findUserForCancel(db, { email, userId }) {
   const uid = userId != null && String(userId).trim() !== ''
@@ -87,6 +89,17 @@ export default async function handler(req, res) {
       .update({ Status: 'cancelled', ProcessedAt: processedAt })
       .eq('RequesterId', user.UserId)
       .eq('Status', 'pending');
+
+    try {
+      await cancelApproval({
+        approvalType: APPROVAL_TYPE_UPLINE_COACH,
+        requesterUserId: user.UserId,
+        actor: { userId: user.UserId },
+        reason: 'Cancelled by requester',
+      });
+    } catch {
+      /* non-fatal — centralized audit sync */
+    }
 
     const clearPayload = buildTeamTableClearOnCancelRequest({ coachId: user.CoachId });
     await db

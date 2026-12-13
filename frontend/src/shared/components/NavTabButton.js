@@ -16,7 +16,9 @@ const NavTabButton = ({
   ariaLabel,
 }) => (
   <TouchFeedbackButton
+    type="button"
     onClick={onClick}
+    style={{ touchAction: 'pan-x manipulation' }}
     className={`flex flex-col items-center justify-center gap-0.5 px-1 xxs:px-1.5 xs:px-2.5 py-1.5 xs:py-2 rounded-xl transition-colors shrink-0 min-w-[40px] xxs:min-w-[44px] xs:min-w-[48px] ${
       active ? activeBg : hoverBg
     }`}

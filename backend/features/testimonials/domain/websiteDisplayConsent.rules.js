@@ -1,11 +1,52 @@
 /**
  * Upline coach-website display consent for Transformation media.
- * Coach content OTP (verified) is separate — this gate is member email OTP.
+ * Coach content approval is separate — this gate is member mobile SMS OTP.
  */
+import { isValidPhoneE164 } from '../../auth/domain/contactIdentifier.js';
+import { MDT_OTP_EXPIRY_MINUTES } from '../../auth/domain/mdt-phone.rules.js';
 
 export const WEBSITE_DISPLAY_CONSENT_FLAG = 'ff.testimonial-upline-display-consent';
 export const WEBSITE_DISPLAY_OTP_CONTACT_TYPE = 'testimonial-website-display';
+export const WEBSITE_DISPLAY_OTP_MINUTES = MDT_OTP_EXPIRY_MINUTES;
 export const WEBSITE_DISPLAY_OTP_HOURS = 24;
+
+/**
+ * Normalize a member's stored team_table.PhoneNumber (10-digit Indian, 0/91-prefixed, or +E.164)
+ * into strict E.164 for MDT SMS dispatch.
+ * @param {unknown} rawPhone
+ * @returns {string|null}
+ */
+export function normalizeMemberPhoneToE164(rawPhone) {
+  const raw = String(rawPhone || '').trim();
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) return null;
+
+  let candidate;
+  if (raw.startsWith('+')) {
+    candidate = `+${digits}`;
+  } else if (digits.length === 10) {
+    candidate = `+91${digits}`;
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    candidate = `+91${digits.slice(1)}`;
+  } else if (digits.length === 12 && digits.startsWith('91')) {
+    candidate = `+${digits}`;
+  } else {
+    candidate = `+${digits}`;
+  }
+
+  return isValidPhoneE164(candidate) ? candidate : null;
+}
+
+/**
+ * Mask a mobile number for UI confirmation ("••••••3210").
+ * @param {unknown} rawPhone
+ * @returns {string}
+ */
+export function maskPhoneForDisplay(rawPhone) {
+  const digits = String(rawPhone || '').replace(/\D/g, '');
+  if (digits.length < 4) return '****';
+  return `••••••${digits.slice(-4)}`;
+}
 
 /**
  * Recipient key in otp_tokens_table (not the email — avoids clobbering login OTP).

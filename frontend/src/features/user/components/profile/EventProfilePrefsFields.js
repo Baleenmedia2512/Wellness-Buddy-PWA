@@ -3,9 +3,10 @@
  * Community Position lives on the profile, under Community ID.
  */
 import React from 'react';
+import CityAutocompleteInput from '../../../../shared/components/CityAutocompleteInput';
 import {
   EVENT_TRANSLATION_OPTIONS,
-  EVENT_YOUR_CITY_OPTIONS,
+  EVENT_YOUR_CITY_MAX_LENGTH,
 } from '../../domain/eventProfilePrefs';
 
 const selectClass =
@@ -41,6 +42,7 @@ export default function EventProfilePrefsFields({
   setEventTranslation,
   eventYourCity,
   setEventYourCity,
+  onCityValidityChange,
 }) {
   return (
     <div className="space-y-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4">
@@ -53,14 +55,21 @@ export default function EventProfilePrefsFields({
         placeholder="Choose translation"
         onChange={setEventTranslation}
       />
-      <PrefSelect
-        id="profile-event-your-city"
-        label="Living city"
-        value={eventYourCity}
-        options={EVENT_YOUR_CITY_OPTIONS}
-        placeholder="Choose living city"
-        onChange={setEventYourCity}
-      />
+      <div>
+        <label htmlFor="profile-event-your-city" className="block text-sm font-medium text-gray-700 mb-1">
+          Living city
+        </label>
+        <CityAutocompleteInput
+          id="profile-event-your-city"
+          name="profile-event-your-city"
+          value={eventYourCity}
+          onChange={setEventYourCity}
+          onValidityChange={onCityValidityChange}
+          allowCustom={false}
+          maxLength={EVENT_YOUR_CITY_MAX_LENGTH}
+          placeholder="Type your living city"
+        />
+      </div>
     </div>
   );
 }

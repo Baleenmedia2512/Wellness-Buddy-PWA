@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Validate OTP
  * POST /api/upline/validate-otp
  *
@@ -13,9 +13,10 @@ import { nowUtc } from '../../../shared/lib/datetime/index.js';
 import bcrypt from "bcryptjs";
 import logger from '../../../shared/lib/logger.js';
 import {
-  assignLeadSeat,
-  resolveMemberCoachTeamId,
-} from '../../../utils/coachTeamSeats.js';
+  completeUplineCoachApproval,
+} from '../../../features/upline/uplineApproval.service.js';
+import { recordLegacyApprovalDecision } from '../../../features/approvals/approval.service.js';
+import { APPROVAL_TYPE_UPLINE_COACH } from '../../../features/approvals/workflows/uplineCoach.workflow.js';
 import { isValidEmailOtp } from '../../../features/auth/domain/otp-length.rules.js';
 
 const MAX_OTP_ATTEMPTS = 5;
@@ -207,116 +208,32 @@ export default async function handler(req, res) {
 
     if (requesterDataError) throw requesterDataError;
 
-    let requesterTeamId = requesterData[0]?.TeamId || null;
-    let teamSeat = null;
-
-    logger.debug(`📊 [validate-otp] Requester TeamId: ${requesterTeamId || 'none'}`);
-
-    // STEP 1: Race-safe Sponsor / Co-Sponsor seat if user claimed a TeamId
-    if (requesterTeamId) {
-      const seatResult = await assignLeadSeat(db, requesterTeamId, requesterId);
-      if (!seatResult.ok) {
-        logger.warn('[validate-otp] Lead seat unavailable; clearing TeamId and continuing as member', {
-          requesterId,
-          teamId: requesterTeamId,
-          error: seatResult.error,
-        });
-        const { error: clearTeamError } = await db
-          .from('team_table')
-          .update({ TeamId: null })
-          .eq('UserId', requesterId);
-        if (clearTeamError) throw clearTeamError;
-        requesterTeamId = null;
-        teamSeat = null;
-      } else {
-        teamSeat = seatResult.seat;
-        logger.debug('✅ Lead seat assigned:', { teamId: requesterTeamId, seat: teamSeat });
-      }
-    } else {
-      logger.debug('ℹ️ User has no TeamId, skipping coach_teams_table creation');
-    }
-
-    // STEP 2: Guide details — inherit shared CoachTeamId when member skipped Team Code
-    const { data: coachData, error: coachDataError } = await db
-      .from("team_table")
-      .select("TeamId, CoachTeamId")
-      .eq("UserId", request.UplineCoachId);
-
-    if (coachDataError) throw coachDataError;
-
-    // Lead claim → own TeamId. Skip → guide CoachTeamId (fallback guide TeamId).
-    // TEMPORARY: CoachTeamId stores TeamId string until integer FK migration.
-    const coachTeamIdValue = resolveMemberCoachTeamId({
-      claimedTeamId: requesterTeamId,
-      guide: coachData?.[0] || null,
+    // Apply coach connection, seat assignment, reactivation & BCM purge via shared service
+    const completed = await completeUplineCoachApproval({
+      requestId: request.Id,
+      requesterId,
+      uplineCoachId: request.UplineCoachId,
     });
 
-    // STEP 3: NOW update team_table
-    // Store CoachId, CoachTeamId and reactivate user if they were Inactive.
-    // LastActiveAt MUST be refreshed on reactivation so idle-return coach
-    // notify (ADR-0007) does not fire immediately after OTP approval.
-    const reactivatedAt = nowUtc();
-    const updateData = {
-      CoachId: request.UplineCoachId,
-      CoachTeamId: coachTeamIdValue,
-      Status: 'Active',
-      LastActiveAt: reactivatedAt,
-    };
-
-    const { error: statusUpdateError } = await db
-      .from("team_table")
-      .update(updateData)
-      .eq("UserId", requesterId);
-
-    if (statusUpdateError) {
-      console.error("❌ [validate-otp] Failed to reactivate user:", statusUpdateError);
-      throw statusUpdateError;
-    }
-
-    // STEP 4: Mark request as approved
-    const processedAt = nowUtc();
-    await db
-      .from("approval_requests_table")
-      .update({ Status: "approved", ProcessedAt: processedAt })
-      .eq("Id", request.Id);
-
-    // Activated members leave BCM permanently — hard-delete all cards for this phone/user.
     try {
-      const { purgeBcmCardsForActivatedMember } = await import(
-        '../../../features/body-parameters-card/data/card.repo.js'
-      );
-      await purgeBcmCardsForActivatedMember(requesterId);
-    } catch (bcmPurgeErr) {
-      logger.warn('[validate-otp] BCM card purge after activation failed', {
-        userId: requesterId,
-        message: bcmPurgeErr?.message,
+      await recordLegacyApprovalDecision({
+        approvalType: APPROVAL_TYPE_UPLINE_COACH,
+        entityId: String(request.Id),
+        requesterUserId: requesterId,
+        status: 'approved',
+        action: 'legacy_otp_verified',
+        reason: 'Verified via OTP compatibility endpoint',
       });
+    } catch {
+      /* non-fatal — centralized audit sync */
     }
-
-    // Get requester and coach details for response
-    const { data: userDetails, error: userDetailsError } = await db
-      .from("team_table")
-      .select("UserName, TeamId")
-      .eq("UserId", requesterId);
-
-    if (userDetailsError) throw userDetailsError;
-
-    const { data: coachDetails, error: coachDetailsError } = await db
-      .from("team_table")
-      .select("UserName, Email")
-      .eq("UserId", request.UplineCoachId);
-
-    if (coachDetailsError) throw coachDetailsError;
 
     res.status(200).json({
       success: true,
       message: "Setup complete! You are now part of your coach's team.",
-      coach: {
-        name: coachDetails[0]?.UserName,
-        email: coachDetails[0]?.Email,
-      },
-      teamSeat: teamSeat || null,
-      coachTeamId: coachTeamIdValue || null,
+      coach: completed.coach,
+      teamSeat: completed.teamSeat || null,
+      coachTeamId: completed.coachTeamId || null,
       redirectTo: "/dashboard",
     });
     return;

@@ -46,15 +46,13 @@ describe('ReportAccessBanner', () => {
   it('shows the days left during the trial', () => {
     const view = renderBanner({ access: 'trial', daysLeft: 14 });
     expect(view.container.textContent).toMatch(/14 days left/);
-    expect(view.container.querySelector('button[aria-label="Go Premium"]')).toBeNull();
     view.unmount();
   });
 
-  it('opens the payment page after the trial ends', () => {
-    const view = renderBanner({ access: 'ended', userId: '42', onPremiumCheck: async () => false });
-    expect(document.body.textContent).toMatch(/Premium plan/);
-    expect(document.body.textContent).not.toMatch(/Please recharge/);
-    expect(view.container.querySelector('button[aria-label="Recharge Premium"]')).toBeNull();
+  it('shows a trial-ended notice after the trial ends', () => {
+    const view = renderBanner({ access: 'ended', userId: '42' });
+    expect(view.container.textContent).toMatch(/Your free trial has ended/);
+    expect(view.container.querySelector('button')).toBeNull();
     view.unmount();
   });
 
@@ -74,8 +72,8 @@ describe('ReportAccessBanner', () => {
     view.unmount();
   });
 
-  it('shows nothing for a paid member', () => {
-    const view = renderBanner({ access: 'premium' });
+  it('shows nothing when access is not a trial gate state', () => {
+    const view = renderBanner({ access: 'open' });
     expect(view.container.textContent).toBe('');
     view.unmount();
   });

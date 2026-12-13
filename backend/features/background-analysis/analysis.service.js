@@ -21,6 +21,7 @@ import { assertDiaryPostEditableOrDeletable } from '../../shared/lib/diaryPostLo
 import { computeMealGlycemicIndex } from '../food-corrections/mealGlycemicIndex.js';
 import { confirmPersisted, confirmFailed } from '../../shared/lib/ai-orchestration/AIAnalysisOrchestrator.js';
 import { resolveNutritionSource } from './domain/nutrition-source.js';
+import { applyDrySaladCatalog } from '../dry-salad/dry-salad.service.js';
 
 const convertConfidenceToNumeric = (confidence) => {
   if (typeof confidence === 'number') return confidence;
@@ -168,7 +169,7 @@ function extractNutrition(analysisResult, deviceInfo) {
 // ─── save ────────────────────────────────────────────────────────────────────
 export async function save(input) {
   const {
-    userId, imagePath, analysisResult, deviceInfo, ImageBase64, clientTimestamp,
+    userId, imagePath, analysisResult: clientAnalysisResult, deviceInfo, ImageBase64, clientTimestamp,
     captureId,
     preserveOriginalTimestamp = false,
     city, village, centerName, nutritionCenterId, attendanceType, latitude, longitude,
@@ -227,6 +228,8 @@ export async function save(input) {
     });
   }
 
+  // Target Nutrition (mealKind 'dry-salad'): catalog values only, never master table.
+  const analysisResult = await applyDrySaladCatalog(clientAnalysisResult);
   const nutrition = extractNutrition(analysisResult, deviceInfo);
   const {
     totalCalories, totalProtein, totalCarbs, totalFat, totalFiber,

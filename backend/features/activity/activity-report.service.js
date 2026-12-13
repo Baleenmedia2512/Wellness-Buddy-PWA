@@ -31,11 +31,13 @@ import { getUserTimezoneIana, getUserTimezonesIanaMap, resolveTimezoneFromMap } 
 import {
   IANA_IST,
   parseRelativeDateRangeYmd,
-  normalizeStoredTimestampToUtcIso,
   timestampToCalendarYmd,
   timeOfDayInTimezone,
 } from '../../shared/lib/datetime/index.js';
-import { resolveFoodTimestamp } from '../../shared/lib/datetime/foodTimestamp.js';
+import {
+  normalizeActivityCreatedAt,
+  resolveFoodTimestamp,
+} from '../../shared/lib/datetime/foodTimestamp.js';
 import { resolveSponsorAndIdealCoachForMembers } from '../../utils/sponsorCoachResolution.js';
 import { filterPublicAggregateUsers } from '../user/domain/aggregate-eligibility.rules.js';
 import { parseWatchKcalFromTopic } from './domain/watch-calories.helpers.js';
@@ -103,14 +105,15 @@ async function resolveReportDateRange(userId, dateRange, customStart, customEnd)
 
 /**
  * Extract date and time from a stored timestamp in the record owner's timezone.
+ * Weight/education (and other non-food activity) CreatedAt is IST wall-clock;
+ * strip driver-added `Z` via normalizeActivityCreatedAt so Reg. Time matches Diary.
  */
-function extractDateTime(timestamp, timezoneIana, { food = false } = {}) {
+export function extractDateTime(timestamp, timezoneIana, { food = false } = {}) {
   if (food) {
     const { calendarYmd, timeOfDay } = resolveFoodTimestamp(timestamp, timezoneIana);
     return { date: calendarYmd, time: timeOfDay };
   }
-  // Legacy weight/education CreatedAt is IST wall-clock; display in owner TZ.
-  const utcIso = normalizeStoredTimestampToUtcIso(timestamp, IANA_IST);
+  const utcIso = normalizeActivityCreatedAt(timestamp);
   return {
     date: timestampToCalendarYmd(utcIso, timezoneIana),
     time: timeOfDayInTimezone(utcIso, timezoneIana),
@@ -357,6 +360,7 @@ async function buildPagedActivityRecords({
   paginationOpts,
   attendanceStatus = ACTIVITY_REPORT_ATTENDANCE.POSTED,
   startDateYmd = null,
+  hiddenUserIds = [],
 }) {
   const search = String(paginationOpts.search || '').trim();
   // Sponsor/coach search, export, and sponsor-column sort need names on every
@@ -394,9 +398,19 @@ async function buildPagedActivityRecords({
       attendanceStatus: ACTIVITY_REPORT_ATTENDANCE.POSTED,
     }));
 
-  const paged = paginateActivityReportRecords(allRecords, paginationOpts);
-  const availableClubs = collectActivityReportClubNames(allRecords);
-  const availableFilters = collectActivityReportFilterOptions(allRecords);
+  // Posted rows come straight from activity logs — drop globally hidden members.
+  const hiddenSet = new Set(
+    (Array.isArray(hiddenUserIds) ? hiddenUserIds : [])
+      .map(Number)
+      .filter((id) => Number.isFinite(id)),
+  );
+  const visibleRecords = hiddenSet.size === 0
+    ? allRecords
+    : allRecords.filter((row) => !hiddenSet.has(Number(row.userId)));
+
+  const paged = paginateActivityReportRecords(visibleRecords, paginationOpts);
+  const availableClubs = collectActivityReportClubNames(visibleRecords);
+  const availableFilters = collectActivityReportFilterOptions(visibleRecords);
 
   if (needsFullSponsorPass) {
     return { ...paged, availableClubs, availableFilters };
@@ -801,8 +815,8 @@ export function invalidateActivityReportCachesForViewer(_viewerUserId) {
 }
 
 /**
- * Team scope for the report with globally hidden members removed.
- * Hidden users stay out regardless of date / attendance / column filters.
+ * Team scope for the report with globally hidden members tracked.
+ * Counts include all members in scope; Posted and Not Posted detail tables exclude hidden members.
  */
 async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) {
   const [scope, hiddenIds] = await Promise.all([
@@ -811,7 +825,7 @@ async function resolveVisibleActivityReportUserIds({ userId, role, teamScope }) 
   ]);
   return {
     ...scope,
-    userIds: excludeHiddenActivityReportUserIds(scope.userIds, hiddenIds),
+    userIds: scope.userIds,
     hiddenIds,
     hiddenCacheToken: activityReportHiddenCacheToken(hiddenIds),
   };
@@ -892,7 +906,7 @@ async function getActivityReportBootstrapUncached({
     ? hiddenCacheToken
     : activityReportHiddenCacheToken(resolvedHiddenIds);
   const { teamScope: resolvedScope, teamScopeCounts, memberMeta } = scope;
-  const userIds = excludeHiddenActivityReportUserIds(scope.userIds, resolvedHiddenIds);
+  const userIds = scope.userIds || [];
   const baseBody = {
     success: true,
     dateRange,
@@ -977,6 +991,7 @@ async function getActivityReportBootstrapUncached({
       attendanceStatus,
       userIds,
       attendedUserIds,
+      resolvedHiddenIds,
     );
 
     // Empty detail tab → skip member fetch + sponsor/ideal-coach chain walks.
@@ -1001,6 +1016,7 @@ async function getActivityReportBootstrapUncached({
         paginationOpts,
         attendanceStatus,
         startDateYmd: startStr,
+        hiddenUserIds: resolvedHiddenIds,
       });
       records = paged.records;
       pagination = paged.pagination;
@@ -1393,6 +1409,7 @@ export async function getActivityDetails({
     attendanceStatus,
     userIds,
     attendedUserIds,
+    scope.hiddenIds,
   );
 
   if (tableUserIds.length === 0) {
@@ -1453,6 +1470,7 @@ export async function getActivityDetails({
     paginationOpts,
     attendanceStatus,
     startDateYmd: startStr,
+    hiddenUserIds: scope.hiddenIds,
   });
   setCachedDetailRows(rowsCacheKey, preparedRows);
   setCachedDetailClubs(clubsCacheKey, availableClubs || [], availableFilters);

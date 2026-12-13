@@ -24,3 +24,20 @@ export function deferFieldForSession(userId, fieldKey) {
   list.push(fieldKey);
   sessionStorage.setItem(storageKey(userId), JSON.stringify(list));
 }
+
+export function deferFieldsForSession(userId, fieldKeys) {
+  if (userId == null || !Array.isArray(fieldKeys) || fieldKeys.length === 0 || typeof sessionStorage === 'undefined') {
+    return;
+  }
+  const list = readDeferredFields(userId);
+  let changed = false;
+  for (const key of fieldKeys) {
+    if (key && !list.includes(key)) {
+      list.push(key);
+      changed = true;
+    }
+  }
+  if (changed) {
+    sessionStorage.setItem(storageKey(userId), JSON.stringify(list));
+  }
+}

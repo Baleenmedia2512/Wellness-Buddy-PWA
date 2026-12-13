@@ -4,10 +4,37 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  isSelfApprovalAllowed,
+  isSelfCoachLink,
   resolveCoCoachPartnerId,
   resolveOtpRecipientIds,
   toPositiveUserId,
 } from '../domain/otpRecipient.rules.js';
+
+describe('isSelfApprovalAllowed', () => {
+  it('allows self-approval outside production', () => {
+    assert.equal(isSelfApprovalAllowed({ NODE_ENV: 'development' }), true);
+    assert.equal(isSelfApprovalAllowed({ NODE_ENV: 'test' }), true);
+    assert.equal(isSelfApprovalAllowed({}), true);
+  });
+
+  it('never allows self-approval in production', () => {
+    assert.equal(isSelfApprovalAllowed({ NODE_ENV: 'production' }), false);
+  });
+});
+
+describe('isSelfCoachLink', () => {
+  it('detects a coach link that points back at the member', () => {
+    assert.equal(isSelfCoachLink(1065, 1065), true);
+    assert.equal(isSelfCoachLink('1065', 1065), true);
+  });
+
+  it('is false for a real sponsor or missing coach', () => {
+    assert.equal(isSelfCoachLink(1065, 10), false);
+    assert.equal(isSelfCoachLink(1065, null), false);
+    assert.equal(isSelfCoachLink(null, 1065), false);
+  });
+});
 
 describe('toPositiveUserId', () => {
   it('accepts positive ids', () => {

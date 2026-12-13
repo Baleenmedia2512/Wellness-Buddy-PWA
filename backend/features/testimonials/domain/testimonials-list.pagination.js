@@ -3,6 +3,8 @@
  * Applied after hierarchy + testimonial join so completeness rules stay intact.
  */
 
+import { COACH_REJECTED_MARKER } from './coachDecision.rules.js';
+
 export const TESTIMONIALS_LIST_DEFAULT_PAGE_SIZE = 10;
 export const TESTIMONIALS_LIST_MAX_PAGE_SIZE = 50;
 
@@ -13,7 +15,57 @@ export const TESTIMONIALS_UPLOAD_FILTERS = new Set([
   'not_uploaded',
 ]);
 
-export const TESTIMONIALS_LIST_SCOPES = new Set(['mine', 'direct', 'full']);
+export const TESTIMONIALS_LIST_SCOPES = new Set(['mine', 'direct', 'full', 'team']);
+
+/**
+ * Order unified team members with ALL active direct members first (sorted A-Z),
+ * followed by remaining active indirect/full-team members (sorted A-Z).
+ *
+ * @template T
+ * @param {T[]} directMembers
+ * @param {T[]} fullMembers
+ * @param {number|string} coachId
+ * @param {(status: unknown) => boolean} [isActiveFn]
+ * @returns {T[]}
+ */
+export function orderTeamMembersDirectFirst(
+  directMembers = [],
+  fullMembers = [],
+  coachId = null,
+  isActiveFn = () => true,
+) {
+  const selfId = Number(coachId);
+  const byName = (a, b) => String(a?.UserName || '').localeCompare(String(b?.UserName || ''));
+  const isIncluded = (member) => (
+    member
+    && Number(member.UserId) !== selfId
+    && isActiveFn(member.Status)
+  );
+
+  const directSeen = new Set();
+  const directSorted = [];
+  for (const member of (Array.isArray(directMembers) ? directMembers : [])) {
+    if (!isIncluded(member)) continue;
+    const id = Number(member.UserId);
+    if (directSeen.has(id)) continue;
+    directSeen.add(id);
+    directSorted.push(member);
+  }
+  directSorted.sort(byName);
+
+  const indirectSeen = new Set();
+  const indirectSorted = [];
+  for (const member of (Array.isArray(fullMembers) ? fullMembers : [])) {
+    if (!isIncluded(member)) continue;
+    const id = Number(member.UserId);
+    if (directSeen.has(id) || indirectSeen.has(id)) continue;
+    indirectSeen.add(id);
+    indirectSorted.push(member);
+  }
+  indirectSorted.sort(byName);
+
+  return [...directSorted, ...indirectSorted];
+}
 
 /**
  * @param {object} raw
@@ -57,7 +109,96 @@ export function normalizeTestimonialsListPagination(raw = {}) {
   const filterRaw = String(raw.uploadFilter || raw.uploadStatus || 'all').toLowerCase();
   const uploadFilter = TESTIMONIALS_UPLOAD_FILTERS.has(filterRaw) ? filterRaw : 'all';
 
-  return { page, limit, search, healthIssue, coachId, scope, uploadFilter };
+  // Omitted order keeps the released-app list: direct A-Z, then full team A-Z, fixed page size.
+  const order = String(raw.order || '').toLowerCase() === 'upload-priority'
+    ? 'upload-priority'
+    : 'legacy';
+
+  return { page, limit, search, healthIssue, coachId, scope, uploadFilter, order };
+}
+
+/**
+ * Photo + health video + business video. Health issues are not a slot.
+ * 3 = all three, 2 = any two, 1 = one, 0 = not submitted.
+ * @param {object|null|undefined} t
+ * @returns {0|1|2|3}
+ */
+export function transformationMediaScore(t) {
+  if (!t) return 0;
+  const before = t.before_image_path ?? t.beforeImagePath;
+  const after = t.after_image_path ?? t.afterImagePath;
+  const health = t.health_video_path ?? t.healthVideoPath;
+  const business = t.business_video_path ?? t.businessVideoPath;
+  const hasPhoto = isRealImagePath(before) || isRealImagePath(after);
+  return [hasPhoto, !!health, !!business].filter(Boolean).length;
+}
+
+/**
+ * Higher media score first. Same score sorts by name A-Z.
+ * @param {{ user?: { UserName?: string, userName?: string }, testimonial?: object|null, testimonialRaw?: object|null }} a
+ * @param {{ user?: { UserName?: string, userName?: string }, testimonial?: object|null, testimonialRaw?: object|null }} b
+ */
+export function compareTransformationMediaPriority(a, b) {
+  const scoreA = transformationMediaScore(a?.testimonialRaw ?? a?.testimonial);
+  const scoreB = transformationMediaScore(b?.testimonialRaw ?? b?.testimonial);
+  if (scoreA !== scoreB) return scoreB - scoreA;
+  const nameA = String(a?.user?.UserName ?? a?.user?.userName ?? '');
+  const nameB = String(b?.user?.UserName ?? b?.user?.userName ?? '');
+  return nameA.localeCompare(nameB);
+}
+
+/**
+ * @template T
+ * @param {T[]} rows
+ * @returns {T[]}
+ */
+export function orderRowsByTransformationPriority(rows) {
+  return [...(Array.isArray(rows) ? rows : [])].sort(compareTransformationMediaPriority);
+}
+
+/**
+ * Page 1 is the whole direct team. Later pages are the full team, `limit` at a time.
+ * @template T
+ * @param {T[]} directRows
+ * @param {T[]} fullRows
+ * @param {{ page: number, limit: number }} opts
+ */
+export function paginateUploadPriorityTeam(directRows, fullRows, { page, limit }) {
+  const direct = Array.isArray(directRows) ? directRows : [];
+  const full = Array.isArray(fullRows) ? fullRows : [];
+  const total = direct.length + full.length;
+  const fullPages = full.length === 0 ? 0 : Math.ceil(full.length / limit);
+  const totalPages = 1 + fullPages;
+  const safePage = Math.min(Math.max(1, page), totalPages);
+
+  if (safePage === 1) {
+    return {
+      pageRows: direct,
+      pagination: {
+        page: 1,
+        limit,
+        total,
+        totalPages,
+        hasMore: full.length > 0,
+        hasPrevious: false,
+        section: 'direct',
+      },
+    };
+  }
+
+  const start = (safePage - 2) * limit;
+  return {
+    pageRows: full.slice(start, start + limit),
+    pagination: {
+      page: safePage,
+      limit,
+      total,
+      totalPages,
+      hasMore: start + limit < full.length,
+      hasPrevious: true,
+      section: 'full',
+    },
+  };
 }
 
 /**
@@ -75,8 +216,9 @@ export function isRealImagePath(path) {
  * @returns {{ filledCount: number, totalSlots: number, level: string }}
  */
 export function computeUploadCompletenessFromRow(t) {
+  const TOTAL_SLOTS = 4;
   if (!t) {
-    return { filledCount: 0, totalSlots: 5, level: 'not_uploaded' };
+    return { filledCount: 0, totalSlots: TOTAL_SLOTS, level: 'not_uploaded' };
   }
 
   const videoOnly = isRealImagePath(t.before_image_path) === false
@@ -86,6 +228,8 @@ export function computeUploadCompletenessFromRow(t) {
   const hasBefore = isRealImagePath(t.before_image_path);
   const hasAfter = isRealImagePath(t.after_image_path)
     && (t.status === 'pending' || t.status === 'verified');
+  // Collage UI: Before+After are one transformation photo section.
+  const hasTransformPhoto = hasBefore || hasAfter;
   const hasHealthVideo = !!t.health_video_path;
   const hasBusinessVideo = !!t.business_video_path;
   const issues = t.recovered_health_issues ?? [];
@@ -93,17 +237,17 @@ export function computeUploadCompletenessFromRow(t) {
 
   // Video-only placeholder with no videos → treat as empty (matches enrich null)
   if (videoOnly && !hasHealthVideo && !hasBusinessVideo) {
-    return { filledCount: 0, totalSlots: 5, level: 'not_uploaded' };
+    return { filledCount: 0, totalSlots: TOTAL_SLOTS, level: 'not_uploaded' };
   }
 
-  const filledCount = [hasBefore, hasAfter, hasHealthVideo, hasBusinessVideo, hasHealthIssues]
+  const filledCount = [hasTransformPhoto, hasHealthVideo, hasBusinessVideo, hasHealthIssues]
     .filter(Boolean).length;
 
   let level = 'not_uploaded';
-  if (filledCount === 5) level = 'fully_uploaded';
+  if (filledCount === TOTAL_SLOTS) level = 'fully_uploaded';
   else if (filledCount > 0) level = 'partial_upload';
 
-  return { filledCount, totalSlots: 5, level };
+  return { filledCount, totalSlots: TOTAL_SLOTS, level };
 }
 
 /**
@@ -235,6 +379,9 @@ export function mapTestimonialsListLeanFields(row) {
     };
   }
 
+  const photoRejected = Boolean(t._photoRejected || t.otp_hash === COACH_REJECTED_MARKER);
+  const videoRejected = Boolean(t._videoRejected || t.video_otp_hash === COACH_REJECTED_MARKER);
+
   return {
     userId: row.user.UserId,
     userName: row.user.UserName,
@@ -246,8 +393,10 @@ export function mapTestimonialsListLeanFields(row) {
     afterImagePath: videoOnly ? null : (t.after_image_path || null),
     lastUpdated: t.updated_at ?? t.created_at ?? null,
     testimonialId: t.id,
-    status: t.status,
-    videoStatus: t.video_status ?? 'none',
+    status: photoRejected ? 'rejected' : t.status,
+    videoStatus: videoRejected ? 'rejected' : (t.video_status ?? 'none'),
+    coachRejected: photoRejected,
+    videoCoachRejected: videoRejected,
     beforeWeightKg: videoOnly ? null : t.before_weight_kg,
     afterWeightKg: videoOnly ? null : t.after_weight_kg,
     goalType: videoOnly ? null : t.goal_type,

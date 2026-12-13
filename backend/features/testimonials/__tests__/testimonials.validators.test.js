@@ -159,4 +159,29 @@ describe('validateSubmitAllEdits duration', () => {
     assert.deepEqual(result.dirtySlots, ['duration', 'weight', 'goal']);
     assert.equal(result.submitForApproval, true);
   });
+
+  it('reuses beforeImageBase64 for afterImageBase64 when isCollage is true', () => {
+    const collageBase64 = 'b'.repeat(2_700_000); // ~2 MB binary image base64
+    const result = validateSubmitAllEdits({
+      userId: 713,
+      dirtySlots: ['before', 'after'],
+      isCollage: true,
+      beforeImageBase64: collageBase64,
+      submitForApproval: true,
+    });
+    assert.equal(result.beforeImageBase64, collageBase64);
+    assert.equal(result.afterImageBase64, collageBase64);
+  });
+
+  it('rejects images exceeding 3 MB base64 (> 2 MB binary limit)', () => {
+    const tooLarge = 'c'.repeat(3 * 1024 * 1024 + 1);
+    assert.throws(
+      () => validateSubmitAllEdits({
+        userId: 713,
+        dirtySlots: ['before'],
+        beforeImageBase64: tooLarge,
+      }),
+      (err) => err instanceof ValidationError && /exceeds 2 MB limit/i.test(err.message),
+    );
+  });
 });

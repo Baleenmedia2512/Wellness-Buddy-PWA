@@ -7,6 +7,7 @@
 import { cache, cacheKeys } from '../../utils/cache.js';
 import { clearUserProfileCache } from './profileCache.js';
 import logger from '../../shared/lib/logger.js';
+import { ValidationError } from '../../shared/lib/ValidationError.js';
 import { nowUtc, addUtcDays, utcInstantToLegacyIstWallStorage, IANA_IST } from '../../shared/lib/datetime/index.js';
 import { VALID_DIETS, VALID_GOAL_MODES } from './user.validators.js';
 import { resolveBmrForDisplay, isValidWeightKg, computeKatchMcArdleBmr } from '../../utils/bmrCalculations.js';
@@ -35,6 +36,7 @@ import { buildTeamFieldsFromProfileCommunityId } from './domain/communityIdTeamA
 import { deriveWeightGoalMode } from '../../utils/weightValidation.js';
 import { resolveProfileTimezone } from './domain/profileTimezone.js';
 import { mapTeamRowToProfileBodyMetrics, mergeProfileBodyMetrics, mapCardToProfileBodyMetrics } from './domain/profileBodyMetrics.rules.js';
+import { ageFromDateOfBirth } from './domain/dateOfBirth.rules.js';
 import { mapTeamRecoveredHealthIssues } from './domain/recoveredHealthIssues.rules.js';
 import {
   hasTransformationPhotoUpdates,
@@ -73,12 +75,23 @@ import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js'
 import { normalizeProfileIntroPatch } from './domain/profileIntro.rules.js';
 import {
   COMMUNITY_POSITION_OTP_FLAG,
+  DEFAULT_COMMUNITY_POSITION_CODE,
+  hasVerifiedCommunityIdValue,
   shouldDeferCommunityPositionToOtp,
+  validateCommunityPositionChange,
 } from './domain/communityPosition.rules.js';
 import {
   describeCommunityPosition,
   getPublicPendingCommunityPositionRequest,
 } from './communityPosition.service.js';
+import {
+  PROFILE_CHANGE_OTP_FLAG,
+  classifyProfileGatedChanges,
+  existingSnapshotFromUser,
+  extractGatedIncoming,
+  isUnifiedProfileChangeOtpActive,
+  stripGatedChangesFromInput,
+} from './domain/profileChange.rules.js';
 
 const notFound = () => ({ httpStatus: 404, body: { success: false, message: 'User not found' } });
 
@@ -129,6 +142,19 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   const canClaimTeamCode = !!user.CoachId && !teamId && !teamSeat;
   const cardMetrics = mapCardToProfileBodyMetrics(latestBodyMetricsCard);
   const teamMetrics = mapTeamRowToProfileBodyMetrics(user);
+  try {
+    const dobIso = await repo.getDateOfBirth(user.UserId);
+    if (dobIso) {
+      teamMetrics.dateOfBirth = dobIso;
+      const derivedAge = ageFromDateOfBirth(dobIso);
+      if (derivedAge != null) teamMetrics.age = derivedAge;
+    }
+  } catch (err) {
+    logger.warn('[profile] DateOfBirth lookup failed', {
+      userId: user.UserId,
+      message: err?.message,
+    });
+  }
   const cardHeight = latestBodyMetricsCard?.height_cm != null
     ? parseFloat(latestBodyMetricsCard.height_cm)
     : null;
@@ -286,10 +312,13 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
     });
   }
 
+  const effectiveEventLevel = eventProfilePrefs.eventLevel || DEFAULT_COMMUNITY_POSITION_CODE;
   let communityPosition = null;
   let communityPositionRequest = null;
   try {
-    communityPosition = await describeCommunityPosition(eventProfilePrefs.eventLevel);
+    const rawLevel = eventProfilePrefs.eventLevel;
+    const resolvedLevel = (rawLevel && String(rawLevel).trim()) || 'GUEST';
+    communityPosition = await describeCommunityPosition(resolvedLevel);
     communityPositionRequest = await getPublicPendingCommunityPositionRequest(user.UserId);
   } catch (err) {
     logger.warn('[profile] community position lookup failed', {
@@ -393,7 +422,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         workingPhysicalCentre,
         eventTranslation: eventProfilePrefs.eventTranslation,
         eventYourCity: eventProfilePrefs.eventYourCity,
-        eventLevel: eventProfilePrefs.eventLevel,
+        eventLevel: (eventProfilePrefs.eventLevel && String(eventProfilePrefs.eventLevel).trim()) || 'GUEST',
         ...profileIntro,
         communityPosition,
         communityPositionRequest,
@@ -408,6 +437,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         weightRecordDate: latestWeight?.CreatedAt || null,
         marathonWeightComparison,
         bodyMetrics,
+        dateOfBirth: bodyMetrics?.dateOfBirth || null,
         recoveredHealthIssues: mapTeamRecoveredHealthIssues(user.recovered_health_issues),
         transformationPhotos: mapTransformationPhotosForClient(user.transformation_photos, {
           preferR2: preferTransformR2,
@@ -429,7 +459,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
 
 function buildProfileUpdate({
   name, height, dietType, phoneNumber, profileImage, gender, weightGoalMode, physicalActivityLevel, communityId, timezoneIana,
-  age, visceralFat, bodyAge, chestCm, waistCm, hipCm, recoveredHealthIssues,
+  age, dateOfBirth, visceralFat, bodyAge, chestCm, waistCm, hipCm, recoveredHealthIssues,
   transformationPhotos, existingTransformationPhotos,
   skipProfileImageBase64 = false,
 }) {
@@ -454,12 +484,12 @@ function buildProfileUpdate({
     const cleaned = String(phoneNumber).trim().replace(/[\s\-()]/g, '');
     if (/^\+?[0-9]{10,15}$/.test(cleaned)) { updateData.PhoneNumber = cleaned; cleanedPhoneNumber = cleaned; }
   }
-  
-    // Only an explicit profileImage may update the profile avatar.
-    // Transformation photos are saved independently.
-    const avatarIncoming = resolveIncomingAvatarDataUri({
-      profileImage,
-    });
+
+  // Only an explicit profileImage may update the profile avatar.
+  // Transformation photos are saved independently.
+  const avatarIncoming = resolveIncomingAvatarDataUri({
+    profileImage,
+  });
 
   if (avatarIncoming) {
     if (skipProfileImageBase64) {
@@ -472,6 +502,7 @@ function buildProfileUpdate({
     }
   }
   if (age !== undefined) updateData.Age = age;
+  if (dateOfBirth !== undefined) updateData.DateOfBirth = dateOfBirth || null;
   if (visceralFat !== undefined) updateData.VisceralFat = visceralFat;
   if (bodyAge !== undefined) updateData.BodyAge = bodyAge;
   if (chestCm !== undefined) updateData.ChestCm = chestCm;
@@ -520,14 +551,14 @@ function isPhotoOnlyProfileUpdate(input) {
   const keys = [
     'name', 'height', 'bmr', 'dietType', 'phoneNumber', 'gender',
     'weightGoalMode', 'physicalActivityLevel', 'communityId', 'timezoneIana',
-    'bodyFat', 'currentWeight', 'age', 'visceralFat', 'bodyAge',
+    'bodyFat', 'currentWeight', 'age', 'dateOfBirth', 'visceralFat', 'bodyAge',
     'chestCm', 'waistCm', 'hipCm', 'recoveredHealthIssues',
   ];
   return keys.every((key) => input[key] === undefined || input[key] === null);
 }
 
 export async function updateProfile(input) {
-  const {
+  let {
     email, userId: inputUserId, name, height, bmr, dietType, profileImage, phoneNumber, gender,
     weightGoalMode, physicalActivityLevel, communityId, timezoneIana, bodyFat,
     currentWeight, transformationPhotos, bcmProfileReviewed = undefined,
@@ -536,19 +567,27 @@ export async function updateProfile(input) {
     eventYourCity = undefined,
     eventLevel = undefined,
     profileIntro = undefined,
+    recoveredHealthIssues = undefined,
     appVersion = null,
     skipOtp = false,
   } = input;
-  const deferCommunityId = !skipOtp && shouldDeferCommunityIdToOtpFlow({
+
+  const unifiedProfileChange = isUnifiedProfileChangeOtpActive({
+    flagEnabled: isEnabled(PROFILE_CHANGE_OTP_FLAG),
+    appVersion,
+  });
+
+  // Legacy per-field OTP defer — skipped when unified Save OTP is active (3.5.8+).
+  const deferCommunityId = !skipOtp && !unifiedProfileChange && shouldDeferCommunityIdToOtpFlow({
     flagEnabled: isEnabled(COMMUNITY_ID_OTP_FLAG),
     appVersion,
   });
-  const appliedCommunityId = deferCommunityId ? undefined : communityId;
-  const deferCommunityPosition = !skipOtp && shouldDeferCommunityPositionToOtp({
+  let appliedCommunityId = deferCommunityId ? undefined : communityId;
+  const deferCommunityPosition = !skipOtp && !unifiedProfileChange && shouldDeferCommunityPositionToOtp({
     flagEnabled: isEnabled(COMMUNITY_POSITION_OTP_FLAG),
     appVersion,
   });
-  const appliedEventLevel = deferCommunityPosition ? undefined : eventLevel;
+  let appliedEventLevel = deferCommunityPosition ? undefined : eventLevel;
 
   logger.info('[profile/update] incoming request', {
     email: email || null,
@@ -556,6 +595,7 @@ export async function updateProfile(input) {
     receivedCommunityId: communityId !== undefined,
     deferredCommunityIdOtp: deferCommunityId,
     deferredCommunityPositionOtp: deferCommunityPosition,
+    unifiedProfileChange,
     receivedBodyFat: bodyFat !== undefined,
     receivedCurrentWeight: currentWeight !== undefined,
   });
@@ -569,8 +609,11 @@ export async function updateProfile(input) {
   }
 
   let user;
-  const photoCols = '"UserId", "Email", "Height", transformation_photos';
-  const idCols = '"UserId", "Email", "Height"';
+  // Do not SELECT AvatarKey here — many environments lack the R2 column.
+  // recovered_health_issues / event / transformation cols are additive with fallbacks.
+  const photoCols = '"UserId", "Email", "PhoneNumber", "Height", "CommunityId", "EventLevel", "EventTranslation", "ProfileImage", recovered_health_issues, transformation_photos';
+  const colsNoTransform = '"UserId", "Email", "PhoneNumber", "Height", "CommunityId", "EventLevel", "EventTranslation", "ProfileImage", recovered_health_issues';
+  const colsMinimal = '"UserId", "Email", "PhoneNumber", "Height", "CommunityId", "ProfileImage"';
   try {
     // Prefer userId when present (matches GET profile). Email alone is for
     // legacy clients; email+userId used to resolve the wrong account and drop Fat %.
@@ -581,18 +624,139 @@ export async function updateProfile(input) {
     }
   } catch (err) {
     const msg = String(err?.message || err || '');
-    if (!/transformation_photos/i.test(msg)) throw err;
-    if (inputUserId) {
-      user = await repo.findByUserId(inputUserId, idCols);
-    } else if (email) {
-      user = await repo.findByEmail(email, idCols);
+    if (!/transformation_photos|recovered_health_issues|EventLevel|EventTranslation/i.test(msg)) throw err;
+    try {
+      if (inputUserId) {
+        user = await repo.findByUserId(inputUserId, colsNoTransform);
+      } else if (email) {
+        user = await repo.findByEmail(email, colsNoTransform);
+      }
+    } catch (err2) {
+      const msg2 = String(err2?.message || err2 || '');
+      if (!/recovered_health_issues|EventLevel|EventTranslation/i.test(msg2)) throw err2;
+      if (inputUserId) {
+        user = await repo.findByUserId(inputUserId, colsMinimal);
+      } else if (email) {
+        user = await repo.findByEmail(email, colsMinimal);
+      }
     }
   }
   if (!user) return notFound();
   const userId = user.UserId;
   const accountEmail = email || user.Email || null;
 
-  const deferHeight = shouldDeferHeightChangeToOtp({
+  if (eventLevel !== undefined && !deferCommunityPosition) {
+    let teamCodeFields = null;
+    try {
+      teamCodeFields = await repo.getTeamCodeFields(userId);
+    } catch {
+      teamCodeFields = null;
+    }
+    let leadSeat = null;
+    try {
+      leadSeat = await resolveLeadSeatForUser(
+        getMysqlClient(),
+        userId,
+        user.CommunityId || teamCodeFields?.TeamId || null,
+      );
+    } catch {
+      leadSeat = null;
+    }
+    // Prefer the Community ID being saved in this same request (coach-approved
+    // first fill / change). Old ID first blocked co-applying position + new ID.
+    const communityIdForPosition = (
+      appliedCommunityId !== undefined
+      && appliedCommunityId != null
+      && String(appliedCommunityId).trim() !== ''
+    )
+      ? appliedCommunityId
+      : user.CommunityId;
+    const hasVerifiedCommunityId = hasVerifiedCommunityIdValue({
+      teamSeat: leadSeat?.seat,
+      communityId: communityIdForPosition,
+      teamId: teamCodeFields?.TeamId,
+    });
+    const positionCheck = validateCommunityPositionChange({
+      existingCode: user.EventLevel,
+      requestedCode: eventLevel,
+      hasVerifiedCommunityId,
+    });
+    if (!positionCheck.ok) {
+      throw new ValidationError(400, positionCheck.message);
+    }
+  }
+
+  let deferredGatedChangeKeys = [];
+  if (unifiedProfileChange && !skipOtp) {
+    let existingIntro = {};
+    try {
+      existingIntro = await repo.getProfileIntro(userId);
+    } catch {
+      existingIntro = {};
+    }
+    const existing = existingSnapshotFromUser(user, {
+      profileIntro: existingIntro,
+      hasProfileImage: Boolean(user.ProfileImage),
+    });
+    const incoming = extractGatedIncoming({
+      phoneNumber,
+      height,
+      recoveredHealthIssues,
+      communityId,
+      eventLevel,
+      eventTranslation,
+      profileIntro,
+      profileImage,
+      professionalTitle: profileIntro?.professionalTitle,
+      herbalifeJoinedOn: profileIntro?.herbalifeJoinedOn,
+      aboutMe: profileIntro?.aboutMe,
+      qualification: profileIntro?.qualification,
+    });
+    // While-entering / first fills save immediately on this POST.
+    // Profile UI still batches first fills + later changes into coach approval
+    // (request-otp). Only locked-field *changes* are stripped here.
+    const classified = classifyProfileGatedChanges({
+      existing,
+      incoming,
+      requireOtpForFirstFill: false,
+    });
+    deferredGatedChangeKeys = classified.changedKeys;
+    if (classified.needsOtp) {
+      const stripped = stripGatedChangesFromInput({
+        phoneNumber,
+        height,
+        recoveredHealthIssues,
+        communityId,
+        eventLevel,
+        eventTranslation,
+        profileIntro,
+        profileImage,
+        professionalTitle: profileIntro?.professionalTitle,
+        herbalifeJoinedOn: profileIntro?.herbalifeJoinedOn,
+        aboutMe: profileIntro?.aboutMe,
+        qualification: profileIntro?.qualification,
+      }, classified.changedKeys);
+      phoneNumber = stripped.phoneNumber;
+      height = stripped.height;
+      recoveredHealthIssues = stripped.recoveredHealthIssues;
+      communityId = stripped.communityId;
+      appliedCommunityId = stripped.communityId;
+      eventLevel = stripped.eventLevel;
+      appliedEventLevel = stripped.eventLevel;
+      eventTranslation = stripped.eventTranslation;
+      profileIntro = stripped.profileIntro;
+      profileImage = stripped.profileImage;
+      logger.info('[profile/update] deferred gated profile changes to unified OTP', {
+        userId,
+        changedKeys: classified.changedKeys,
+      });
+    } else {
+      appliedCommunityId = communityId;
+      appliedEventLevel = eventLevel;
+    }
+  }
+
+  const deferHeight = !unifiedProfileChange && shouldDeferHeightChangeToOtp({
     flagEnabled: isEnabled(HEIGHT_CHANGE_OTP_FLAG),
     appVersion,
     existingHeight: user.Height,
@@ -613,8 +777,11 @@ export async function updateProfile(input) {
   });
   const { updateData, cleanedPhoneNumber, avatarDataUri } = buildProfileUpdate({
     ...input,
+    phoneNumber,
     height: appliedHeight,
     communityId: appliedCommunityId,
+    recoveredHealthIssues,
+    profileImage,
     existingTransformationPhotos: user.transformation_photos,
     skipProfileImageBase64,
   });
@@ -633,7 +800,22 @@ export async function updateProfile(input) {
 
   let savedCommunityId;
   if (Object.keys(updateData).length > 0) {
-    await repo.updateUserById(userId, updateData);
+    try {
+      await repo.updateUserById(userId, updateData);
+    } catch (colErr) {
+      const msg = String(colErr?.message || colErr || '');
+      if (!/DateOfBirth|Unknown column|1054|column/i.test(msg) || updateData.DateOfBirth === undefined) {
+        throw colErr;
+      }
+      // Pre-migration: still save Age (and other fields) when DateOfBirth column is absent.
+      const { DateOfBirth: _omitDob, ...withoutDob } = updateData;
+      if (Object.keys(withoutDob).length === 0) {
+        logger.warn('[profile/update] DateOfBirth column missing; DOB not saved', { userId });
+      } else {
+        await repo.updateUserById(userId, withoutDob);
+        logger.warn('[profile/update] DateOfBirth column missing; saved other fields', { userId });
+      }
+    }
     logger.info('[profile/update] database update result', {
       userId,
       updatedFields: Object.keys(updateData),
@@ -697,7 +879,7 @@ export async function updateProfile(input) {
     }
     if (eventYourCity !== undefined) {
       if (eventYourCity != null && String(eventYourCity).trim() !== '' && normalized.eventYourCity == null) {
-        throw new Error('Invalid Your City. Choose a listed city.');
+        throw new Error('Living city must be 40 characters or fewer.');
       }
       toSave.eventYourCity = normalized.eventYourCity;
     }
@@ -705,7 +887,7 @@ export async function updateProfile(input) {
       if (appliedEventLevel != null && String(appliedEventLevel).trim() !== '' && normalized.eventLevel == null) {
         throw new Error('Invalid Community Position. Choose a listed option.');
       }
-      toSave.eventLevel = normalized.eventLevel;
+      toSave.eventLevel = normalized.eventLevel || DEFAULT_COMMUNITY_POSITION_CODE;
     }
     const savedEventPrefs = await repo.setEventProfilePreferences(userId, toSave);
     if (!savedEventPrefs) {
@@ -1070,7 +1252,10 @@ export async function updateProfile(input) {
   }
 
   const responseBody = {
-    success: true, message: 'User profile updated successfully',
+    success: true,
+    message: deferredGatedChangeKeys.length > 0
+      ? 'Some profile fields need coach approval before they can be saved.'
+      : 'User profile updated successfully',
     data: {
       email,
       name: name || undefined,
@@ -1101,6 +1286,10 @@ export async function updateProfile(input) {
       teamSeat: teamCodeSync?.teamSeat || undefined,
       coachTeamId: teamCodeSync?.coachTeamId || undefined,
       teamCodeSynced: !!(teamCodeSync?.synced),
+      needsProfileChangeOtp: deferredGatedChangeKeys.length > 0,
+      deferredProfileChangeKeys: deferredGatedChangeKeys.length > 0
+        ? deferredGatedChangeKeys
+        : undefined,
     },
   };
 

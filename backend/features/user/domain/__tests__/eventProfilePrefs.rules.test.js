@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { normalizeEventProfilePrefs } from '../eventProfilePrefs.rules.js';
 
 describe('normalizeEventProfilePrefs', () => {
-  it('normalises listed options and clears blanks', () => {
+  it('normalises listed options, accepts any valid city, and clears blanks', () => {
     assert.deepEqual(
       normalizeEventProfilePrefs({
         eventTranslation: 'tamil',
@@ -22,14 +22,30 @@ describe('normalizeEventProfilePrefs', () => {
     assert.deepEqual(
       normalizeEventProfilePrefs({
         eventTranslation: '',
-        eventYourCity: 'NOT A CITY',
+        eventYourCity: '  Tirunelveli  ',
         eventLevel: undefined,
       }),
       {
         eventTranslation: null,
+        eventYourCity: 'TIRUNELVELI',
+        eventLevel: undefined,
+      },
+    );
+    assert.deepEqual(
+      normalizeEventProfilePrefs({
+        eventTranslation: undefined,
+        eventYourCity: '   ',
+        eventLevel: undefined,
+      }),
+      {
+        eventTranslation: undefined,
         eventYourCity: null,
         eventLevel: undefined,
       },
+    );
+    assert.equal(
+      normalizeEventProfilePrefs({ eventYourCity: 'X'.repeat(41) }).eventYourCity,
+      null,
     );
   });
 });

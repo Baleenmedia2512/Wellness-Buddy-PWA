@@ -5,6 +5,10 @@ import {
   buildPhoneLookupVariants,
   pickBestPhoneLookupCandidate,
 } from './domain/phone-identity.rules.js';
+import {
+  isPhoneDuplicateRaceError,
+  toTeamInsertError,
+} from './domain/team-insert-error.rules.js';
 
 export async function deactivateActiveOtps(recipient, contactType) {
   const db = getMysqlClient();
@@ -115,7 +119,7 @@ export async function findUserByPhone(phone) {
 export async function insertUser(payload) {
   const db = getMysqlClient();
   const { data, error } = await db.from('team_table').insert(payload).select().single();
-  if (error) throw error;
+  if (error) throw toTeamInsertError(error);
   return data;
 }
 
@@ -146,12 +150,13 @@ export async function findOrInsertUserByPhone(payload, phone) {
   const { data, error } = await db.from('team_table').insert(payload).select().single();
   if (!error) return { row: data, isNewUser: true };
 
-  // Unique constraint violation — a concurrent request just created this row.
-  if (error.code === '1062') {
-    const existing = await findUserByPhone(phone);
-    if (existing) return { row: existing, isNewUser: false };
-    // Extremely rare: constraint hit but row not found (e.g. partial index edge case).
-    // Surface the original error for diagnosis rather than silently failing.
+    // Unique constraint violation on PhoneNumber — a concurrent request just created this row.
+    // Never treat a UserId counter collision (idx_team_table_userid_unique) as a phone race.
+    if (isPhoneDuplicateRaceError(error)) {
+      const existing = await findUserByPhone(phone);
+      if (existing) return { row: existing, isNewUser: false };
+      // Extremely rare: constraint hit but row not found (e.g. partial index edge case).
+      // Surface the original error for diagnosis rather than silently failing.
+    }
+    throw toTeamInsertError(error);
   }
-  throw error;
-}

@@ -28,11 +28,20 @@ export async function fetchFieldCollectionPrompts({ userId, apiBaseUrl, defer })
   return data.data;
 }
 
-export async function recordFieldCollectionAction({ userId, fieldKey, action, apiBaseUrl }) {
+export async function recordFieldCollectionAction({
+  userId,
+  fieldKey,
+  fieldKeys,
+  action,
+  apiBaseUrl,
+}) {
+  const payload = { userId, action };
+  if (fieldKey) payload.fieldKey = fieldKey;
+  if (Array.isArray(fieldKeys) && fieldKeys.length > 0) payload.fieldKeys = fieldKeys;
   const res = await apiFetch(`${apiBase(apiBaseUrl)}/api/field-collection/prompts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userId, fieldKey, action }),
+    body: JSON.stringify(payload),
   });
   return readJson(res);
 }

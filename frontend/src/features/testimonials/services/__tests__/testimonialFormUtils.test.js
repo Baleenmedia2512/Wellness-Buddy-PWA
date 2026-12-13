@@ -6,6 +6,7 @@ import {
   parseWeightKg,
   PORTRAIT_IMAGE_CLASS,
   PORTRAIT_IMAGE_CLASS_SM,
+  resolveTestimonialShareAsCollage,
 } from '../testimonialFormUtils.js';
 
 describe('validateWeightKg', () => {
@@ -78,5 +79,36 @@ describe('portrait frame classes', () => {
     expect(PORTRAIT_IMAGE_CLASS_SM).toMatch(/object-top/);
     expect(PORTRAIT_IMAGE_CLASS_SM).not.toMatch(/object-contain/);
     expect(PORTRAIT_IMAGE_CLASS_SM).not.toMatch(/object-center/);
+  });
+});
+
+describe('resolveTestimonialShareAsCollage', () => {
+  it('returns true for identical collage draft bytes and false for distinct drafts', () => {
+    expect(resolveTestimonialShareAsCollage({
+      draftBefore: { imageBase64: 'abc' },
+      draftAfter: { imageBase64: 'abc' },
+    })).toBe(true);
+    expect(resolveTestimonialShareAsCollage({
+      draftBefore: { imageBase64: 'abc' },
+      draftAfter: { imageBase64: 'xyz' },
+    })).toBe(false);
+  });
+
+  it('respects backend shareAsCollage flag and ignores profile-seeded pairs', () => {
+    expect(resolveTestimonialShareAsCollage({
+      testimonial: { shareAsCollage: false },
+      beforeImageSrc: 'https://cdn/before.jpg',
+      afterImageSrc: 'https://cdn/after.jpg',
+    })).toBe(false);
+    expect(resolveTestimonialShareAsCollage({
+      testimonial: { shareAsCollage: true },
+      beforeImageSrc: 'https://cdn/before.jpg',
+      afterImageSrc: 'https://cdn/after.jpg',
+    })).toBe(true);
+    expect(resolveTestimonialShareAsCollage({
+      testimonial: { photosFromProfileSeed: true, shareAsCollage: true },
+      beforeImageSrc: 'https://cdn/same.jpg',
+      afterImageSrc: 'https://cdn/same.jpg',
+    })).toBe(false);
   });
 });

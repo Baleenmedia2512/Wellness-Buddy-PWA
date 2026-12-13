@@ -10,69 +10,29 @@ import {
   snapshotFromStored,
 } from './entitlementSnapshot.js';
 
-const PREMIUM = {
-  premium: true,
-  daysLeft: 31,
-  expiresAt: '2026-12-17',
-  expiresAtDisplay: '17 Dec 2026, 5:29 AM',
-  showExpiryWarning: false,
-};
-
-describe('entitlement snapshot', () => {
+describe('entitlement snapshot (trial only)', () => {
   it('starts empty when nothing is cached', () => {
     const blank = blankEntitlement();
-    assert.equal(blank.premium, false);
+    assert.equal(blank.access, 'none');
     assert.equal(blank.reportLoaded, false);
+    assert.equal(blank.canSeeReportDetails, false);
     assert.equal(reduceEntitlement(null, null).write, false);
   });
 
-  it('keeps a saved Premium row that has no trial fields', () => {
-    const snap = snapshotFromStored(PREMIUM);
-    assert.equal(snap.premium, true);
-    assert.equal(snap.daysLeft, 31);
-    assert.equal(snap.access, 'premium');
-    assert.equal(snap.canSeeReportDetails, true);
-    assert.equal(snap.canUseHostTools, true);
-  });
-
-  it('keeps Premium when the server lookup is not confirmed', () => {
-    const next = reduceEntitlement(PREMIUM, {
-      entitlementPacket: true,
-      premiumConfirmed: false,
-      reportConfirmed: false,
+  it('ignores unknown membership fields on read', () => {
+    const snap = snapshotFromStored({
+      daysLeft: 31,
+      expiresAt: '2026-12-17',
+      showExpiryWarning: false,
     });
-    assert.equal(next.write, false);
-    assert.equal(next.status.premium, true);
-    assert.equal(next.status.daysLeft, 31);
-  });
-
-  it('drops Premium when the server confirms expiry', () => {
-    const next = reduceEntitlement(PREMIUM, {
-      entitlementPacket: true,
-      premiumConfirmed: true,
-      premium: {
-        premium: false,
-        daysLeft: 0,
-        expiresAt: '2026-11-01',
-        expiresAtDisplay: '1 Nov 2026, 11:59 PM',
-        showExpiryWarning: false,
-      },
-      reportConfirmed: true,
-      report: { access: 'ended', daysLeft: 0, canSeeDetails: false },
-    });
-    assert.equal(next.write, true);
-    assert.equal(next.status.premium, false);
-    assert.equal(next.status.expiresAt, '2026-11-01');
-    assert.equal(next.status.access, 'ended');
-    assert.equal(next.status.canSeeReportDetails, false);
-    assert.equal(next.status.canUseHostTools, false);
+    assert.equal(snap.access, 'none');
+    assert.equal(snap.canSeeReportDetails, false);
+    assert.equal(snap.reportLoaded, false);
   });
 
   it('keeps a trial when the report check cannot be reached', () => {
     const trial = reduceEntitlement(blankEntitlement(), {
       entitlementPacket: true,
-      premiumConfirmed: true,
-      premium: { premium: false, daysLeft: null, expiresAt: null, showExpiryWarning: false },
       reportConfirmed: true,
       report: {
         access: 'trial',
@@ -83,7 +43,6 @@ describe('entitlement snapshot', () => {
     }).status;
     const kept = reduceEntitlement(trial, {
       entitlementPacket: true,
-      premiumConfirmed: false,
       reportConfirmed: false,
     });
     assert.equal(kept.write, false);
@@ -92,39 +51,51 @@ describe('entitlement snapshot', () => {
     assert.equal(kept.status.canUseHostTools, true);
   });
 
-  it('does not let one member snapshot replace another', () => {
-    const member = snapshotFromStored(PREMIUM);
-    const other = snapshotFromStored(null);
-    assert.equal(member.premium, true);
-    assert.equal(other.premium, false);
-  });
-
-  it('hides Premium after the server expiry without deleting the stored row', () => {
-    const stored = {
-      ...PREMIUM,
-      expiresAt: '2026-11-17',
-      confirmedAt: Date.parse('2026-11-17T08:00:00+05:30'),
-      reportLoaded: true,
-      access: 'premium',
-    };
-    const before = applyEntitlementFreshness(stored, Date.parse('2026-11-17T12:00:00+05:30'));
-    const after = applyEntitlementFreshness(stored, Date.parse('2026-11-18T00:00:00+05:30'));
-    assert.equal(before.premium, true);
-    assert.equal(after.premium, false);
-    assert.equal(after.stale, true);
-    assert.equal(stored.premium, true);
-  });
-
-  it('lets a confirmed Premium answer unlock both gated features', () => {
+  it('stores ended trial without checkout state', () => {
     const next = reduceEntitlement(blankEntitlement(), {
       entitlementPacket: true,
-      premiumConfirmed: true,
-      premium: PREMIUM,
       reportConfirmed: true,
-      report: { access: 'none', daysLeft: null, canSeeDetails: false },
+      report: { access: 'ended', daysLeft: 0, canSeeDetails: false },
     });
-    assert.equal(next.status.access, 'premium');
-    assert.equal(next.status.canSeeReportDetails, true);
-    assert.equal(next.status.canUseHostTools, true);
+    assert.equal(next.write, true);
+    assert.equal(next.status.access, 'ended');
+    assert.equal(next.status.canSeeReportDetails, false);
+    assert.equal(next.status.canUseHostTools, false);
+  });
+
+  it('maps unknown access values to none', () => {
+    const next = reduceEntitlement(blankEntitlement(), {
+      entitlementPacket: true,
+      reportConfirmed: true,
+      report: { access: 'unknown-tier', daysLeft: null, canSeeDetails: false },
+    });
+    assert.equal(next.status.access, 'none');
+    assert.equal(next.status.canSeeReportDetails, false);
+  });
+
+  it('does not invent access when answer is empty', () => {
+    const member = snapshotFromStored({
+      access: 'trial',
+      trialDaysLeft: 5,
+      reportLoaded: true,
+      canSeeReportDetails: true,
+      canUseHostTools: true,
+    });
+    const other = snapshotFromStored(null);
+    assert.equal(member.access, 'trial');
+    assert.equal(other.access, 'none');
+  });
+
+  it('freshness leaves trial rows unchanged', () => {
+    const stored = {
+      access: 'trial',
+      trialDaysLeft: 3,
+      reportLoaded: true,
+      canSeeReportDetails: true,
+      canUseHostTools: true,
+    };
+    const next = applyEntitlementFreshness(stored, Date.now());
+    assert.equal(next.access, 'trial');
+    assert.equal(next.trialDaysLeft, 3);
   });
 });
