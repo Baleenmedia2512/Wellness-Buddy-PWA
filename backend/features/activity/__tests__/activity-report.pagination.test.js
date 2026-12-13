@@ -343,6 +343,19 @@ describe('filter / sort / paginate', () => {
     assert.equal(records[1].weight, 70);
     assert.equal(pagination.totalRecords, 4);
   });
+
+  it('sorts by clubName ascending and descending with N/A last', () => {
+    const clubRows = [
+      { memberName: 'Carol', clubName: 'N/A', date: '2026-08-04' },
+      { memberName: 'Bob', clubName: 'Zeta Club', date: '2026-08-06' },
+      { memberName: 'Alice', clubName: 'Alpha Club', date: '2026-08-05' },
+    ];
+    const asc = sortActivityReportRecords(clubRows, 'clubName', 'asc');
+    assert.deepEqual(asc.map((r) => r.clubName), ['Alpha Club', 'Zeta Club', 'N/A']);
+
+    const desc = sortActivityReportRecords(clubRows, 'clubName', 'desc');
+    assert.deepEqual(desc.map((r) => r.clubName), ['Zeta Club', 'Alpha Club', 'N/A']);
+  });
 });
 
 describe('buildActivityReportPaginationMeta', () => {
