@@ -416,6 +416,8 @@ const prefetchNavPage = (pageKey) => {
 const prefetchPrimaryNavPages = () => {
   prefetchNavPage("dashboard");
   prefetchNavPage("testimonials");
+  // BCM chunk is heavy — warm it early so first nav click is not a ChunkLoad wait.
+  prefetchNavPage("counselling");
   setTimeout(() => {
     prefetchNavPage("activity-report");
     prefetchNavPage("repository");
