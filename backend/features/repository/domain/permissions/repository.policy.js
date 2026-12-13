@@ -9,9 +9,13 @@ import {
   isReportingDownlineMember,
   loadReportingContextForCoach,
 } from '../../../../utils/reportingHierarchyService.js';
+import { getReportAccess } from '../../../payments/api/report-access.handler.js';
 import {
   canUploadRepository,
   evaluateRepositoryDeleteAccess,
+  isRepositoryOrgUploader,
+  isRepositoryPremiumUploadRole,
+  isRepositoryUploadEligible,
   positionAllowsAccess,
   skipsHierarchyVisibility,
 } from '../repository.rules.js';
@@ -41,7 +45,7 @@ export async function resolveVisibleOwnerIds(viewerUserId, viewer = {}) {
     return { ownerIds: [], seeAll: false, context: null };
   }
 
-  if (canUploadRepository(viewer.role)) {
+  if (isRepositoryOrgUploader(viewer.role)) {
     return { ownerIds: [], seeAll: true, context: null };
   }
 
@@ -99,7 +103,7 @@ export async function assertCanViewFile({
   if (!file) throw new ValidationError(404, 'File not found');
   const viewerId = Number(viewerUserId);
   if (viewerId === Number(file.ownerUserId)) return true;
-  if (canUploadRepository(viewerRole)) return true;
+  if (isRepositoryOrgUploader(viewerRole)) return true;
 
   const hierarchyOk = await isHierarchyVisible(viewerId, file.ownerUserId, {
     role: file.ownerRole,
@@ -116,10 +120,53 @@ export async function assertCanViewFile({
   return true;
 }
 
-export function assertCanUpload(role) {
-  if (!canUploadRepository(role)) {
-    throw new ValidationError(403, 'Upload is limited to admin for now');
+/**
+ * Org uploaders always. Coach/upline need Premium or an active free trial.
+ * @param {string|null|undefined} role
+ * @param {number} userId
+ * @param {{ getAccess?: Function }} [deps]
+ */
+export async function assertCanUpload(role, userId, deps = {}) {
+  if (isRepositoryOrgUploader(role)) return true;
+  if (!isRepositoryPremiumUploadRole(role)) {
+    throw new ValidationError(403, 'Upload is not available for your account');
   }
+  const getAccess = deps.getAccess || getReportAccess;
+  const result = await getAccess({ userId });
+  const canUpload = result?.body?.data?.canSeeDetails === true;
+  if (!canUpload) {
+    throw new ValidationError(403, 'Start your free trial or go Premium to upload');
+  }
+  return true;
+}
+
+/**
+ * Resolve upload flags for meta / list (shared with handler).
+ * @param {string|null|undefined} role
+ * @param {number} userId
+ * @param {{ getAccess?: Function }} [deps]
+ */
+export async function resolveRepositoryUploadAccess(role, userId, deps = {}) {
+  const uploadEligible = isRepositoryUploadEligible(role);
+  if (isRepositoryOrgUploader(role)) {
+    return { canUpload: true, uploadEligible: true, orgUploader: true };
+  }
+  if (!isRepositoryPremiumUploadRole(role)) {
+    return { canUpload: false, uploadEligible: false, orgUploader: false };
+  }
+  const getAccess = deps.getAccess || getReportAccess;
+  let entitled = false;
+  try {
+    const result = await getAccess({ userId });
+    entitled = result?.body?.data?.canSeeDetails === true;
+  } catch {
+    entitled = false;
+  }
+  return {
+    canUpload: canUploadRepository(role, { entitled }),
+    uploadEligible,
+    orgUploader: false,
+  };
 }
 
 export async function assertCanDelete({ viewerUserId, file, ctx = null }) {

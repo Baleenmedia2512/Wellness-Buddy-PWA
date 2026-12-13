@@ -9188,6 +9188,7 @@ function WellnessValleyApp() {
           >
             <RepositoryNavPage
               userId={user?.id || user?.UserId || user?.userId || null}
+              allowedPages={navAccessPages}
             />
           </Suspense>
         </div>

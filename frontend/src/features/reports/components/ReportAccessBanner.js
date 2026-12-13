@@ -100,13 +100,10 @@ function TrialEndedCard({ centered, featureName, lengthLabel, onLeave }) {
         </p>
       </div>
       <div className="px-6 pb-6 pt-5 text-center">
-        <p className="text-sm leading-relaxed text-gray-600">
-          Online payment is currently under review. Please check back soon or contact your coach for access details.
-        </p>
         <TouchFeedbackButton
           onClick={handlePress}
           ariaLabel="Free trial ends"
-          className="mt-5 flex w-full items-center justify-center rounded-2xl bg-emerald-700 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-900/20"
+          className="flex w-full items-center justify-center rounded-2xl bg-emerald-700 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-900/20"
         >
           Free trial ends
         </TouchFeedbackButton>

@@ -514,6 +514,6 @@ registerFlag({
   owner: '@principal-eng',
   createdAt: '2026-12-08',
   removeBy: '2027-06-08',
-  description: 'Repository nav: admin upload of shared materials (PDF/video/docs) to FTP; team view/download by hierarchy + community position. Upload is admin-only for now (premium coach upload later). Kill switch.',
+  description: 'Repository nav: shared materials list/download; admin upload free; coach/upline upload with Premium or shared free trial. Kill switch.',
   defaultEnabled: true,
 });

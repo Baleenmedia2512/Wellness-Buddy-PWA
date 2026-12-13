@@ -3,7 +3,7 @@ import { isFlagEnabled } from '../../../config/featureFlags';
 import { REPOSITORY_FLAG } from '../domain/repository.rules';
 import RepositoryPage from './RepositoryPage';
 
-export default function RepositoryNavPage({ userId }) {
+export default function RepositoryNavPage({ userId, allowedPages = null }) {
   if (!isFlagEnabled(REPOSITORY_FLAG)) {
     return (
       <div className="mx-auto max-w-lg px-4 py-6">
@@ -14,5 +14,10 @@ export default function RepositoryNavPage({ userId }) {
     );
   }
 
-  return <RepositoryPage userId={userId} />;
+  return (
+    <RepositoryPage
+      userId={userId}
+      allowedPages={allowedPages}
+    />
+  );
 }

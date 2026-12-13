@@ -14,6 +14,9 @@ import {
   buildRepositoryUplineDeleteEmail,
   canUploadRepository,
   evaluateRepositoryDeleteAccess,
+  isRepositoryOrgUploader,
+  isRepositoryPremiumUploadRole,
+  isRepositoryUploadEligible,
   normalizeAccessRule,
   normalizeExternalUrl,
   normalizeLinkTitle,
@@ -23,11 +26,18 @@ import {
 } from '../domain/repository.rules.js';
 
 describe('repository.rules', () => {
-  it('allows upload for admin/developer only', () => {
+  it('allows org upload for admin/developer and premium coach when entitled', () => {
+    assert.equal(isRepositoryOrgUploader('admin'), true);
+    assert.equal(isRepositoryOrgUploader('coach'), false);
+    assert.equal(isRepositoryPremiumUploadRole('coach'), true);
+    assert.equal(isRepositoryPremiumUploadRole('upline'), true);
+    assert.equal(isRepositoryUploadEligible('coach'), true);
+    assert.equal(isRepositoryUploadEligible('user'), false);
     assert.equal(canUploadRepository('admin'), true);
     assert.equal(canUploadRepository('developer'), true);
     assert.equal(canUploadRepository('coach'), false);
-    assert.equal(canUploadRepository('user'), false);
+    assert.equal(canUploadRepository('coach', { entitled: true }), true);
+    assert.equal(canUploadRepository('user', { entitled: true }), false);
   });
 
   it('defaults access to ASSOCIATE min via preset', () => {

@@ -314,12 +314,12 @@ const REGISTRY = Object.freeze({
     description: 'Activity Report Labels (coach/co-coach member groups) and Direct/Full-only team filter.',
   },
 
-  // Repository — shared materials file manager. Upload admin-only for now.
+  // Repository — shared materials file manager. Coach upload uses Premium / free trial.
   'ff.repository': {
     envKey: 'REACT_APP_FF_REPOSITORY',
     storageKey: 'ff.repository',
     defaultEnabled: true,
-    description: 'Library nav: shared materials list/download; admin upload (100 MB pool).',
+    description: 'Library nav: list/download; admin upload free; coach upload with Premium or free trial.',
   },
 });
 

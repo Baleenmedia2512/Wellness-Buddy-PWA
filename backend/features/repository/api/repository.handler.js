@@ -34,11 +34,11 @@ import {
   buildRepositoryPaginationMeta,
   buildRepositoryStorageKey,
   buildRepositoryUplineDeleteEmail,
-  canUploadRepository,
   evaluateRepositoryDeleteAccess,
   extensionFromFileName,
   isAllowedRepositoryExtension,
   isRepositoryLinkRow,
+  isRepositoryOrgUploader,
   listAllowedExtensions,
   mimeForExtension,
   normalizeAccessRule,
@@ -55,6 +55,7 @@ import {
   assertCanViewFile,
   getUplineUserIdsForOwner,
   loadRepositoryHierarchyContext,
+  resolveRepositoryUploadAccess,
   resolveVisibleOwnerIds,
 } from '../domain/permissions/repository.policy.js';
 
@@ -90,12 +91,14 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
   const userId = validateUserId(rawUserId);
   const person = await loadPerson(userId);
   const usedBytes = await repo.sumBytesForOwner(userId);
+  const uploadAccess = await resolveRepositoryUploadAccess(person.Role, userId);
   return {
     httpStatus: 200,
     body: {
       ok: true,
       data: {
-        canUpload: canUploadRepository(person.Role),
+        canUpload: uploadAccess.canUpload,
+        uploadEligible: uploadAccess.uploadEligible,
         quotaBytes: REPOSITORY_QUOTA_BYTES,
         usedBytes,
         remainingBytes: Math.max(0, REPOSITORY_QUOTA_BYTES - usedBytes),
@@ -127,11 +130,11 @@ export async function listRepositoryFiles({
 
   const paging = normalizeRepositoryPagination({ page, pageSize, limit, offset });
   const position = viewerPosition(person);
-  const isUploaderRole = canUploadRepository(person.Role);
+  const isOrgUploader = isRepositoryOrgUploader(person.Role);
   const access = {
     viewerUserId: userId,
     viewerPositionCode: position,
-    skipPositionFilter: isUploaderRole,
+    skipPositionFilter: isOrgUploader,
   };
   const listOpts = {
     search,
@@ -155,8 +158,8 @@ export async function listRepositoryFiles({
   const files = [];
   for (const row of rows) {
     const isOwner = Number(row.ownerUserId) === userId;
-    // Defense-in-depth: SQL already applies access for non-uploaders.
-    if (!isOwner && !isUploaderRole) {
+    // Defense-in-depth: SQL already applies access for non-org uploaders.
+    if (!isOwner && !isOrgUploader) {
       if (!positionAllowsAccess(position, {
         accessMode: row.accessMode,
         accessPositionCode: row.accessPositionCode,
@@ -185,6 +188,7 @@ export async function listRepositoryFiles({
     total,
   });
 
+  const uploadAccess = await resolveRepositoryUploadAccess(person.Role, userId);
   return {
     httpStatus: 200,
     body: {
@@ -192,7 +196,8 @@ export async function listRepositoryFiles({
       data: {
         files,
         pagination,
-        canUpload: isUploaderRole,
+        canUpload: uploadAccess.canUpload,
+        uploadEligible: uploadAccess.uploadEligible,
         usedBytes: await repo.sumBytesForOwner(userId),
         quotaBytes: REPOSITORY_QUOTA_BYTES,
       },
@@ -216,7 +221,7 @@ export async function addRepositoryLink({
   assertFeature();
   const userId = validateUserId(rawUserId);
   const person = await loadPerson(userId);
-  assertCanUpload(person.Role);
+  await assertCanUpload(person.Role, userId);
 
   const normalizedUrl = normalizeExternalUrl(url);
   if (!normalizedUrl.ok) throw new ValidationError(400, normalizedUrl.message);
@@ -282,7 +287,7 @@ export async function uploadRepositoryFile({
       }
       const userId = validateUserId(rawUserId);
       const person = await loadPerson(userId);
-      assertCanUpload(person.Role);
+      await assertCanUpload(person.Role, userId);
 
       if (!file?.filepath) throw new ValidationError(400, 'A file is required');
       const originalName = String(file.originalFilename || file.newFilename || 'file').trim() || 'file';

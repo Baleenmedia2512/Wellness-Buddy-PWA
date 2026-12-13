@@ -17,6 +17,8 @@ import FileAttachmentPreview from '../../../shared/components/FileAttachmentPrev
 import FullscreenProfilePhotoViewer from '../../../shared/components/FullscreenProfilePhotoViewer';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { setVisibilityAwareInterval } from '../../../shared/utils/visibilityAwareInterval';
+import ReportAccessBanner from '../../reports/components/ReportAccessBanner';
+import useReportAccess from '../../reports/hooks/useReportAccess';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
@@ -61,7 +63,7 @@ function notifyRepositoryChanged() {
   }
 }
 
-export default function RepositoryPage({ userId }) {
+export default function RepositoryPage({ userId, allowedPages = null }) {
   const [files, setFiles] = useState([]);
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +84,7 @@ export default function RepositoryPage({ userId }) {
     hasPreviousPage: false,
   });
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [uploadGateOpen, setUploadGateOpen] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [previewFile, setPreviewFile] = useState(null);
@@ -99,6 +102,12 @@ export default function RepositoryPage({ userId }) {
   const syncInFlightRef = useRef(false);
 
   const canUpload = Boolean(meta?.canUpload);
+  const uploadEligible = Boolean(meta?.uploadEligible ?? meta?.canUpload);
+  const trialEnabled = isFlagEnabled('ff.report-trial');
+  const needsUploadEntitlement = trialEnabled && uploadEligible && !canUpload;
+  const reportAccess = useReportAccess(
+    needsUploadEntitlement || uploadGateOpen ? userId : null,
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -150,6 +159,7 @@ export default function RepositoryPage({ userId }) {
           || nextMeta?.usedBytes !== metaRef.current?.usedBytes
           || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
           || nextMeta?.canUpload !== metaRef.current?.canUpload
+          || nextMeta?.uploadEligible !== metaRef.current?.uploadEligible
         ) {
           setMeta(nextMeta);
         }
@@ -160,6 +170,7 @@ export default function RepositoryPage({ userId }) {
             usedBytes: listRes.data.usedBytes,
             quotaBytes: listRes.data.quotaBytes ?? prev.quotaBytes,
             canUpload: listRes.data.canUpload ?? prev.canUpload,
+            uploadEligible: listRes.data.uploadEligible ?? prev.uploadEligible,
           }
           : prev));
       }
@@ -254,10 +265,67 @@ export default function RepositoryPage({ userId }) {
     return () => clearTimeout(timer);
   }, [syncNotice]);
 
+  const openUploadSheet = useCallback(() => {
+    setUploadError('');
+    setUploadGateOpen(false);
+    setSheetOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!uploadGateOpen) return undefined;
+    if (canUpload) {
+      openUploadSheet();
+      return undefined;
+    }
+    if (!reportAccess.loaded) return undefined;
+    if (reportAccess.access !== 'trial' && reportAccess.access !== 'premium') return undefined;
+    let cancelled = false;
+    (async () => {
+      await load({ silent: true });
+      if (!cancelled) openUploadSheet();
+    })();
+    return () => { cancelled = true; };
+  }, [
+    uploadGateOpen,
+    canUpload,
+    reportAccess.loaded,
+    reportAccess.access,
+    openUploadSheet,
+    load,
+  ]);
+
   const handleRefresh = () => {
     if (loading || refreshing) return;
     setSyncNotice('');
     void load({ manual: true });
+  };
+
+  const handleAddPress = () => {
+    if (canUpload) {
+      openUploadSheet();
+      return;
+    }
+    if (uploadEligible) {
+      setUploadGateOpen(true);
+    }
+  };
+
+  const handleStartUploadTrial = async () => {
+    const access = await reportAccess.startTrial();
+    if (access?.access === 'trial' || access?.access === 'premium') {
+      await load({ silent: true });
+      openUploadSheet();
+    }
+  };
+
+  const handleUploadPremiumCheck = async () => {
+    const next = await reportAccess.refresh();
+    const premium = next?.access === 'premium';
+    if (premium || next?.access === 'trial') {
+      await load({ silent: true });
+      openUploadSheet();
+    }
+    return premium;
   };
 
   const availableTypes = useMemo(() => {
@@ -421,13 +489,10 @@ export default function RepositoryPage({ userId }) {
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </TouchFeedbackButton>
-          {canUpload ? (
+          {uploadEligible ? (
             <button
               type="button"
-              onClick={() => {
-                setUploadError('');
-                setSheetOpen(true);
-              }}
+              onClick={handleAddPress}
               className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-teal-700 text-white shadow-md"
               aria-label="Add file or link"
             >
@@ -736,6 +801,33 @@ export default function RepositoryPage({ userId }) {
         onClose={() => !uploadBusy && setSheetOpen(false)}
         onSubmit={handleUpload}
       />
+
+      {uploadGateOpen && !canUpload ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-6">
+          <div className="w-full max-w-sm">
+            {reportAccess.loaded ? (
+              <ReportAccessBanner
+                centered
+                featureName="Library"
+                access={reportAccess.access}
+                daysLeft={reportAccess.daysLeft}
+                error={reportAccess.error}
+                starting={reportAccess.starting}
+                onStartTrial={handleStartUploadTrial}
+                onRetry={reportAccess.refresh}
+                userId={userId}
+                allowedPages={allowedPages}
+                onPremiumCheck={handleUploadPremiumCheck}
+                onLeave={() => setUploadGateOpen(false)}
+              />
+            ) : (
+              <p className="rounded-2xl bg-white px-4 py-6 text-center text-sm text-slate-600 shadow-xl">
+                Loading…
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <RepositoryPreviewModal
         file={previewFile}

@@ -90,22 +90,55 @@ const ALLOWED_EXTENSIONS = Object.freeze({
 });
 
 /**
- * Upload gate for now: admin / developer only (admin-config / premium later).
+ * Org-wide Library operators (always upload; see all files).
  * @param {string|null|undefined} role
  * @returns {boolean}
  */
-export function canUploadRepository(role) {
+export function isRepositoryOrgUploader(role) {
   const r = String(role || '').trim().toLowerCase();
   return r === 'admin' || r === 'developer';
 }
 
 /**
+ * Roles that may upload when Premium or the shared free trial is active.
+ * @param {string|null|undefined} role
+ * @returns {boolean}
+ */
+export function isRepositoryPremiumUploadRole(role) {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'coach' || r === 'upline';
+}
+
+/**
+ * Whether this role may attempt upload (org free, or premium-gated coach).
+ * @param {string|null|undefined} role
+ * @returns {boolean}
+ */
+export function isRepositoryUploadEligible(role) {
+  return isRepositoryOrgUploader(role) || isRepositoryPremiumUploadRole(role);
+}
+
+/**
+ * May upload right now.
+ * Admin/developer always. Coach/upline only with Premium or active trial.
+ * @param {string|null|undefined} role
+ * @param {{ entitled?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function canUploadRepository(role, { entitled = false } = {}) {
+  if (isRepositoryOrgUploader(role)) return true;
+  if (isRepositoryPremiumUploadRole(role)) return entitled === true;
+  return false;
+}
+
+/**
  * Admin/developer uploads are org-wide (position filter only).
+ * Premium coach uploads stay hierarchy-scoped.
  * @param {string|null|undefined} role
  * @returns {boolean}
  */
 export function skipsHierarchyVisibility(role) {
-  return canUploadRepository(role);
+  return isRepositoryOrgUploader(role);
 }
 
 export function extensionFromFileName(fileName) {
