@@ -53,8 +53,12 @@ function envKeyFor(flagName) {
   return `FF_${flagName.replace(/^ff\./, '').replace(/-/g, '_').toUpperCase()}`;
 }
 
-function minAppVersionEnvKeyFor(flagName) {
+function minAppVersionEnvKeyFor(flagName, platform = null) {
   // ff.diary-feed → FF_DIARY_FEED_MIN_APP_VERSION
+  // or with platform='android'|'ios' → FF_DIARY_FEED_MIN_ANDROID_VERSION / _MIN_IOS_VERSION
+  const normalized = String(platform || '').trim().toLowerCase();
+  if (normalized === 'android') return `${envKeyFor(flagName)}_MIN_ANDROID_VERSION`;
+  if (normalized === 'ios') return `${envKeyFor(flagName)}_MIN_IOS_VERSION`;
   return `${envKeyFor(flagName)}_MIN_APP_VERSION`;
 }
 
@@ -78,10 +82,11 @@ function registerFlag(spec) {
   if (typeof defaultEnabled !== 'boolean') {
     throw new Error(`feature-flags: '${name}' defaultEnabled must be boolean`);
   }
-  if (minAppVersion != null && minAppVersion !== '') {
-    if (!parseSemver(minAppVersion)) {
+  for (const field of ['minAppVersion', 'minAndroidVersion', 'minIosVersion']) {
+    const val = spec[field];
+    if (val != null && val !== '' && !parseSemver(val)) {
       throw new Error(
-        `feature-flags: '${name}' minAppVersion must be a semver string (got '${minAppVersion}')`,
+        `feature-flags: '${name}' ${field} must be a semver string (got '${val}')`,
       );
     }
   }
@@ -114,13 +119,29 @@ export function isEnabled(name) {
 }
 
 /**
- * Effective min app version for a flag: env override wins, else registry.
+ * Effective min app version for a flag (optionally scoped by platform):
+ * platform env override → platform registry → global env override → global registry.
  * @param {string} name
+ * @param {'android'|'ios'|'web'|string|null} [platform]
  * @returns {string|null}
  */
-export function getMinAppVersion(name) {
+export function getMinAppVersion(name, platform = null) {
   const spec = REGISTRY[name];
   if (!spec) return null;
+
+  const p = String(platform || '').trim().toLowerCase();
+  if (p === 'android' || p === 'ios') {
+    const platformEnvMin = process.env[minAppVersionEnvKeyFor(name, p)];
+    if (platformEnvMin != null && String(platformEnvMin).trim() !== '') {
+      const trimmed = String(platformEnvMin).trim();
+      return parseSemver(trimmed) ? trimmed : null;
+    }
+    const specPlatformMin = p === 'android' ? spec.minAndroidVersion : spec.minIosVersion;
+    if (specPlatformMin != null && String(specPlatformMin).trim() !== '') {
+      return String(specPlatformMin).trim();
+    }
+  }
+
   const envMin = process.env[minAppVersionEnvKeyFor(name)];
   if (envMin != null && String(envMin).trim() !== '') {
     const trimmed = String(envMin).trim();
@@ -143,11 +164,12 @@ export function getMinAppVersion(name) {
  *
  * @param {string} name
  * @param {string|null|undefined} clientVersion
+ * @param {'android'|'ios'|'web'|string|null} [platform]
  * @returns {boolean}
  */
-export function isEnabledForAppVersion(name, clientVersion) {
+export function isEnabledForAppVersion(name, clientVersion, platform = null) {
   if (!isEnabled(name)) return false;
-  const minVersion = getMinAppVersion(name);
+  const minVersion = getMinAppVersion(name, platform);
   if (!minVersion) return true;
   const meets = isAtLeastVersion(clientVersion, minVersion);
   if (meets === null) return false;

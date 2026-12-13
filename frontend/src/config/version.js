@@ -549,6 +549,36 @@ export const getVersionString = () => {
   return `v ${APP_VERSION.VERSION}`;
 };
 
+/**
+ * Resolve version & build number for `'android' | 'ios' | 'web'`.
+ * Falls back to `APP_VERSION.VERSION` / `VERSION_CODE` when a platform entry is unset.
+ *
+ * @param {string|null|undefined} platform
+ * @returns {{ version: string, versionCode: number }}
+ */
+export function getAppVersionForPlatform(platform) {
+  const p = String(platform || '').trim().toLowerCase();
+  if (p === 'android') {
+    return {
+      version: APP_VERSION.PLATFORMS?.ANDROID?.versionName || APP_VERSION.VERSION,
+      versionCode: APP_VERSION.PLATFORMS?.ANDROID?.versionCode ?? APP_VERSION.VERSION_CODE,
+    };
+  }
+  if (p === 'ios') {
+    return {
+      version: APP_VERSION.PLATFORMS?.IOS?.versionName || APP_VERSION.VERSION,
+      versionCode:
+        APP_VERSION.IOS_BUILD_NUMBER
+        ?? APP_VERSION.PLATFORMS?.IOS?.buildNumber
+        ?? APP_VERSION.VERSION_CODE,
+    };
+  }
+  return {
+    version: APP_VERSION.VERSION,
+    versionCode: APP_VERSION.VERSION_CODE,
+  };
+}
+
 // Helper function to get full version info
 export const getFullVersionInfo = () => {
   return {

@@ -23,22 +23,40 @@ Old APKs never call the policy API. To force them to update, turn on **API enfor
 
 ## Environment (Vercel / backend)
 
+Global defaults apply to both platforms unless overridden by `_ANDROID` or `_IOS`:
+
 ```env
 APP_VERSION_POLICY_ENABLED=true
-APP_VERSION_LATEST=3.4.3
+APP_VERSION_LATEST=3.6.0
 APP_VERSION_MIN_REQUIRED=3.4.0
-APP_VERSION_RECOMMENDED=3.4.3
+APP_VERSION_RECOMMENDED=3.6.0
 APP_VERSION_FORCE_MESSAGE=Please update Wellness Valley to continue.
 APP_VERSION_STORE_ANDROID=https://play.google.com/store/apps/details?id=com.wellnessvalley.app
+APP_VERSION_STORE_IOS=https://apps.apple.com/...
 APP_VERSION_ENFORCE_WEB=false
 
 # Server lock for old apps (default OFF — turn on when ready to force everyone)
 APP_VERSION_ENFORCE_API=false
 
-# Optional grace (lowers effective min until date)
-# APP_VERSION_GRACE_MIN=3.3.0
-# APP_VERSION_GRACE_UNTIL=2026-08-31
-# APP_VERSION_MIN_ANDROID_CODE=60
+# Independent Android gate (optional — overrides shared defaults for Android only)
+# APP_VERSION_POLICY_ENABLED_ANDROID=true
+# APP_VERSION_LATEST_ANDROID=3.6.1
+# APP_VERSION_MIN_REQUIRED_ANDROID=3.6.1
+# APP_VERSION_RECOMMENDED_ANDROID=3.6.1
+# APP_VERSION_GRACE_MIN_ANDROID=3.6.0
+# APP_VERSION_GRACE_UNTIL_ANDROID=2026-12-31
+# APP_VERSION_MIN_ANDROID_CODE=92
+# APP_VERSION_ENFORCE_API_ANDROID=true
+
+# Independent iOS gate (optional — overrides shared defaults for iOS only)
+# APP_VERSION_POLICY_ENABLED_IOS=true
+# APP_VERSION_LATEST_IOS=3.6.0
+# APP_VERSION_MIN_REQUIRED_IOS=3.6.0
+# APP_VERSION_RECOMMENDED_IOS=3.6.0
+# APP_VERSION_GRACE_MIN_IOS=3.5.8
+# APP_VERSION_GRACE_UNTIL_IOS=2026-12-31
+# APP_VERSION_MIN_IOS_BUILD=95
+# APP_VERSION_ENFORCE_API_IOS=false
 ```
 
 ### `APP_VERSION_ENFORCE_API=true`
