@@ -1062,15 +1062,18 @@ model wellness_score_config_table {
 }
 
 model wellness_score_daily_table {
-  id             BigInt   @id @default(autoincrement())
-  user_id        BigInt
-  score_date     DateTime @db.Date
-  total_earned   Int      @default(0)
-  total_possible Int      @default(0)
-  percentage     Int      @default(0)
-  goal_mode      String?  @db.VarChar(16)
-  parameters     Json     @default(dbgenerated("(cast(_utf8mb4\\'[]\\' as json))"))
-  computed_at    DateTime
+  id                 BigInt    @id @default(autoincrement())
+  user_id            BigInt
+  score_date         DateTime  @db.Date
+  total_earned       Int       @default(0)
+  total_possible     Int       @default(0)
+  percentage         Int       @default(0)
+  goal_mode          String?   @db.VarChar(16)
+  parameters         Json      @default(dbgenerated("(cast(_utf8mb4\\'[]\\' as json))"))
+  computed_at        DateTime
+  last_shared_earned Int?
+  prev_shared_earned Int?
+  shared_at          DateTime?
 
   @@unique([user_id, score_date])
   @@index([score_date, percentage, computed_at], map: "idx_wellness_score_daily_date_pct")

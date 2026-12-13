@@ -18,7 +18,6 @@ import { isFlagEnabled } from "../../config/featureFlags";
 import { canAccessReportsModule } from "../../features/reports/domain/reportsAccess.rules.js";
 import { hasValidProfileName } from "../../features/user/domain/profileCompleteness";
 import { PremiumAvatarRing, PremiumCrownMark } from "../../features/payments/components/PremiumBadge";
-import PremiumExpiryBanner from "../../features/payments/components/PremiumExpiryBanner";
 import usePremiumStatus from "../../features/payments/hooks/usePremiumStatus";
 import * as Session from "../services/sessionStorage";
 import { shareAppInvite } from "../../features/user/services/appInviteShare.service";
@@ -170,10 +169,6 @@ const Header = ({
   }, [avatarVersion, premiumUserId, savedProfileImage, user?.profileImage, user?.ProfileImage, user?.photoURL]);
   const {
     premium: isPremiumMember,
-    daysLeft: premiumDaysLeft,
-    expiresAtDisplay: premiumExpiresAtDisplay,
-    showExpiryWarning,
-    refresh: refreshPremium,
   } = usePremiumStatus(premiumUserId);
 
   // Reports: common module for every signed-in user when the flag is on.
@@ -500,16 +495,6 @@ const Header = ({
           </div>
         </div>
       </div>
-
-      {activePage === 'home' && showExpiryWarning ? (
-        <PremiumExpiryBanner
-          daysLeft={premiumDaysLeft}
-          expiresAtDisplay={premiumExpiresAtDisplay}
-          userId={premiumUserId}
-          onPremiumCheck={refreshPremium}
-          allowedPages={allowedPages}
-        />
-      ) : null}
 
       {/* ── Row 2: App top navigation bar — always 6 tabs, always uniform ── */}
       <nav aria-label="App navigation" className="border-t border-green-100 bg-white safe-left safe-right">

@@ -237,7 +237,7 @@ describe('repository.rules', () => {
       fileName: 'Plan & <Diet>.pdf',
       deletedAtLabel: '10 Dec 2026, 1:45 pm IST',
     });
-    assert.equal(mail.subject, 'Repository file deleted: Plan & <Diet>.pdf');
+    assert.equal(mail.subject, 'Library file deleted: Plan & <Diet>.pdf');
     assert.ok(mail.text.includes('Balaji <Coach> (balaji@example.com)'));
     assert.ok(mail.text.includes('Please contact Balaji <Coach> directly to know their reason'));
     assert.ok(mail.html.includes('Plan &amp; &lt;Diet&gt;.pdf'));

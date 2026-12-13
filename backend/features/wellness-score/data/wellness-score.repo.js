@@ -1,8 +1,14 @@
 import { getMysqlClient } from '../../../utils/mysqlClient.js';
+import { getPrisma } from '../../../shared/lib/prisma.js';
 import logger from '../../../shared/lib/logger.js';
 import { nowUtc } from '../../../shared/lib/datetime/index.js';
 import { bustRaceLeaderboardCaches } from '../../../utils/cache.js';
 import { filterEducationLogsOnly } from '../domain/education-log.helpers.js';
+import {
+  computeNextShareBaseline,
+  formatShareBaselineState,
+  normalizeShareEarned,
+} from '../domain/share-baseline.js';
 import {
   applyDayFilterWidened,
   applyBeforeDayFilter,
@@ -183,4 +189,149 @@ export async function getStoredScoresInRange(userId, startDate, endDate) {
     return [];
   }
   return data || [];
+}
+
+let shareBaselineSchemaPromise = null;
+
+async function ensureShareBaselineColumns() {
+  if (!shareBaselineSchemaPromise) {
+    shareBaselineSchemaPromise = (async () => {
+      const prisma = getPrisma();
+      const alters = [
+        'ALTER TABLE wellness_score_daily_table ADD COLUMN last_shared_earned INT NULL',
+        'ALTER TABLE wellness_score_daily_table ADD COLUMN prev_shared_earned INT NULL',
+        'ALTER TABLE wellness_score_daily_table ADD COLUMN shared_at DATETIME NULL',
+      ];
+      for (const sql of alters) {
+        try {
+          await prisma.$executeRawUnsafe(sql);
+        } catch (err) {
+          if (!/Duplicate column|1060/i.test(String(err?.message || ''))) {
+            throw err;
+          }
+        }
+      }
+      return true;
+    })().catch((err) => {
+      shareBaselineSchemaPromise = null;
+      logger.warn('[wellness-score.repo] share baseline schema check skipped', {
+        err: err?.message || String(err),
+      });
+      return false;
+    });
+  }
+  return shareBaselineSchemaPromise;
+}
+
+export async function getDailyShareBaseline(userId, scoreDate) {
+  const uid = parseUserId(userId);
+  if (!uid || !scoreDate) return null;
+  const ready = await ensureShareBaselineColumns();
+  if (!ready) return null;
+  try {
+    const rows = await getPrisma().$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET time_zone = '+00:00'");
+      return tx.$queryRawUnsafe(
+        `SELECT last_shared_earned, prev_shared_earned, shared_at
+         FROM wellness_score_daily_table
+         WHERE user_id = ? AND score_date = ?
+         LIMIT 1`,
+        uid,
+        scoreDate,
+      );
+    });
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) return null;
+    return formatShareBaselineState({
+      ymd: scoreDate,
+      lastSharedEarned: row.last_shared_earned,
+      prevSharedEarned: row.prev_shared_earned,
+      sharedAt: row.shared_at,
+    });
+  } catch (err) {
+    logger.warn('[wellness-score.repo] share baseline read failed', {
+      userId: uid,
+      scoreDate,
+      err: err?.message || String(err),
+    });
+    return null;
+  }
+}
+
+export async function recordDailyShareBaseline({ userId, scoreDate, earned }) {
+  const uid = parseUserId(userId);
+  const currentEarned = normalizeShareEarned(earned);
+  if (!uid || !scoreDate || currentEarned == null) return null;
+  const ready = await ensureShareBaselineColumns();
+  if (!ready) return null;
+
+  const now = new Date();
+  return getPrisma().$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET time_zone = '+00:00'");
+    const rows = await tx.$queryRawUnsafe(
+      `SELECT id, last_shared_earned, prev_shared_earned, shared_at
+       FROM wellness_score_daily_table
+       WHERE user_id = ? AND score_date = ?
+       LIMIT 1
+       FOR UPDATE`,
+      uid,
+      scoreDate,
+    );
+    const existing = Array.isArray(rows) ? rows[0] : null;
+    const next = computeNextShareBaseline({
+      existingLast: existing?.last_shared_earned ?? null,
+      existingPrev: existing?.prev_shared_earned ?? null,
+      earned: currentEarned,
+    });
+
+    if (existing) {
+      if (!next.changed) {
+        return formatShareBaselineState({
+          ymd: scoreDate,
+          lastSharedEarned: existing.last_shared_earned,
+          prevSharedEarned: existing.prev_shared_earned,
+          sharedAt: existing.shared_at,
+        });
+      }
+      await tx.$executeRawUnsafe(
+        `UPDATE wellness_score_daily_table
+         SET last_shared_earned = ?, prev_shared_earned = ?, shared_at = ?
+         WHERE id = ?`,
+        next.last,
+        next.prev,
+        now,
+        existing.id,
+      );
+      return formatShareBaselineState({
+        ymd: scoreDate,
+        lastSharedEarned: next.last,
+        prevSharedEarned: next.prev,
+        sharedAt: now,
+      });
+    }
+
+    await tx.$executeRawUnsafe(
+      `INSERT INTO wellness_score_daily_table (
+         user_id, score_date, total_earned, total_possible, percentage,
+         goal_mode, parameters, computed_at, last_shared_earned, prev_shared_earned, shared_at
+       ) VALUES (?, ?, ?, 0, 0, 'loss', '[]', ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         prev_shared_earned = IF(last_shared_earned IS NULL OR last_shared_earned = VALUES(last_shared_earned), prev_shared_earned, last_shared_earned),
+         last_shared_earned = VALUES(last_shared_earned),
+         shared_at = VALUES(shared_at)`,
+      uid,
+      scoreDate,
+      currentEarned,
+      now,
+      next.last,
+      next.prev,
+      now,
+    );
+    return formatShareBaselineState({
+      ymd: scoreDate,
+      lastSharedEarned: next.last,
+      prevSharedEarned: next.prev,
+      sharedAt: now,
+    });
+  });
 }

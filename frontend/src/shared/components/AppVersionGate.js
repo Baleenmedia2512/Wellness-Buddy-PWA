@@ -2,7 +2,7 @@ import React from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import wellnessValleyIcon from '../../assets/wellness-valley-icon.png';
-import APP_VERSION from '../../config/version.js';
+import { getAppVersionForPlatform } from '../../config/version.js';
 import { getClientPlatform } from '../services/appVersionPolicy.api.js';
 
 const APP_DISPLAY_NAME = 'Wellness Valley';
@@ -33,6 +33,7 @@ export default function AppVersionHardBlock({
   awaitingRetry = false,
 }) {
   const platform = getClientPlatform();
+  const currentVersion = getAppVersionForPlatform(platform).version;
   const message =
     policy?.messages?.required
     || 'A new version of Wellness Valley is available. Please update the app to continue using it.';
@@ -87,7 +88,7 @@ export default function AppVersionHardBlock({
           </p>
         )}
         <p className="text-xs text-gray-400 mb-6">
-          Your version: v{APP_VERSION.VERSION}
+          Your version: v{currentVersion}
           {policy?.effectiveMinVersion ? ` · Required: v${policy.effectiveMinVersion}+` : ''}
           {policy?.latestVersion ? ` · Latest: v${policy.latestVersion}` : ''}
         </p>

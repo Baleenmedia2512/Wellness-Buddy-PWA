@@ -926,6 +926,8 @@ function MemberCard({
     setFreshCurrentWeightKg(null);
   }, [user?.latestWeightKg]);
   const shareCardRef = useRef(null);
+  const [mountShareCard, setMountShareCard] = useState(false);
+  const shareCardMountResolversRef = useRef([]);
   const compressBusyRef = useRef(false);
   const cropSlotRef = useRef('before');
   const coverCrop = usePortraitCoverCrop({
@@ -1991,7 +1993,29 @@ function MemberCard({
     singlePhoto: isCollageShare || isSingleDraftPhoto || Boolean(testimonial.singlePhoto),
   } : null;
   const shareCardUserName = user?.userName || user?.displayName || user?.name || null;
+  const hasShareCardTestimonial = Boolean(shareCardTestimonial);
   const showBrandedCard = Boolean(shareCardTestimonial && (beforeImageSrc || afterImageSrc));
+
+  useEffect(() => {
+    if (!mountShareCard || !shareCardRef.current) return undefined;
+    const resolvers = shareCardMountResolversRef.current.splice(0);
+    resolvers.forEach((resolve) => resolve(shareCardRef.current));
+    return undefined;
+  }, [mountShareCard, hasShareCardTestimonial]);
+
+  useEffect(() => () => {
+    const pending = shareCardMountResolversRef.current.splice(0);
+    pending.forEach((resolve) => resolve(null));
+  }, []);
+
+  const ensureShareCardElement = useCallback(() => {
+    if (shareCardRef.current) return Promise.resolve(shareCardRef.current);
+    if (!hasShareCardTestimonial) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      shareCardMountResolversRef.current.push(resolve);
+      setMountShareCard(true);
+    });
+  }, [hasShareCardTestimonial]);
   // Share only after coach approval. Hide while Mine has unsaved edits or OTP in flight.
   const canSharePhoto =
     canShareTransformationPhoto(testimonial)
@@ -2108,6 +2132,7 @@ function MemberCard({
             variant="icon"
             kind="photo"
             cardRef={shareCardRef}
+            ensureCardElement={ensureShareCardElement}
             userName={user.userName}
             testimonial={shareCardTestimonial}
             onBeforeAction={prepareShareCard}
@@ -2133,6 +2158,7 @@ function MemberCard({
                     variant="icon"
                     kind="photo"
                     cardRef={shareCardRef}
+                    ensureCardElement={ensureShareCardElement}
                     userName={user.userName}
                     testimonial={shareCardTestimonial}
                     onBeforeAction={prepareShareCard}
@@ -2587,6 +2613,7 @@ function MemberCard({
                     variant="icon"
                     kind="photo"
                     cardRef={shareCardRef}
+                    ensureCardElement={ensureShareCardElement}
                     userName={user.userName}
                     testimonial={shareCardTestimonial}
                   />
@@ -2700,8 +2727,8 @@ function MemberCard({
           confirmText="OK"
         />
 
-        {/* Hidden full-size share card for sharp html2canvas capture (preview above is scaled). */}
-        {shareCardTestimonial && (
+        {/* Hidden full-size share card mounted lazily on first Share tap (keeps initial page light). */}
+        {mountShareCard && shareCardTestimonial && (
           <div
             aria-hidden="true"
             style={{
@@ -2869,6 +2896,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     pageCacheRef.current.clear();
     setTeamMemberCount(null);
     setListReloadKey((key) => key + 1);
+    let downlineTotal = 0;
     try {
       // Render Mine immediately as soon as buildMineRow resolves; do not wait for
       // slow team queries or sequential page-2 fallback before dismissing page skeleton.
@@ -2892,7 +2920,6 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       ]);
       if (generation !== loadGenerationRef.current) return;
 
-      let downlineTotal = 0;
       if (teamOutcome.status === 'fulfilled') {
         const teamResult = teamOutcome.value;
         let team = Array.isArray(teamResult?.data) ? teamResult.data : [];

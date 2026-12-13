@@ -42,6 +42,15 @@ import {
   CARD_W,
   shareCardPhotoHeight,
 } from '../utils/shareCardLayout.js';
+import ShareImageProgressModal from './ShareImageProgressModal.jsx';
+import {
+  buildTransformationShareCacheKey,
+  createShareRunToken,
+  isSharePrepCancelledError,
+  runOnDemandTransformationShare,
+  SHARE_PROGRESS_STAGES,
+  transformationShareCache,
+} from '../utils/transformationSharePipeline.js';
 import {
   corsReloadUrl,
   isCanvasTaintError,
@@ -156,6 +165,27 @@ async function loadUntaintedPhoto(src) {
   throw lastErr || new Error('Could not read transformation photo');
 }
 
+let cachedShareLogoDataUrlPromise = null;
+
+async function getCachedShareLogoDataUrl(candidates) {
+  if (!cachedShareLogoDataUrlPromise) {
+    cachedShareLogoDataUrlPromise = (async () => {
+      for (const candidate of candidates) {
+        try {
+          const dataUrl = await fetchImageAsDataUrl(candidate);
+          if (dataUrl) return dataUrl;
+        } catch {
+          // try next candidate
+        }
+      }
+      return null;
+    })();
+  }
+  const result = await cachedShareLogoDataUrlPromise;
+  if (!result) cachedShareLogoDataUrlPromise = null;
+  return result;
+}
+
 async function inlineImagesForCapture(el) {
   const imgs = Array.from(el.querySelectorAll('img'));
   await Promise.all(imgs.map(async (img) => {
@@ -165,10 +195,18 @@ async function inlineImagesForCapture(el) {
     // Before/After are baked later. A decoded photo may be a no-cors bitmap;
     // inlining it here used to skip the CORS refetch that Full Team needs.
     if (img.hasAttribute('data-keep-ratio')) return;
-    if (img.complete && img.naturalWidth > 0) return;
+    if (img.complete && img.naturalWidth > 0 && !isLogo) return;
     const candidates = isLogo
       ? [src, shareCardLogoFetchUrl(), '/logo.png'].filter(Boolean)
       : [src].filter(Boolean);
+    if (isLogo) {
+      const cachedLogo = await getCachedShareLogoDataUrl(candidates);
+      if (cachedLogo) {
+        img.removeAttribute('crossorigin');
+        img.src = cachedLogo;
+      }
+      return;
+    }
     for (const candidate of candidates) {
       try {
         const dataUrl = await fetchImageAsDataUrl(candidate);
@@ -247,90 +285,176 @@ async function bakeKeepRatioPhotos(el, scale = CAPTURE_SCALE) {
   }));
 }
 
-function waitForPacifico(maxMs) {
-  if (!document.fonts?.load) return Promise.resolve();
+function waitForShareFontsBounded(maxMs = 250) {
+  if (typeof document === 'undefined' || !document.fonts) return Promise.resolve();
+  if (document.fonts.status === 'loaded') return Promise.resolve();
+  const tasks = [];
+  if (typeof document.fonts.load === 'function') {
+    tasks.push(document.fonts.load('40px Pacifico').catch(() => {}));
+  }
+  if (document.fonts.ready) {
+    tasks.push(document.fonts.ready.catch(() => {}));
+  }
+  if (tasks.length === 0) return Promise.resolve();
   return Promise.race([
-    document.fonts.load('40px Pacifico').catch(() => { }),
+    Promise.allSettled(tasks),
     new Promise((resolve) => { setTimeout(resolve, maxMs); }),
   ]);
 }
 
-async function renderTransformationCardCanvas(el) {
-  if (!el) throw new Error('Transformation card is not ready');
-  ensureShareCardFonts();
-  await waitForPacifico(400);
-  if (typeof document !== 'undefined' && document.fonts?.ready && document.fonts.status !== 'loaded') {
-    await Promise.race([
-      document.fonts.ready.catch(() => {}),
-      new Promise((resolve) => { setTimeout(resolve, 400); }),
-    ]);
+function nextAnimationFrame() {
+  if (typeof requestAnimationFrame !== 'function') {
+    return new Promise((resolve) => { setTimeout(resolve, 16); });
   }
-  el.querySelectorAll('[data-brush-label]').forEach((node) => {
-    const word = node.getAttribute('data-brush-label') || '';
-    const img = node.querySelector('img[data-brush-word]');
-    if (!img || !word) return;
-    const width = node.clientWidth || BRUSH_LABEL_W;
-    img.width = width;
-    img.style.width = `${width}px`;
-    img.style.height = `${BRUSH_LABEL_H}px`;
-    img.src = paintCenteredBrushLabel(word, width);
-  });
-  await inlineImagesForCapture(el);
-  const cardImages = Array.from(el.querySelectorAll('img'));
-  await Promise.all(cardImages.map(waitForImage));
-  const photos = Array.from(el.querySelectorAll('img[data-keep-ratio]'));
-  await bakeKeepRatioPhotos(el, CAPTURE_SCALE);
-  await Promise.all(photos.map(waitForImage));
-
-  const readyCheck = await waitForElementCaptureReady(el, {
-    maxImageWaitMs: 1200,
-    maxFontWaitMs: 300,
-    waitFrames: 2,
-  });
-  if (!readyCheck.ok) {
-    throw new Error(`Transformation card is not ready (${readyCheck.reason})`);
-  }
-
-  const html2canvas = (await import('html2canvas')).default;
-  const retryScales = CAPTURE_SCALE > 1 ? [CAPTURE_SCALE, 1] : [1];
-  const recovery = await captureWithRetryAndFallback({
-    retryScales,
-    primaryCapture: async (scale, { attemptIndex }) => {
-      if (attemptIndex > 0) {
-        await new Promise((r) => { setTimeout(r, 60); });
-      }
-      const markerId = `wv-tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      el.setAttribute('data-wv-share-target', markerId);
-      try {
-        return await html2canvas(el, {
-          useCORS: true,
-          allowTaint: false,
-          scale,
-          backgroundColor: '#ffffff',
-          logging: false,
-          imageTimeout: 2000,
-          removeContainer: true,
-          foreignObjectRendering: false,
-          onclone: (clonedDoc) => {
-            const clonedTarget = clonedDoc.querySelector(`[data-wv-share-target="${markerId}"]`);
-            prepareClonedShareElement(clonedTarget);
-          },
-        });
-      } finally {
-        el.removeAttribute('data-wv-share-target');
-      }
-    },
-    validateCanvas: (canvas) => validateCapturedCanvas(canvas, { minWidth: 100, minHeight: 100 }),
-  });
-
-  if (!recovery.ok) {
-    throw new Error('Could not generate the share image. Please try again.');
-  }
-  return recovery.canvas;
+  return new Promise((resolve) => { requestAnimationFrame(() => resolve()); });
 }
 
-export async function captureTransformationCardAsBlob(el) {
-  const canvas = await renderTransformationCardCanvas(el);
+function createIsolatedCaptureClone(el) {
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = [
+    'position:fixed',
+    'left:0',
+    'top:0',
+    `width:${CARD_W}px`,
+    'height:auto',
+    'opacity:1',
+    'pointer-events:none',
+    'z-index:-1',
+    'overflow:hidden',
+  ].join(';');
+  const clone = el.cloneNode(true);
+  clone.removeAttribute('id');
+  host.appendChild(clone);
+  document.body.appendChild(host);
+  return { host, clone };
+}
+
+async function renderTransformationCardCanvas(el, { reporter = null, token = null, skipClone = false } = {}) {
+  if (!el) throw new Error('Transformation card is not ready');
+  token?.throwIfCancelled?.();
+  ensureShareCardFonts();
+
+  // Load html2canvas chunk concurrently while waiting briefly for fonts.
+  const html2canvasPromise = import('html2canvas').then((mod) => mod.default);
+  reporter?.setStage(SHARE_PROGRESS_STAGES.FONTS_AND_ENGINE);
+  await waitForShareFontsBounded(250);
+  token?.throwIfCancelled?.();
+
+  let tempHost = null;
+  let targetEl = el;
+  if (!skipClone) {
+    const isolated = createIsolatedCaptureClone(el);
+    tempHost = isolated.host;
+    targetEl = isolated.clone;
+    await nextAnimationFrame();
+    token?.throwIfCancelled?.();
+  }
+
+  try {
+    if ((targetEl.offsetWidth || 0) < 100 || (targetEl.offsetHeight || 0) < 100) {
+      throw new Error('Transformation card dimensions are not ready yet');
+    }
+
+    targetEl.querySelectorAll('[data-brush-label]').forEach((node) => {
+      const word = node.getAttribute('data-brush-label') || '';
+      const img = node.querySelector('img[data-brush-word]');
+      if (!img || !word) return;
+      const width = node.clientWidth || BRUSH_LABEL_W;
+      img.width = width;
+      img.style.width = `${width}px`;
+      img.style.height = `${BRUSH_LABEL_H}px`;
+      img.src = paintCenteredBrushLabel(word, width);
+    });
+
+    reporter?.setStage(SHARE_PROGRESS_STAGES.PHOTOS);
+    await inlineImagesForCapture(targetEl);
+    token?.throwIfCancelled?.();
+
+    const cardImages = Array.from(targetEl.querySelectorAll('img'));
+    await Promise.all(cardImages.map(waitForImage));
+    token?.throwIfCancelled?.();
+
+    const photoImgs = Array.from(
+      targetEl.querySelectorAll('img[data-photo-slot], img[data-share-slot="collage"], img[data-keep-ratio]'),
+    );
+    const brokenPhoto = photoImgs.find((img) => {
+      const src = img.currentSrc || img.getAttribute('src') || '';
+      return Boolean(src) && (!img.complete || img.naturalWidth <= 0);
+    });
+    if (brokenPhoto) {
+      throw new Error('Transformation photos failed to load. Please check your connection and try again.');
+    }
+
+    reporter?.setStage(SHARE_PROGRESS_STAGES.BAKE);
+    const photos = Array.from(targetEl.querySelectorAll('img[data-keep-ratio]'));
+    await bakeKeepRatioPhotos(targetEl, CAPTURE_SCALE);
+    await Promise.all(photos.map(waitForImage));
+    token?.throwIfCancelled?.();
+
+    const readyCheck = await waitForElementCaptureReady(targetEl, {
+      maxImageWaitMs: 800,
+      maxFontWaitMs: 0,
+      waitFrames: 1,
+    });
+    if (!readyCheck.ok) {
+      throw new Error(`Transformation card is not ready (${readyCheck.reason})`);
+    }
+    token?.throwIfCancelled?.();
+
+    reporter?.setStage(SHARE_PROGRESS_STAGES.RENDERING);
+    reporter?.crawlToward(84, 'Generating high-quality image');
+
+    const html2canvas = await html2canvasPromise;
+    token?.throwIfCancelled?.();
+
+    const retryScales = CAPTURE_SCALE > 1 ? [CAPTURE_SCALE, 1] : [1];
+    const recovery = await captureWithRetryAndFallback({
+      retryScales,
+      primaryCapture: async (scale, { attemptIndex }) => {
+        token?.throwIfCancelled?.();
+        if (attemptIndex > 0) {
+          await new Promise((r) => { setTimeout(r, 60); });
+          token?.throwIfCancelled?.();
+        }
+        const markerId = `wv-tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        targetEl.setAttribute('data-wv-share-target', markerId);
+        try {
+          return await html2canvas(targetEl, {
+            useCORS: true,
+            allowTaint: false,
+            scale,
+            backgroundColor: '#ffffff',
+            logging: false,
+            imageTimeout: 2000,
+            removeContainer: true,
+            foreignObjectRendering: false,
+            onclone: (clonedDoc) => {
+              const clonedTarget = clonedDoc.querySelector(`[data-wv-share-target="${markerId}"]`);
+              prepareClonedShareElement(clonedTarget);
+            },
+          });
+        } finally {
+          targetEl.removeAttribute('data-wv-share-target');
+        }
+      },
+      validateCanvas: (canvas) => validateCapturedCanvas(canvas, { minWidth: 100, minHeight: 100 }),
+    });
+
+    token?.throwIfCancelled?.();
+    if (!recovery.ok) {
+      throw new Error('Could not generate the share image. Please try again.');
+    }
+    return recovery.canvas;
+  } finally {
+    if (tempHost) tempHost.remove();
+  }
+}
+
+export async function captureTransformationCardAsBlob(el, opts = {}) {
+  const canvas = await renderTransformationCardCanvas(el, opts);
+  opts?.token?.throwIfCancelled?.();
+  opts?.reporter?.setStage(SHARE_PROGRESS_STAGES.VALIDATING);
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob((b) => {
       if (b) resolve(b);
@@ -345,8 +469,10 @@ export async function captureTransformationCardAsBlob(el) {
 }
 
 /** JPEG data URL used by the share sheet. One encode — no PNG round-trip. */
-export async function captureTransformationCardShareDataUrl(el) {
-  const canvas = await renderTransformationCardCanvas(el);
+export async function captureTransformationCardShareDataUrl(el, opts = {}) {
+  const canvas = await renderTransformationCardCanvas(el, opts);
+  opts?.token?.throwIfCancelled?.();
+  opts?.reporter?.setStage(SHARE_PROGRESS_STAGES.VALIDATING);
   const dataUrl = canvas.toDataURL('image/jpeg', SHARE_JPEG_QUALITY);
   const dataUrlCheck = validateShareDataUrl(dataUrl);
   if (!dataUrlCheck.ok) {
@@ -445,7 +571,7 @@ export async function captureTransformationCardAsJpegDataUrl(el, opts = {}) {
       beforeSrc: opts.beforeSrc,
       afterSrc: opts.afterSrc,
     });
-    const pngBlob = await captureTransformationCardAsBlob(clone);
+    const pngBlob = await captureTransformationCardAsBlob(clone, { skipClone: true });
     const bitmap = typeof createImageBitmap === 'function'
       ? await createImageBitmap(pngBlob)
       : null;
@@ -501,42 +627,27 @@ function transformationShareOptions(userName) {
   };
 }
 
-export async function sharePreparedTransformationCard(dataUrl, userName) {
+export async function sharePreparedTransformationCard(dataUrl, userName, shareOpts = {}) {
   const dataUrlCheck = validateShareDataUrl(dataUrl);
   if (!dataUrlCheck.ok) {
     throw new Error(`Cannot share invalid transformation image (${dataUrlCheck.reason})`);
   }
-  const opts = transformationShareOptions(userName);
+  const opts = {
+    ...transformationShareOptions(userName),
+    ...shareOpts,
+  };
   const shared = await shareCachedDataUrl(dataUrl, opts);
   if (!shared) await shareImageDirectly(dataUrl, opts);
 }
 
-export async function shareTransformationCard(element, userName, _testimonial = null) {
+export async function shareTransformationCard(element, userName, _testimonial = null, opts = {}) {
   if (!element) throw new Error('Transformation card is not ready');
-  const dataUrl = await captureTransformationCardShareDataUrl(element);
-  await sharePreparedTransformationCard(dataUrl, userName);
-}
-
-let shareWarmChain = Promise.resolve();
-
-function enqueueShareWarm(task) {
-  const run = shareWarmChain.then(task, task);
-  shareWarmChain = run.then(() => { }, () => { });
-  return run;
+  const dataUrl = await captureTransformationCardShareDataUrl(element, opts);
+  await sharePreparedTransformationCard(dataUrl, userName, opts.shareOpts);
 }
 
 function shareCardCacheKey(testimonial, userName) {
-  return [
-    userName || '',
-    testimonial?.beforeImageUrl || '',
-    testimonial?.afterImageUrl || '',
-    testimonial?.beforeWeightKg ?? '',
-    testimonial?.afterWeightKg ?? '',
-    testimonial?.durationText || '',
-    testimonial?.goalType || '',
-    testimonial?.status || '',
-    testimonial?.shareAsCollage ? 'collage' : 'pair',
-  ].join('\u0001');
+  return buildTransformationShareCacheKey(testimonial, userName);
 }
 
 export async function downloadTransformationCardImage(element, userName) {
@@ -991,9 +1102,230 @@ export const TransformationCardContent = forwardRef(function TransformationCardC
   );
 });
 
+const INITIAL_SHARE_PROGRESS = {
+  open: false,
+  phase: 'generating',
+  percent: 0,
+  message: 'Preparing image for share...',
+  detail: '',
+  errorMessage: null,
+  readyDataUrl: null,
+  mode: 'share',
+};
+
+async function saveShareDataUrlToGallery(dataUrl, userName) {
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  const blobCheck = validateShareBlob(blob);
+  if (!blobCheck.ok) {
+    throw new Error(`Invalid transformation image blob (${blobCheck.reason})`);
+  }
+  await saveImageBlobToGallery(blob, transformationFileName(userName));
+}
+
+function useOnDemandTransformationShare() {
+  const [progressState, setProgressState] = useState(INITIAL_SHARE_PROGRESS);
+  const mountedRef = useRef(true);
+  const activeTokenRef = useRef(null);
+  const lastParamsRef = useRef(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeTokenRef.current?.cancel();
+      activeTokenRef.current = null;
+    };
+  }, []);
+
+  const closeModal = useCallback(() => {
+    activeTokenRef.current?.cancel();
+    activeTokenRef.current = null;
+    if (mountedRef.current) setProgressState(INITIAL_SHARE_PROGRESS);
+  }, []);
+
+  const execute = useCallback(async (params) => {
+    if (activeTokenRef.current && !activeTokenRef.current.isCancelled()) return;
+    lastParamsRef.current = params;
+    const {
+      element,
+      ensureCardElement = null,
+      cacheKey = '',
+      userName,
+      mode = 'share',
+      onStatus,
+    } = params;
+
+    const token = createShareRunToken();
+    activeTokenRef.current = token;
+    const baseMessage = mode === 'download'
+      ? 'Preparing image to save...'
+      : 'Preparing image for share...';
+
+    onStatus?.(null);
+    setProgressState({
+      open: true,
+      phase: 'generating',
+      percent: 0,
+      message: baseMessage,
+      detail: 'Setting up transformation card',
+      errorMessage: null,
+      readyDataUrl: null,
+      mode,
+    });
+
+    let webGestureDeferred = false;
+    let generatedDataUrl = null;
+
+    try {
+      await runOnDemandTransformationShare({
+        cacheKey,
+        cache: transformationShareCache,
+        element,
+        prepareElement: typeof ensureCardElement === 'function'
+          ? () => ensureCardElement()
+          : undefined,
+        token,
+        onProgress: ({ percent, detail }) => {
+          if (!mountedRef.current || activeTokenRef.current !== token || token.isCancelled()) {
+            return;
+          }
+          setProgressState((prev) => ({
+            ...prev,
+            open: true,
+            phase: 'generating',
+            percent,
+            message: percent >= 100
+              ? (mode === 'download' ? 'Saving image...' : 'Opening share...')
+              : baseMessage,
+            detail: detail || prev.detail,
+          }));
+        },
+        generateDataUrl: (el, ctx) => captureTransformationCardShareDataUrl(el, ctx),
+        shareDataUrl: async (dataUrl) => {
+          generatedDataUrl = dataUrl;
+          if (mode === 'download') {
+            await saveShareDataUrlToGallery(dataUrl, userName);
+            return { ok: true };
+          }
+          await sharePreparedTransformationCard(dataUrl, userName, {
+            onWebGestureExpired: () => {
+              webGestureDeferred = true;
+            },
+          });
+          return { ok: true };
+        },
+      });
+
+      if (!mountedRef.current || activeTokenRef.current !== token || token.isCancelled()) {
+        return;
+      }
+      activeTokenRef.current = null;
+
+      if (webGestureDeferred && generatedDataUrl) {
+        setProgressState({
+          open: true,
+          phase: 'ready',
+          percent: 100,
+          message: 'Image ready to share',
+          detail: '',
+          errorMessage: null,
+          readyDataUrl: generatedDataUrl,
+          mode,
+        });
+        return;
+      }
+
+      setProgressState(INITIAL_SHARE_PROGRESS);
+      onStatus?.(mode === 'download' ? 'saved' : 'shared');
+    } catch (err) {
+      if (activeTokenRef.current === token) {
+        activeTokenRef.current = null;
+      }
+      if (!mountedRef.current) return;
+      if (token.isCancelled() || isSharePrepCancelledError(err)) {
+        setProgressState(INITIAL_SHARE_PROGRESS);
+        onStatus?.(null);
+        return;
+      }
+      console.error('[testimonials] on-demand share failed', err);
+      onStatus?.('error');
+      setProgressState((prev) => ({
+        ...prev,
+        open: true,
+        phase: 'error',
+        errorMessage: err?.message || 'Could not generate the share image. Please try again.',
+      }));
+    }
+  }, []);
+
+  const retry = useCallback(() => {
+    if (lastParamsRef.current) {
+      void execute(lastParamsRef.current);
+    }
+  }, [execute]);
+
+  const shareReadyNow = useCallback(async () => {
+    const readyUrl = progressState.readyDataUrl;
+    const last = lastParamsRef.current;
+    if (!readyUrl || !last) return;
+    try {
+      await sharePreparedTransformationCard(readyUrl, last.userName);
+      if (mountedRef.current) {
+        setProgressState(INITIAL_SHARE_PROGRESS);
+        last.onStatus?.('shared');
+      }
+    } catch (err) {
+      if (isSharePrepCancelledError(err)) {
+        if (mountedRef.current) setProgressState(INITIAL_SHARE_PROGRESS);
+        return;
+      }
+      if (mountedRef.current) {
+        setProgressState((prev) => ({
+          ...prev,
+          phase: 'error',
+          errorMessage: err?.message || 'Could not open share. Please try again.',
+        }));
+      }
+    }
+  }, [progressState.readyDataUrl]);
+
+  const downloadReadyNow = useCallback(async () => {
+    const readyUrl = progressState.readyDataUrl;
+    const last = lastParamsRef.current;
+    if (!readyUrl || !last) return;
+    try {
+      await saveShareDataUrlToGallery(readyUrl, last.userName);
+      if (mountedRef.current) {
+        setProgressState(INITIAL_SHARE_PROGRESS);
+        last.onStatus?.('saved');
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setProgressState((prev) => ({
+          ...prev,
+          phase: 'error',
+          errorMessage: err?.message || 'Could not save image. Please try again.',
+        }));
+      }
+    }
+  }, [progressState.readyDataUrl]);
+
+  return {
+    progressState,
+    isBusy: progressState.open && progressState.phase === 'generating',
+    startShareFlow: execute,
+    cancelShareFlow: closeModal,
+    closeModal,
+    retry,
+    shareReadyNow,
+    downloadReadyNow,
+  };
+}
+
 /**
  * Optional preview modal — kept for callers that still open a preview.
- * Share/download still capture the card element, never the surrounding page.
+ * Share/download still capture the card element on demand, never on mount.
  */
 export default function TransformationShareCard({
   testimonial,
@@ -1003,30 +1335,29 @@ export default function TransformationShareCard({
   onClose,
 }) {
   const cardRef = useRef(null);
-  const [busy, setBusy] = useState(false);
-  const [busyMode, setBusyMode] = useState(null);
   const [status, setStatus] = useState(null);
+  const cacheKey = buildTransformationShareCacheKey(testimonial, userName);
+  const {
+    progressState,
+    isBusy,
+    startShareFlow,
+    cancelShareFlow,
+    closeModal,
+    retry,
+    shareReadyNow,
+    downloadReadyNow,
+  } = useOnDemandTransformationShare();
 
-  const run = useCallback(async (mode) => {
-    if (!cardRef.current || busy) return;
-    setBusy(true);
-    setBusyMode(mode);
-    setStatus(null);
-    try {
-      if (mode === 'share') {
-        await shareTransformationCard(cardRef.current, userName, testimonial);
-        setStatus('shared');
-      } else {
-        await downloadTransformationCardImage(cardRef.current, userName);
-        setStatus('saved');
-      }
-    } catch {
-      setStatus('error');
-    } finally {
-      setBusy(false);
-      setBusyMode(null);
-    }
-  }, [busy, testimonial, userName]);
+  const run = useCallback((mode) => {
+    if (!cardRef.current || isBusy) return;
+    void startShareFlow({
+      element: cardRef.current,
+      cacheKey,
+      userName,
+      mode,
+      onStatus: setStatus,
+    });
+  }, [cacheKey, isBusy, startShareFlow, userName]);
 
   return (
     <div
@@ -1060,38 +1391,53 @@ export default function TransformationShareCard({
           </p>
         )}
         {status === 'error' && (
-          <p className="text-red-400 text-xs text-center">Could not save the transformation card. Please try again.</p>
+          <p className="text-red-400 text-xs text-center">Could not complete that action. Please try again.</p>
         )}
 
         <div className="flex gap-3">
           <TouchFeedbackButton
             onClick={() => run('download')}
-            disabled={busy}
+            disabled={isBusy}
             className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl bg-white text-gray-800 text-sm font-bold shadow disabled:opacity-60"
           >
-            <Download className="h-4 w-4" /> {busyMode === 'download' ? 'Saving…' : 'Download Image'}
+            <Download className="h-4 w-4" /> {isBusy && progressState.mode === 'download' ? 'Preparing…' : 'Download Image'}
           </TouchFeedbackButton>
           <TouchFeedbackButton
             onClick={() => run('share')}
-            disabled={busy}
+            disabled={isBusy}
             className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl bg-green-500 text-white text-sm font-bold shadow disabled:opacity-60"
           >
             <Share2 className="h-4 w-4" /> Share
           </TouchFeedbackButton>
         </div>
       </div>
+
+      <ShareImageProgressModal
+        isOpen={progressState.open}
+        phase={progressState.phase}
+        percent={progressState.percent}
+        message={progressState.message}
+        detail={progressState.detail}
+        errorMessage={progressState.errorMessage}
+        onCancel={cancelShareFlow}
+        onRetry={retry}
+        onShareReady={shareReadyNow}
+        onDownloadReady={downloadReadyNow}
+        onClose={closeModal}
+      />
     </div>
   );
 }
 
 /**
- * Single Share control. kind="photo" shares the Before vs After card.
- * kind="video" shares the real Health/Business result videos.
+ * Single Share control. kind="photo" generates & validates the card on demand
+ * with a 0-100% progress modal; kind="video" shares Health/Business videos.
  * variant="icon" — compact top-of-card share icon; "button" — full-width CTA.
  */
 export function TransformationShareActions({
   kind = 'photo',
   cardRef,
+  ensureCardElement = null,
   userName,
   testimonial = null,
   disabled = false,
@@ -1099,70 +1445,44 @@ export function TransformationShareActions({
   variant = 'button',
   className = '',
 }) {
-  const [busy, setBusy] = useState(false);
+  const [videoBusy, setVideoBusy] = useState(false);
   const [status, setStatus] = useState(null);
   const isVideo = kind === 'video';
   const isIcon = variant === 'icon';
-  const readyShareRef = useRef({ key: '', dataUrl: null, pending: null });
   const shareKey = isVideo ? '' : shareCardCacheKey(testimonial, userName);
+  const {
+    progressState,
+    isBusy: photoBusy,
+    startShareFlow,
+    cancelShareFlow,
+    closeModal,
+    retry,
+    shareReadyNow,
+    downloadReadyNow,
+  } = useOnDemandTransformationShare();
 
-  useEffect(() => {
-    if (isVideo) return undefined;
-    void import('html2canvas');
-    const key = shareKey;
-    if (
-      readyShareRef.current.key === key
-      && (readyShareRef.current.dataUrl || readyShareRef.current.pending)
-    ) {
-      return undefined;
-    }
-    let cancelled = false;
-    readyShareRef.current = { key, dataUrl: null, pending: null };
-    const timer = window.setTimeout(() => {
-      const el = cardRef?.current;
-      if (!el || cancelled) return;
-      const pending = enqueueShareWarm(() => captureTransformationCardShareDataUrl(el))
-        .then((dataUrl) => {
-          if (!cancelled && readyShareRef.current.key === key) {
-            readyShareRef.current.dataUrl = dataUrl;
-            readyShareRef.current.pending = null;
-          }
-          return dataUrl;
-        })
-        .catch(() => null);
-      readyShareRef.current.pending = pending;
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [cardRef, isVideo, shareKey]);
+  const busy = isVideo ? videoBusy : photoBusy;
 
   const run = useCallback(async () => {
     if (disabled || busy) return;
-    setBusy(true);
+    if (!isVideo) {
+      // Share the card already on screen on demand. Direct and Full both have photo URLs
+      // on the list row. Refetching detail swaps those URLs and reloads the
+      // photos as a no-cors bitmap, which makes toDataURL throw on Full Team.
+      await startShareFlow({
+        element: cardRef?.current,
+        ensureCardElement,
+        cacheKey: shareKey,
+        userName,
+        mode: 'share',
+        onStatus: setStatus,
+      });
+      return;
+    }
+
+    setVideoBusy(true);
     setStatus(null);
     try {
-      if (!isVideo) {
-        // Share the card already on screen. Direct and Full both have photo URLs
-        // on the list row. Refetching detail swaps those URLs and reloads the
-        // photos as a no-cors bitmap, which makes toDataURL throw on Full Team.
-        const slot = readyShareRef.current;
-        let dataUrl = slot.key === shareKey ? slot.dataUrl : null;
-        if (!dataUrl && slot.key === shareKey && slot.pending) {
-          dataUrl = await slot.pending;
-        }
-        if (!dataUrl && cardRef?.current) {
-          dataUrl = await captureTransformationCardShareDataUrl(cardRef.current);
-          if (readyShareRef.current.key === shareKey) {
-            readyShareRef.current.dataUrl = dataUrl;
-          }
-        }
-        if (dataUrl) await sharePreparedTransformationCard(dataUrl, userName);
-        else await shareTransformationCard(cardRef?.current, userName, testimonial);
-        setStatus('shared');
-        return;
-      }
       let resolved = testimonial;
       if (typeof onBeforeAction === 'function') {
         const detail = await onBeforeAction();
@@ -1171,60 +1491,81 @@ export function TransformationShareActions({
       await shareResultVideos(resolved);
       setStatus('shared');
     } catch (err) {
-      const msg = String(err?.message || err?.name || '').toLowerCase();
-      if (msg.includes('cancel') || msg.includes('abort') || msg.includes('dismiss')) {
+      if (isSharePrepCancelledError(err)) {
         setStatus(null);
         return;
       }
       console.error('[testimonials] share failed', err);
       setStatus('error');
     } finally {
-      setBusy(false);
+      setVideoBusy(false);
     }
-  }, [busy, cardRef, disabled, isVideo, onBeforeAction, shareKey, testimonial, userName]);
+  }, [busy, cardRef, disabled, ensureCardElement, isVideo, onBeforeAction, shareKey, startShareFlow, testimonial, userName]);
+
+  const progressModal = !isVideo ? (
+    <ShareImageProgressModal
+      isOpen={progressState.open}
+      phase={progressState.phase}
+      percent={progressState.percent}
+      message={progressState.message}
+      detail={progressState.detail}
+      errorMessage={progressState.errorMessage}
+      onCancel={cancelShareFlow}
+      onRetry={retry}
+      onShareReady={shareReadyNow}
+      onDownloadReady={downloadReadyNow}
+      onClose={closeModal}
+    />
+  ) : null;
 
   if (isIcon) {
     return (
-      <div className={`relative shrink-0 ${className}`}>
-        <TouchFeedbackButton
-          onClick={run}
-          disabled={disabled || busy}
-          className="p-2 rounded-full text-green-700 hover:bg-green-50 disabled:opacity-50 transition-colors"
-          aria-label={isVideo ? 'Share video' : 'Share transformation card'}
-        >
-          <Share2 className={`h-5 w-5 ${busy ? 'animate-pulse' : ''}`} />
-        </TouchFeedbackButton>
-        {status === 'error' && (
-          <p className="absolute right-0 top-full mt-1 whitespace-nowrap text-[10px] text-red-600">
-            Share failed
-          </p>
-        )}
-      </div>
+      <>
+        <div className={`relative shrink-0 ${className}`}>
+          <TouchFeedbackButton
+            onClick={run}
+            disabled={disabled || busy}
+            className="p-2 rounded-full text-green-700 hover:bg-green-50 disabled:opacity-50 transition-colors"
+            aria-label={isVideo ? 'Share video' : 'Share transformation card'}
+          >
+            <Share2 className={`h-5 w-5 ${busy ? 'animate-pulse' : ''}`} />
+          </TouchFeedbackButton>
+          {status === 'error' && (
+            <p className="absolute right-0 top-full mt-1 whitespace-nowrap text-[10px] text-red-600">
+              Share failed
+            </p>
+          )}
+        </div>
+        {progressModal}
+      </>
     );
   }
 
   return (
-    <div className={`space-y-1 pt-0.5 ${className}`}>
-      <TouchFeedbackButton
-        onClick={run}
-        disabled={disabled || busy}
-        className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-green-600 text-white text-[12px] font-bold disabled:opacity-60"
-      >
-        <Share2 className="h-4 w-4" />
-        {busy
-          ? 'Sharing…'
-          : isVideo
-            ? 'Share Video'
-            : 'Share Image'}
-      </TouchFeedbackButton>
-      {status === 'shared' && (
-        <p className="text-[11px] text-green-700 text-center font-semibold">
-          {isVideo ? 'Result videos ready to share' : 'Transformation card ready to share'}
-        </p>
-      )}
-      {status === 'error' && (
-        <p className="text-[11px] text-red-600 text-center">Could not complete that action. Please try again.</p>
-      )}
-    </div>
+    <>
+      <div className={`space-y-1 pt-0.5 ${className}`}>
+        <TouchFeedbackButton
+          onClick={run}
+          disabled={disabled || busy}
+          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-green-600 text-white text-[12px] font-bold disabled:opacity-60"
+        >
+          <Share2 className="h-4 w-4" />
+          {busy
+            ? (isVideo ? 'Sharing…' : `Preparing… ${progressState.percent}%`)
+            : isVideo
+              ? 'Share Video'
+              : 'Share Image'}
+        </TouchFeedbackButton>
+        {status === 'shared' && (
+          <p className="text-[11px] text-green-700 text-center font-semibold">
+            {isVideo ? 'Result videos ready to share' : 'Transformation card ready to share'}
+          </p>
+        )}
+        {status === 'error' && (
+          <p className="text-[11px] text-red-600 text-center">Could not complete that action. Please try again.</p>
+        )}
+      </div>
+      {progressModal}
+    </>
   );
 }

@@ -179,7 +179,7 @@ const REGISTRY = Object.freeze({
     envKey: 'REACT_APP_FF_MEAL_BUILDER',
     storageKey: 'ff.meal-builder',
     defaultEnabled: true,
-    description: 'Meal Builder multi-add tray + sheet + voice insert in SmartFoodSearchModal.',
+    description: 'Meal Builder multi-add tray + sheet in SmartFoodSearchModal (voice disabled).',
   },
 
   // ADR-0013 — Community ID create / co-sponsor via 24h sponsor OTP on Profile.
@@ -229,19 +229,13 @@ const REGISTRY = Object.freeze({
 
 
   // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
+  // Default OFF while Cashfree is under review. Set REACT_APP_FF_GO_PREMIUM=true
+  // or localStorage 'ff.go-premium'='true' to re-enable checkout.
   'ff.go-premium': {
     envKey: 'REACT_APP_FF_GO_PREMIUM',
     storageKey: 'ff.go-premium',
-    defaultEnabled: true,
+    defaultEnabled: false,
     description: 'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
-  },
-
-  // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
-  'ff.go-premium': {
-    envKey:         'REACT_APP_FF_GO_PREMIUM',
-    storageKey:     'ff.go-premium',
-    defaultEnabled: true,
-    description:    'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
   },
 
   // Create Event — event form plus update, delete, postpone, and cancel.
@@ -325,7 +319,7 @@ const REGISTRY = Object.freeze({
     envKey: 'REACT_APP_FF_REPOSITORY',
     storageKey: 'ff.repository',
     defaultEnabled: true,
-    description: 'Repository nav: shared materials list/download; admin upload (100 MB pool).',
+    description: 'Library nav: shared materials list/download; admin upload (100 MB pool).',
   },
 });
 

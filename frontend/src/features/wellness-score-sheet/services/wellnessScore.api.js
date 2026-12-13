@@ -88,3 +88,25 @@ export async function saveWellnessScoreAdminConfig({
   const payload = await readJsonResponse(res);
   return payload?.data ?? payload;
 }
+
+export async function saveWellnessScoreShareBaseline({
+  userId,
+  date,
+  earned,
+  apiBaseUrl,
+}) {
+  if (typeof fetch !== 'function' || userId == null || userId === '' || earned == null) {
+    return null;
+  }
+  const res = await fetch(`${base(apiBaseUrl)}/api/wellness-score/share-baseline`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      userId: String(userId),
+      ...(date ? { date } : {}),
+      earned,
+    }),
+  });
+  const payload = await readJsonResponse(res);
+  return payload?.data ?? payload;
+}

@@ -409,7 +409,7 @@ export function assertQuotaAllows(usedBytes, incomingBytes, quotaBytes = REPOSIT
   if (used + incoming > quota) {
     return {
       ok: false,
-      message: `Only ${formatMb(remaining)} MB left of your ${formatMb(quota)} MB Repository space. Delete files to free space.`,
+      message: `Only ${formatMb(remaining)} MB left of your ${formatMb(quota)} MB Library space. Delete files to free space.`,
       remainingBytes: remaining,
     };
   }
@@ -523,11 +523,11 @@ export function buildRepositoryUplineDeleteEmail({
   const safeFile = String(fileName || 'your document').trim() || 'your document';
   const contactLine = safeEmail ? `${safeActor} (${safeEmail})` : safeActor;
 
-  const subject = `Repository file deleted: ${safeFile}`;
+  const subject = `Library file deleted: ${safeFile}`;
   const textLines = [
     `Hi ${safeOwner},`,
     '',
-    `Your uploaded repository document "${safeFile}" was deleted by your upline coach ${contactLine}.`,
+    `Your uploaded library document "${safeFile}" was deleted by your upline coach ${contactLine}.`,
     `Please contact ${safeActor} directly to know their reason for removing this file.`,
   ];
   if (deletedAtLabel) {
@@ -539,12 +539,12 @@ export function buildRepositoryUplineDeleteEmail({
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1e293b;line-height:1.5;">
       <div style="background:#0f766e;color:#ffffff;padding:14px 20px;border-radius:10px 10px 0 0;">
-        <h2 style="margin:0;font-size:17px;">Repository File Deleted</h2>
+        <h2 style="margin:0;font-size:17px;">Library File Deleted</h2>
       </div>
       <div style="border:1px solid #e2e8f0;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#ffffff;">
         <p style="margin:0 0 12px;">Hi ${escapeHtml(safeOwner)},</p>
         <p style="margin:0 0 14px;">
-          Your uploaded repository file <strong>${escapeHtml(safeFile)}</strong> was deleted by your upline coach
+          Your uploaded library file <strong>${escapeHtml(safeFile)}</strong> was deleted by your upline coach
           <strong>${escapeHtml(contactLine)}</strong>.
         </p>
         <p style="margin:0 0 16px;">
