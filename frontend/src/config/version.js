@@ -80,7 +80,7 @@ export const APP_VERSION = {
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 91,
+  VERSION_CODE: 93,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
   // Must be > last App Store upload (3.5.9 build 95).
@@ -94,7 +94,7 @@ export const APP_VERSION = {
 
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 91, versionName: '3.6.0' },
+    ANDROID: { versionCode: 93, versionName: '3.6.0' },
     IOS: { buildNumber: 96, versionName: '3.6.0' },
   },
 };
