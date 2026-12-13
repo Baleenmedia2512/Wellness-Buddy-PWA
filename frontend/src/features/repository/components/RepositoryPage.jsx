@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   Download,
   Eye,
@@ -23,6 +22,7 @@ import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   REPOSITORY_FLAG,
+  REPOSITORY_SUGGEST_DEBOUNCE_MS,
   SORT_OPTIONS,
   formatBytes,
   formatShortDate,
@@ -37,20 +37,22 @@ import {
   addRepositoryLink,
   deleteRepositoryFile,
   downloadRepositoryFile,
+  fetchRepositoryItem,
   fetchRepositoryList,
   fetchRepositoryMeta,
   fetchRepositoryPreview,
+  fetchRepositorySuggestions,
   openRepositoryExternalUrl,
   repositoryStreamUrl,
   uploadRepositoryFile,
 } from '../services/repositoryApi';
+import RepositorySearchAutocomplete from './RepositorySearchAutocomplete';
 import RepositoryUploadSheet from './RepositoryUploadSheet';
 import RepositoryPreviewModal from './RepositoryPreviewModal';
 
 const REPO_SYNC_CHANNEL = 'wv-repository-sync';
 /** Slower poll under multi-user load; still refreshes on focus / BroadcastChannel. */
 const REPO_REALTIME_POLL_MS = 20000;
-const SEARCH_DEBOUNCE_MS = 300;
 
 function notifyRepositoryChanged() {
   if (typeof BroadcastChannel === 'undefined') return;
@@ -70,7 +72,10 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [extension, setExtension] = useState('');
   const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(1);
@@ -100,6 +105,8 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
   const hasLoadedOnceRef = useRef(false);
   const requestSeqRef = useRef(0);
   const syncInFlightRef = useRef(false);
+  const suggestRequestIdRef = useRef(0);
+  const suppressSuggestRef = useRef(false);
 
   const canUpload = Boolean(meta?.canUpload);
   const uploadEligible = Boolean(meta?.uploadEligible ?? meta?.canUpload);
@@ -109,13 +116,45 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     needsUploadEntitlement || uploadGateOpen ? userId : null,
   );
 
+  // Debounced name-only autocomplete — does not reload the document list.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+    const q = searchInput.trim();
+    if (suppressSuggestRef.current) {
+      suppressSuggestRef.current = false;
+      setSuggestLoading(false);
+      return undefined;
+    }
+    if (userId == null || !q) {
+      setSuggestions([]);
+      setSuggestLoading(false);
+      setHighlightedIndex(-1);
+      return undefined;
+    }
+
+    setSuggestLoading(true);
+    const requestId = ++suggestRequestIdRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await fetchRepositorySuggestions(userId, q);
+        if (requestId !== suggestRequestIdRef.current) return;
+        setSuggestions(rows);
+        setHighlightedIndex(rows.length > 0 ? 0 : -1);
+        setSuggestOpen(true);
+      } catch {
+        if (requestId !== suggestRequestIdRef.current) return;
+        setSuggestions([]);
+        setHighlightedIndex(-1);
+      } finally {
+        if (requestId === suggestRequestIdRef.current) {
+          setSuggestLoading(false);
+        }
+      }
+    }, REPOSITORY_SUGGEST_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [userId, searchInput]);
 
   const load = useCallback(async ({ silent = false, manual = false } = {}) => {
     if (userId == null) return;
@@ -134,7 +173,6 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
 
     try {
       const listPromise = fetchRepositoryList(userId, {
-        search,
         extension,
         sort,
         page,
@@ -206,7 +244,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
         if (!silent) setLoading(false);
       }
     }
-  }, [userId, search, extension, sort, page, pageSize]);
+  }, [userId, extension, sort, page, pageSize]);
 
   useEffect(() => {
     hasLoadedOnceRef.current = false;
@@ -366,7 +404,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       if (uploadedFile && page === 1 && sort === 'newest') {
         setFiles((prev) => mergeUploadedRepositoryFile(prev, uploadedFile, {
           sort,
-          search,
+          search: '',
           extension,
         }).slice(0, pageSize));
       }
@@ -399,6 +437,12 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       setError(err?.message || 'Could not open link');
     }
   };
+
+  const clearSuggestUi = useCallback(() => {
+    setSuggestOpen(false);
+    setHighlightedIndex(-1);
+    setSuggestions([]);
+  }, []);
 
   const handleDelete = async (file) => {
     if (!file?.canDelete) return;
@@ -445,6 +489,73 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       setDownloadNotice({ type: 'error', text: msg });
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const openSelectedFile = async (file) => {
+    if (!file) return;
+    if (isRepositoryLink(file)) {
+      await handleOpenLink(file);
+      return;
+    }
+    const kind = previewKindForExtension(file.extension, file.mimeType);
+    const streamUrl = repositoryStreamUrl({ userId, fileId: file.id, inline: true });
+    if (kind === 'image') {
+      setLightboxImage({ file, src: streamUrl });
+      return;
+    }
+    if (kind) {
+      setPreviewFile(file);
+      return;
+    }
+    await handleDownload(file);
+  };
+
+  const handleSelectSuggestion = async (suggestion) => {
+    if (!suggestion?.id || userId == null) return;
+    suggestRequestIdRef.current += 1;
+    suppressSuggestRef.current = true;
+    clearSuggestUi();
+    setSearchInput(suggestion.originalFileName || '');
+    setSuggestLoading(true);
+    try {
+      const file = await fetchRepositoryItem(userId, suggestion.id);
+      if (!file) {
+        setError('Document not found');
+        return;
+      }
+      await openSelectedFile(file);
+    } catch (err) {
+      setError(err?.message || 'Could not open document');
+    } finally {
+      setSuggestLoading(false);
+    }
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (!suggestOpen || suggestions.length === 0) {
+      if (event.key === 'Escape') clearSuggestUi();
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setHighlightedIndex((prev) => (prev + 1) % suggestions.length);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setHighlightedIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const selected = suggestions[highlightedIndex] || suggestions[0];
+      if (selected) void handleSelectSuggestion(selected);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      clearSuggestUi();
     }
   };
 
@@ -509,15 +620,21 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       ) : null}
 
       <div className="mb-3 space-y-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search name, description, person"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-teal-400"
-          />
-        </div>
+        <RepositorySearchAutocomplete
+          value={searchInput}
+          onChange={(next) => {
+            setSearchInput(next);
+            setSuggestOpen(true);
+          }}
+          suggestions={suggestions}
+          loading={suggestLoading}
+          isOpen={suggestOpen}
+          onOpenChange={setSuggestOpen}
+          highlightedIndex={highlightedIndex}
+          onHighlightChange={setHighlightedIndex}
+          onSelectSuggestion={handleSelectSuggestion}
+          onKeyDown={handleSearchKeyDown}
+        />
         <div className="flex gap-2">
           <select
             value={extension}

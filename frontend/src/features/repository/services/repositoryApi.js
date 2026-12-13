@@ -48,6 +48,40 @@ export async function fetchRepositoryList(
   return readJson(response);
 }
 
+/**
+ * Autocomplete document names (id + name only). Limit 10 on the server.
+ * @returns {Promise<Array<{ id: number, originalFileName: string }>>}
+ */
+export async function fetchRepositorySuggestions(userId, q) {
+  const query = String(q || '').trim();
+  if (!query) return [];
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('q', query);
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/suggest?${params.toString()}`, {
+    cache: 'no-store',
+  });
+  const data = await readJson(response);
+  const rows = data?.data?.suggestions;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * Load one Library item after autocomplete select (for open/preview).
+ */
+export async function fetchRepositoryItem(userId, fileId) {
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('fileId', String(fileId));
+  params.set('_t', String(Date.now()));
+  const response = await apiFetch(`/api/repository/item?${params.toString()}`, {
+    cache: 'no-store',
+  });
+  const data = await readJson(response);
+  return data?.data?.file || null;
+}
+
 export async function uploadRepositoryFile({
   userId,
   file,

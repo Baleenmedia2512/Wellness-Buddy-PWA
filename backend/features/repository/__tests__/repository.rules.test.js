@@ -21,7 +21,9 @@ import {
   normalizeExternalUrl,
   normalizeLinkTitle,
   normalizeRepositoryPagination,
+  normalizeRepositorySuggestQuery,
   positionAllowsAccess,
+  REPOSITORY_SUGGEST_LIMIT,
   toPublicRepositoryFile,
 } from '../domain/repository.rules.js';
 
@@ -148,7 +150,7 @@ describe('repository.rules', () => {
     assert.notEqual(k1, k2);
   });
 
-  it('allows delete for uploader and upline only (blocks downlines and sidelines)', () => {
+  it('allows delete for uploader, upline, and admin/developer (blocks downlines and sidelines)', () => {
     const ownerRes = evaluateRepositoryDeleteAccess({
       viewerUserId: 100,
       ownerUserId: 100,
@@ -162,6 +164,22 @@ describe('repository.rules', () => {
       uplineUserIds: [50, 10],
     });
     assert.deepEqual(uplineRes, { allowed: true, reason: 'upline', notifyOwner: true });
+
+    const adminRes = evaluateRepositoryDeleteAccess({
+      viewerUserId: 1,
+      ownerUserId: 100,
+      uplineUserIds: [50, 10],
+      viewerRole: 'admin',
+    });
+    assert.deepEqual(adminRes, { allowed: true, reason: 'admin', notifyOwner: false });
+
+    const developerRes = evaluateRepositoryDeleteAccess({
+      viewerUserId: 2,
+      ownerUserId: 100,
+      uplineUserIds: [],
+      viewerRole: 'developer',
+    });
+    assert.deepEqual(developerRes, { allowed: true, reason: 'admin', notifyOwner: false });
 
     const downlineRes = evaluateRepositoryDeleteAccess({
       viewerUserId: 200,
@@ -236,6 +254,18 @@ describe('repository.rules', () => {
     }, { canDelete: true });
     assert.equal(publicLink.resourceType, 'link');
     assert.equal(publicLink.externalUrl, 'https://example.com/guide');
+  });
+
+  it('normalizes autocomplete suggest query with max 10 results', () => {
+    assert.equal(normalizeRepositorySuggestQuery(''), null);
+    assert.equal(normalizeRepositorySuggestQuery('   '), null);
+    assert.deepEqual(normalizeRepositorySuggestQuery(' diet '), {
+      q: 'diet',
+      limit: REPOSITORY_SUGGEST_LIMIT,
+    });
+    assert.equal(REPOSITORY_SUGGEST_LIMIT, 10);
+    const long = 'a'.repeat(200);
+    assert.equal(normalizeRepositorySuggestQuery(long).q.length, 100);
   });
 
   it('builds sanitized upline deletion intimation email', () => {

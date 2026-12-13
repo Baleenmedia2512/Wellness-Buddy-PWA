@@ -169,10 +169,19 @@ export async function resolveRepositoryUploadAccess(role, userId, deps = {}) {
   };
 }
 
-export async function assertCanDelete({ viewerUserId, file, ctx = null }) {
+export async function assertCanDelete({
+  viewerUserId,
+  viewerRole = null,
+  file,
+  ctx = null,
+}) {
   if (!file) throw new ValidationError(404, 'File not found');
   const viewerId = Number(viewerUserId);
   const ownerId = Number(file.ownerUserId);
+
+  if (isRepositoryOrgUploader(viewerRole)) {
+    return { allowed: true, reason: 'admin', notifyOwner: false };
+  }
 
   let uplineUserIds = [];
   if (viewerId !== ownerId) {
@@ -184,9 +193,10 @@ export async function assertCanDelete({ viewerUserId, file, ctx = null }) {
     viewerUserId: viewerId,
     ownerUserId: ownerId,
     uplineUserIds,
+    viewerRole,
   });
   if (!access.allowed) {
-    throw new ValidationError(403, 'Only the uploader or their upline coach can delete this file');
+    throw new ValidationError(403, 'Only the uploader, their upline coach, or an admin can delete this file');
   }
   return access;
 }

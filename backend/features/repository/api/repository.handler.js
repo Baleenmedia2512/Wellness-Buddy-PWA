@@ -46,6 +46,7 @@ import {
   normalizeExternalUrl,
   normalizeLinkTitle,
   normalizeRepositoryPagination,
+  normalizeRepositorySuggestQuery,
   positionAllowsAccess,
   toPublicRepositoryFile,
 } from '../domain/repository.rules.js';
@@ -111,6 +112,96 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
   };
 }
 
+/**
+ * Autocomplete document names (id + name only). Does not return full list rows.
+ */
+export async function suggestRepositoryFiles({
+  userId: rawUserId,
+  q: rawQ,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const normalized = normalizeRepositorySuggestQuery(rawQ);
+  if (!normalized) {
+    return {
+      httpStatus: 200,
+      body: { ok: true, data: { suggestions: [] } },
+    };
+  }
+
+  const person = await loadPerson(userId);
+  const { ownerIds, seeAll } = await resolveVisibleOwnerIds(userId, {
+    role: person.Role,
+  });
+  const isOrgUploader = isRepositoryOrgUploader(person.Role);
+  const access = {
+    viewerUserId: userId,
+    viewerPositionCode: viewerPosition(person),
+    skipPositionFilter: isOrgUploader,
+  };
+  const suggestions = await repo.suggestNames(seeAll ? null : ownerIds, {
+    q: normalized.q,
+    limit: normalized.limit,
+    access,
+  });
+
+  return {
+    httpStatus: 200,
+    body: { ok: true, data: { suggestions } },
+  };
+}
+
+/**
+ * Load one Library item for open/preview after autocomplete select.
+ */
+export async function getRepositoryFile({
+  userId: rawUserId,
+  fileId: rawFileId,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const fileId = Number(rawFileId);
+  if (!Number.isFinite(fileId) || fileId <= 0) {
+    throw new ValidationError(400, 'fileId is required');
+  }
+  const person = await loadPerson(userId);
+  const file = await repo.findById(fileId);
+  await assertCanViewFile({
+    viewerUserId: userId,
+    viewerRole: person.Role,
+    viewerPositionCode: viewerPosition(person),
+    file,
+  });
+
+  let canDelete = false;
+  if (isRepositoryOrgUploader(person.Role)) {
+    canDelete = true;
+  } else {
+    const isOwner = Number(file.ownerUserId) === userId;
+    let uplineUserIds = [];
+    if (!isOwner) {
+      const ctx = await loadRepositoryHierarchyContext(file.ownerUserId);
+      uplineUserIds = getUplineUserIdsForOwner(file.ownerUserId, ctx);
+    }
+    canDelete = evaluateRepositoryDeleteAccess({
+      viewerUserId: userId,
+      ownerUserId: file.ownerUserId,
+      uplineUserIds,
+      viewerRole: person.Role,
+    }).allowed;
+  }
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        file: toPublicRepositoryFile(file, { canDelete }),
+      },
+    },
+  };
+}
+
 export async function listRepositoryFiles({
   userId: rawUserId,
   search,
@@ -167,13 +258,14 @@ export async function listRepositoryFiles({
         continue;
       }
     }
-    const uplineUserIds = isOwner
+    const uplineUserIds = isOwner || isOrgUploader
       ? []
       : getUplineUserIdsForOwner(row.ownerUserId, hierarchyCtx);
     const { allowed: canDelete } = evaluateRepositoryDeleteAccess({
       viewerUserId: userId,
       ownerUserId: row.ownerUserId,
       uplineUserIds,
+      viewerRole: person.Role,
     });
     files.push(
       toPublicRepositoryFile(row, {
@@ -407,6 +499,7 @@ export async function uploadRepositoryFile({
     const existing = await repo.findById(fileId);
       const deleteAccess = await assertCanDelete({
         viewerUserId: userId,
+        viewerRole: person.Role,
         file: existing,
       });
 

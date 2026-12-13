@@ -46,6 +46,10 @@ export const SORT_OPTIONS = Object.freeze([
 export const PAGE_SIZE_OPTIONS = Object.freeze([5, 10, 20]);
 export const DEFAULT_PAGE_SIZE = 5;
 
+/** Autocomplete debounce + result cap (matches backend). */
+export const REPOSITORY_SUGGEST_DEBOUNCE_MS = 300;
+export const REPOSITORY_SUGGEST_LIMIT = 10;
+
 export function formatBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
