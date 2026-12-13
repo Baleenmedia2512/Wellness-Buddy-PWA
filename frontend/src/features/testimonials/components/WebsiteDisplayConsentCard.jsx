@@ -21,7 +21,7 @@ import {
 } from '../services/testimonialApi.js';
 
 const CONSENT_COPY =
-  'I agree to upload this document to display in website by all my Upline';
+  'I consent to share and view My photos and videos, enabling all of us to share them on public platforms to help others benefit from this community.';
 
 const OWNER_HINT =
   'If you own a coach website, verifying this also allows consented downlines to appear on your site.';
@@ -38,21 +38,23 @@ export default function WebsiteDisplayConsentCard({
   const [localConsented, setLocalConsented] = useState(propConsented);
   const [agreed, setAgreed] = useState(propConsented || propAgreedPending);
   const [otpOpen, setOtpOpen] = useState(propAgreedPending);
+  const [otpMode, setOtpMode] = useState('grant'); // 'grant' | 'revoke'
   const [maskedPhone, setMaskedPhone] = useState('');
   const [isDemoPhone, setIsDemoPhone] = useState(false);
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState(null);
 
-  const otpCtl = useOtpInput(SMS_OTP_LENGTH);
-  const resend = useResendCountdown(60, otpOpen && !localConsented && !propConsented && Boolean(maskedPhone));
-  const lastTriedRef = useRef('');
-
   const photoVerified = testimonial?.status === 'verified';
   const videoVerified = testimonial?.videoStatus === 'verified';
   const canConsent = photoVerified || videoVerified;
   const consented = localConsented || propConsented;
+  const otpActive = otpOpen && (otpMode === 'revoke' || !consented);
   const busy = sending || verifying;
+
+  const otpCtl = useOtpInput(SMS_OTP_LENGTH);
+  const resend = useResendCountdown(60, otpActive && Boolean(maskedPhone));
+  const lastTriedRef = useRef('');
 
   useEffect(() => {
     if (propConsented) {
@@ -76,20 +78,20 @@ export default function WebsiteDisplayConsentCard({
 
   // Auto-focus first cell so iOS QuickType / OS keyboard surfaces SMS autofill.
   useEffect(() => {
-    if (!otpOpen || consented) return undefined;
+    if (!otpActive) return undefined;
     return scheduleFocusInputForKeyboard(() => otpCtl.refs.current[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs.current is stable
-  }, [otpOpen, consented]);
+  }, [otpActive]);
 
     // Demo mobile account: auto-fill fixed OTP like Login.js
     useEffect(() => {
-      if (!otpOpen || consented || !isDemoPhone) return undefined;
+      if (!otpActive || !isDemoPhone) return undefined;
       const timer = setTimeout(() => {
         otpCtl.fillAll(DEMO_LOGIN_OTP);
       }, 400);
       return () => clearTimeout(timer);
       // eslint-disable-next-line react-hooks/exhaustive-deps -- fill once when demo OTP opens
-    }, [otpOpen, consented, isDemoPhone]);
+    }, [otpActive, isDemoPhone]);
 
     // Same-device SMS auto-fill (Android Native SMS User Consent / WebOTP API).
     const handleWebOtp = useCallback((code) => {
@@ -98,7 +100,7 @@ export default function WebsiteDisplayConsentCard({
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- fillAll updates setOtp/refs cleanly
     }, []);
-    useWebOtp(handleWebOtp, Boolean(canConsent && otpOpen && !consented && !verifying));
+    useWebOtp(handleWebOtp, Boolean(canConsent && otpActive && !verifying));
 
     const verifyOtpCode = useCallback(async (rawCode) => {
       const code = String(rawCode ?? '').trim();
@@ -109,28 +111,54 @@ export default function WebsiteDisplayConsentCard({
     }
     setVerifying(true);
     try {
-      await verifyDisplayConsentOtp({ userId, otp: code });
-      setLocalConsented(true);
-      setAgreed(true);
-      setOtpOpen(false);
-      setIsDemoPhone(false);
-      otpCtl.reset();
-      lastTriedRef.current = '';
-      onChanged?.();
+      const isRevoke = otpMode === 'revoke';
+      const res = await verifyDisplayConsentOtp({
+        userId,
+        otp: code,
+        ...(isRevoke ? { action: 'revoke' } : {}),
+      });
+      if (isRevoke) {
+        setLocalConsented(false);
+        setAgreed(false);
+        setOtpOpen(false);
+        setOtpMode('grant');
+        setIsDemoPhone(false);
+        otpCtl.reset();
+        lastTriedRef.current = '';
+        onChanged?.({
+          websiteDisplayConsentAt: null,
+          websiteDisplayAgreed: false,
+          websiteDisplayConsentRevokedAt: res?.websiteDisplayConsentRevokedAt || new Date().toISOString(),
+        });
+      } else {
+        const consentAt = res?.websiteDisplayConsentAt || new Date().toISOString();
+        setLocalConsented(true);
+        setAgreed(true);
+        setOtpOpen(false);
+        setOtpMode('grant');
+        setIsDemoPhone(false);
+        otpCtl.reset();
+        lastTriedRef.current = '';
+        onChanged?.({
+          websiteDisplayConsentAt: consentAt,
+          websiteDisplayAgreed: true,
+          websiteDisplayConsentRevokedAt: null,
+        });
+      }
     } catch (err) {
       setError(err?.message || 'Verification failed');
     } finally {
       setVerifying(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- userId and onChanged drive request
-  }, [userId, onChanged]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- userId, otpMode, and onChanged drive request
+  }, [userId, otpMode, onChanged]);
 
   // Auto-verify as soon as all 4 digits are filled (WebOTP, iOS autofill, paste, or typing).
   useEffect(() => {
-    if (!otpOpen || consented) return;
+    if (!otpOpen || (otpMode === 'grant' && consented)) return;
     const didSubmit = shouldSubmitOtp({
       isComplete: otpCtl.isComplete,
-      verified: consented,
+      verified: otpMode === 'grant' && consented,
       loading: verifying,
       value: otpCtl.value,
       lastTried: lastTriedRef.current,
@@ -144,19 +172,20 @@ export default function WebsiteDisplayConsentCard({
     if (didSubmit) {
       void verifyOtpCode(otpCtl.value);
     }
-  }, [otpOpen, consented, otpCtl.isComplete, otpCtl.value, verifying, verifyOtpCode]);
+  }, [otpOpen, otpMode, consented, otpCtl.isComplete, otpCtl.value, verifying, verifyOtpCode]);
 
   if (!canConsent) return null;
 
-  const sendOtp = async ({ keepOpenOnError = false } = {}) => {
+  const sendOtp = async ({ keepOpenOnError = false, mode = otpMode } = {}) => {
     setError(null);
     setSending(true);
     lastTriedRef.current = '';
     otpCtl.reset();
     try {
+      const isRevoke = mode === 'revoke';
       const data = await requestDisplayConsentOtp({
         userId,
-        websiteDisplayAgreed: true,
+        ...(isRevoke ? { action: 'revoke' } : { websiteDisplayAgreed: true }),
       });
       setMaskedPhone(data?.maskedPhone || '');
       setIsDemoPhone(Boolean(data?.isDemo));
@@ -164,9 +193,30 @@ export default function WebsiteDisplayConsentCard({
       resend.start(60);
       // Do not call onChanged here — parent refresh remounts and could hide the OTP panel.
     } catch (err) {
-      setError(err?.message || 'Could not send SMS OTP');
-      if (!keepOpenOnError) {
+      const msg = err?.message || 'Could not send SMS OTP';
+      // Server says consent is not active (stale UI, e.g. consent was never saved) → clear the tick.
+      if (mode === 'revoke' && /not currently active/i.test(msg)) {
+        setLocalConsented(false);
         setAgreed(false);
+        setOtpOpen(false);
+        setOtpMode('grant');
+        setIsDemoPhone(false);
+        setError(null);
+        onChanged?.({
+          websiteDisplayConsentAt: null,
+          websiteDisplayAgreed: false,
+          websiteDisplayConsentRevokedAt: null,
+        });
+        return;
+      }
+      setError(msg);
+      if (!keepOpenOnError) {
+        if (mode === 'revoke') {
+          setAgreed(true);
+          setOtpMode('grant');
+        } else {
+          setAgreed(false);
+        }
         setOtpOpen(false);
       }
     } finally {
@@ -194,31 +244,27 @@ export default function WebsiteDisplayConsentCard({
     setError(null);
     if (consented) {
       if (!checked) {
-        setVerifying(true);
-        try {
-          await revokeDisplayConsent({ userId });
-          setLocalConsented(false);
-          setAgreed(false);
-          setOtpOpen(false);
-          setIsDemoPhone(false);
-          otpCtl.reset();
-          lastTriedRef.current = '';
-          onChanged?.();
-        } catch (err) {
-          setError(err?.message || 'Could not revoke');
-          setAgreed(true);
-        } finally {
-          setVerifying(false);
-        }
+        setOtpMode('revoke');
+        setAgreed(false);
+        setOtpOpen(true);
+        await sendOtp({ mode: 'revoke' });
+      } else {
+        // User re-checked while revoke OTP was open → cancel revoke
+        setOtpOpen(false);
+        setOtpMode('grant');
+        setAgreed(true);
+        otpCtl.reset();
+        lastTriedRef.current = '';
       }
       return;
     }
 
     if (checked) {
       // Open OTP card immediately so WebOTP / AndroidSmsRetriever starts listening before SMS arrives.
+      setOtpMode('grant');
       setAgreed(true);
       setOtpOpen(true);
-      await sendOtp();
+      await sendOtp({ mode: 'grant' });
     } else {
       setVerifying(true);
       try {
@@ -234,7 +280,7 @@ export default function WebsiteDisplayConsentCard({
       <label className="flex items-start gap-2.5 text-[13px] leading-snug text-slate-800">
         <input
           type="checkbox"
-          checked={agreed || consented}
+          checked={otpMode === 'revoke' && otpOpen ? false : (agreed || consented)}
           disabled={busy}
           onChange={(e) => { void onToggleAgree(e.target.checked); }}
           className="mt-0.5 shrink-0"
@@ -247,7 +293,7 @@ export default function WebsiteDisplayConsentCard({
         </p>
       ) : null}
 
-      {!consented && otpOpen ? (
+      {otpOpen && (otpMode === 'revoke' || !consented) ? (
             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
               {isDemoPhone ? (
                 <p className="text-center text-[12px] text-slate-600">

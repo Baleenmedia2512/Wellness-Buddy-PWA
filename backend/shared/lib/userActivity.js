@@ -4,7 +4,7 @@
  */
 import { getMysqlClient } from '../../utils/mysqlClient.js';
 import { nowUtc } from '../../shared/lib/datetime/index.js';
-import { cache, cacheKeys } from '../../utils/cache.js';
+import { clearUserProfileCache } from '../../features/user/profileCache.js';
 
 /**
  * Update team_table.LastActiveAt for the user. Failures are logged, not thrown,
@@ -27,6 +27,7 @@ export async function touchUserActivity(userId) {
 /**
  * Look up the user's email and invalidate their profile cache entry.
  * Failures are logged, not thrown.
+ * Clears email + userId keys and :tp-r2 / :tp-legacy suffixes used by getProfile.
  */
 export async function invalidateUserProfileCache(userId) {
   if (!userId) return;
@@ -37,7 +38,10 @@ export async function invalidateUserProfileCache(userId) {
       .select('Email')
       .eq('UserId', userId)
       .maybeSingle();
-    if (user?.Email) cache.delete(cacheKeys.userProfile(user.Email));
+    clearUserProfileCache({
+      email: user?.Email || null,
+      userId,
+    });
   } catch (err) {
     console.warn('[userActivity] Cache invalidation threw:', err.message);
   }

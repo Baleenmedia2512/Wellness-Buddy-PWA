@@ -83,6 +83,15 @@ export function getParameterDef(key) {
 }
 
 export function normalizeParameterConfig(raw) {
+  // DB driver may return the JSON column as a string (local) or parsed array (live).
+  // A string used to be ignored → every param fell back to code defaults (3500 pts).
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      raw = null;
+    }
+  }
   const byKey = new Map();
   if (Array.isArray(raw)) {
     for (const row of raw) {

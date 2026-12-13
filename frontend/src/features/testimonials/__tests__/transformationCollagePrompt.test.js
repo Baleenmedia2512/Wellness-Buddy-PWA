@@ -33,8 +33,10 @@ describe('collage ChatGPT prompt', () => {
     assert.match(COLLAGE_CHATGPT_PROMPT, /thin vertical white divider line/i);
     assert.match(COLLAGE_CHATGPT_PROMPT, /left-align this exact two-line disclaimer text in crisp, readable white font/i);
     assert.doesNotMatch(COLLAGE_CHATGPT_PROMPT, /#FFF2A6|#E52525/);
-    assert.match(COLLAGE_CHATGPT_PROMPT, /The views expressed are those of individuals\./);
-    assert.match(COLLAGE_CHATGPT_PROMPT, /These products are not intended to diagnose, treat or cure any disease\./);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /The views and results expressed are those of the individuals and reflect their personal experiences\./);
+    assert.match(COLLAGE_CHATGPT_PROMPT, /Results may vary from person to person, and similar results are not guaranteed\./);
+    assert.doesNotMatch(COLLAGE_CHATGPT_PROMPT, /The views expressed are those of individuals\./);
+    assert.doesNotMatch(COLLAGE_CHATGPT_PROMPT, /These products are not intended to diagnose/);
   });
 
   it('omits out-of-range weights from the prompt', () => {

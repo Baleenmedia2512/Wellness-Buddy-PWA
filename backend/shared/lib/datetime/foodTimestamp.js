@@ -6,12 +6,9 @@
  * IST digits intact — that must NOT shift a daytime meal by +5:30 (lunch into
  * dinner) or into the next calendar day.
  *
- * A clock earlier than 05:30 on pre-cutoff rows (before 2026-10-30) is a real
- * UTC instant, with or without a `Z`. Those digits were written by `now()` / a
- * Date under `time_zone = '+00:00'`, so 02:16 is 7:46 AM in India, not 2:16 AM.
- * From 2026-10-30 onward, `save()` writes every hour (including 00:00–05:29)
- * as IST wall-clock via `utcInstantToLegacyIstWallStorage`, so those digits stay
- * IST wall.
+ * A clock earlier than 05:30 is a real UTC instant, with or without a `Z`.
+ * Those digits were written by `now()` / a Date under `time_zone = '+00:00'`,
+ * so 02:16 is 7:46 AM in India, not 2:16 AM. 05:30 and later stay IST wall.
  *
  * Display contract: after converting storage → UTC instant (always via IST),
  * calendar day and local time-of-day are derived in the owner's
@@ -34,15 +31,9 @@ export const LEGACY_STORAGE_TIMEZONE = IANA_IST;
 
 const UTC_OR_ZERO_OFFSET_RE = /(?:Z|[+]00:?00)$/i;
 const NON_UTC_OFFSET_RE = /[+-]\d{2}:?\d{2}$/;
-const DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2})/;
 const CLOCK_RE = /(?:T|\s)(\d{2}):(\d{2})(?::\d{2})?/;
-/** IST is UTC+5:30. Pre-cutoff rows with a clock before 05:30 are real UTC instants. */
+/** IST is UTC+5:30. A UTC mark on an earlier clock is a real UTC instant. */
 const IST_OFFSET_MINUTES = (5 * 60) + 30;
-/**
- * Date (YYYY-MM-DD) from which food_nutrition_data_table.CreatedAt writes
- * switched to IST wall-clock for all 24 hours (utcInstantToLegacyIstWallStorage).
- */
-const FOOD_ALL_DAY_IST_CUTOFF_YMD = '2026-10-30';
 
 /**
  * @param {string} raw
@@ -59,12 +50,7 @@ function clockMinutes(raw) {
  * @returns {boolean}
  */
 function isUtcClockBeforeIstOffset(raw) {
-  const s = String(raw);
-  const dateMatch = DATE_PREFIX_RE.exec(s);
-  if (dateMatch && dateMatch[1] >= FOOD_ALL_DAY_IST_CUTOFF_YMD) {
-    return false;
-  }
-  const minutes = clockMinutes(s);
+  const minutes = clockMinutes(raw);
   return minutes != null && minutes < IST_OFFSET_MINUTES;
 }
 
@@ -90,11 +76,11 @@ function hasNonUtcExplicitOffset(raw) {
  * Normalize food CreatedAt to a UTC ISO instant.
  *
  * Rules:
- * - From 2026-10-30 onward → all hours (00:00–23:59) are IST wall-clock
- * - Pre-2026-10-30 clock before 05:30 → real UTC digits, even when the driver
- *   dropped `Z` (02:16 is 7:46 AM IST, not 2:16 AM).
+ * - Timezone-less at 05:30 or later → IST wall-clock, never the display zone
  * - Explicit non-UTC offset (e.g. +05:30) → absolute instant
- * - `Z` / `+00:00` on IST wall digits → driver-added mark on IST wall
+ * - Clock before 05:30 → real UTC digits, even when the driver dropped `Z`
+ *   (02:16 is 7:46 AM IST, not 2:16 AM).
+ * - `Z` / `+00:00` at 05:30 or later → driver-added mark on IST wall
  *   digits. 14:49 stays 2:49 PM lunch, not 8:19 PM dinner.
  *
  * @param {string|Date} raw
@@ -224,6 +210,40 @@ export function filterFoodRowsByCalendarDateRange(
     if (raw == null) return false;
     try {
       const { calendarYmd } = resolveFoodTimestamp(raw, timezoneIana);
+      return calendarYmd >= startDate && calendarYmd <= endDate;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Keep weight/education/exercise activity rows whose CreatedAt falls within
+ * [startDate, endDate] in `timezoneIana`, using {@link normalizeActivityCreatedAt}
+ * so driver-added `Z` on late-evening IST wall-clock rows does not leak into the next day.
+ *
+ * @param {object[]} rows
+ * @param {string} startDate - `YYYY-MM-DD` (inclusive)
+ * @param {string} endDate - `YYYY-MM-DD` (inclusive)
+ * @param {string} [timezoneIana=IANA_IST]
+ * @param {string} [column='CreatedAt']
+ * @returns {object[]}
+ */
+export function filterActivityRowsByCalendarDateRange(
+  rows,
+  startDate,
+  endDate,
+  timezoneIana = IANA_IST,
+  column = 'CreatedAt',
+) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  assertIanaTimezone(timezoneIana);
+  return rows.filter((row) => {
+    const raw = row?.[column];
+    if (raw == null) return false;
+    try {
+      const utcIso = normalizeActivityCreatedAt(raw);
+      const calendarYmd = timestampToCalendarYmd(utcIso, timezoneIana);
       return calendarYmd >= startDate && calendarYmd <= endDate;
     } catch {
       return false;

@@ -22,6 +22,8 @@ import { buildDiaryShareSuffix } from "../../diary/domain/share/suffixes";
 import { withMarathonWhatsAppNotice } from "../../marathon";
 import { ensureDailyWellnessScoreForShare } from "../../wellness-score-sheet/services/refreshDailyWellnessScoreNow";
 import { pickShareAvatarSrc } from "../../user/services/avatarDisplayVersion";
+import { formatBilingualFoodName } from "../domain/foodTranslations";
+import useViewerFoodLang from "../hooks/useViewerFoodLang";
 const NutritionCard = ({
   data,
   onDataUpdate,
@@ -38,6 +40,7 @@ const NutritionCard = ({
   const [localDetailedItems, setLocalDetailedItems] = useState(
     data?.detailedItems || [],
   );
+  const viewerLangId = useViewerFoodLang();
   const [localNutrition, setLocalNutrition] = useState(data?.nutrition || {});
   const [isSaving, setIsSaving] = useState(false);
   const [editingStates, setEditingStates] = useState({});
@@ -1161,7 +1164,7 @@ const NutritionCard = ({
                               style={{ fontSize: "32px", fontWeight: "500" }}
                               className="text-gray-900"
                             >
-                              {item.name}
+                              {formatBilingualFoodName(item, viewerLangId)}
                             </div>
                             <div
                               style={{ fontSize: "24px", marginTop: "8px" }}
@@ -1495,7 +1498,7 @@ const NutritionCard = ({
                             }`}
                           >
                             <div className="text-sm font-medium text-gray-900 ">
-                              {food.name}
+                              {formatBilingualFoodName(food, viewerLangId)}
                             </div>
 
                             {/* if we don't want food calories details */}

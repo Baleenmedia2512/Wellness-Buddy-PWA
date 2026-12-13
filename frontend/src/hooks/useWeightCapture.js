@@ -7,7 +7,12 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { getUserId } from '../shared/services/userIdentity';
 import { resolveLocationFields, stripLocationDiagnostics } from '../shared/utils/resolveLocationFields';
 import { duplicateDetectionService } from '../features/nutrition';
-import { fetchLatestWeightEntry, setCachedLatestWeight, warmLatestWeightCache } from '../features/weight/services/weight.api';
+import {
+  fetchLatestWeightEntry,
+  setCachedLatestWeight,
+  warmLatestWeightCache,
+  refreshMarathonWeightComparisonCache,
+} from '../features/weight/services/weight.api';
 import { debugLog } from '../shared/utils/logger';
 import { useWeightProgressCheck } from '../features/weight-progress-tips/hooks/useWeightProgressCheck';
 import { isSameBusinessDay, DEFAULT_BUSINESS_TIMEZONE } from '../shared/utils/datetimeUtils';
@@ -17,6 +22,8 @@ export function useWeightCapture({
   setAlertModal, setSaveLoading, setLoadingState,
   setBmrUpdateKey, handleLeaderboardRefresh, setError, refreshIdealWeight,
   onLocationPermissionNeeded = null,
+  /** Called after a successful weight save/edit so Home badge + Profile can refresh. */
+  onWeightSaved = null,
 }) {
   // State (verbatim from App.js) ---
   const [weightResult, setWeightResult] = useState(null); // Store weight detection results
@@ -330,11 +337,28 @@ export function useWeightCapture({
         loggedAt: captureTimestamp || new Date().toISOString(),
       }));
 
-      setCachedLatestWeight(userId, {
+      const latestEntry = {
         value: parseFloat(finalSavedWeight),
         unit: weightData.unit || 'kg',
         date: captureTimestamp || new Date().toISOString(),
+      };
+      setCachedLatestWeight(userId, latestEntry);
+      setLastWeight(latestEntry);
+      void refreshMarathonWeightComparisonCache(userId, {
+        currentDay0Weight: latestEntry.value,
       });
+      if (typeof onWeightSaved === 'function') {
+        try {
+          onWeightSaved({
+            userId,
+            weightKg: latestEntry.value,
+            unit: latestEntry.unit,
+            date: latestEntry.date,
+          });
+        } catch (notifyErr) {
+          console.warn('[performWeightSave] onWeightSaved failed:', notifyErr);
+        }
+      }
 
       // Fetch previous weight to show "vs Previous entry" diff immediately
       try {
@@ -559,6 +583,28 @@ export function useWeightCapture({
 
       setWeightResult((prev) => ({ ...prev, weightValue: val }));
       setIsEditingWeight(false);
+      const editedEntry = {
+        value: val,
+        unit: weightResult?.unit || 'kg',
+        date: new Date().toISOString(),
+      };
+      setCachedLatestWeight(userId, editedEntry);
+      setLastWeight(editedEntry);
+      void refreshMarathonWeightComparisonCache(userId, {
+        currentDay0Weight: editedEntry.value,
+      });
+      if (typeof onWeightSaved === 'function') {
+        try {
+          onWeightSaved({
+            userId,
+            weightKg: editedEntry.value,
+            unit: editedEntry.unit,
+            date: editedEntry.date,
+          });
+        } catch (notifyErr) {
+          console.warn('[handleWeightEditSave] onWeightSaved failed:', notifyErr);
+        }
+      }
       // Refresh diff after manual edit
       try {
         let diffUserId = user?.id || (await getUserId(user));

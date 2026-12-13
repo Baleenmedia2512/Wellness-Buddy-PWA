@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { blankEntitlement } from '../../payments/domain/entitlementSnapshot';
-import { entitlementStore, watchEntitlementUser } from '../../payments/services/entitlementStatus';
+import { premiumStatusStore, watchEntitlementUser } from '../../payments/services/premiumStatus';
 import { startEventsTrial } from '../services/eventsAccessApi';
 
 const EMPTY = {
@@ -17,7 +17,7 @@ function viewOf(snapshot, { error = '', starting = false } = {}) {
   return {
     loaded: snapshot?.reportLoaded === true,
     access,
-    daysLeft: access === 'trial' || access === 'ended' ? (snapshot.trialDaysLeft ?? null) : null,
+    daysLeft: access === 'trial' || access === 'ended' ? (snapshot.trialDaysLeft ?? null) : (snapshot.daysLeft ?? null),
     canUseHostTools: snapshot?.canUseHostTools === true,
     error,
     starting,
@@ -34,15 +34,15 @@ export default function useEventsAccess(userId) {
   const [version, setVersion] = useState(0);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
-  const snapshot = key ? entitlementStore.getStatus(key) : blankEntitlement();
+  const snapshot = key ? premiumStatusStore.getStatus(key) : blankEntitlement();
   void version;
 
   useEffect(() => {
     if (!key) return undefined;
     setError('');
-    const unsubscribe = entitlementStore.subscribe(key, () => setVersion((value) => value + 1));
-    const current = entitlementStore.getStatus(key);
-    entitlementStore.load(key, { force: current.reportLoaded !== true });
+    const unsubscribe = premiumStatusStore.subscribe(key, () => setVersion((value) => value + 1));
+    const current = premiumStatusStore.getStatus(key);
+    premiumStatusStore.load(key, { force: current.reportLoaded !== true });
     const stopWatch = watchEntitlementUser(key);
     return () => {
       unsubscribe();
@@ -52,8 +52,8 @@ export default function useEventsAccess(userId) {
 
   const refresh = useCallback(async () => {
     if (!key) return null;
-    await entitlementStore.load(key, { force: true });
-    const next = entitlementStore.getStatus(key);
+    await premiumStatusStore.load(key, { force: true });
+    const next = premiumStatusStore.getStatus(key);
     if (next.reportLoaded !== true) {
       setError('Could not check event access');
       return null;
@@ -68,13 +68,13 @@ export default function useEventsAccess(userId) {
     setError('');
     try {
       const access = await startEventsTrial(key);
-      entitlementStore.applyReport(key, {
+      premiumStatusStore.applyReport(key, {
         access: access.access,
         daysLeft: access.daysLeft,
         canUseHostTools: access.canUseHostTools === true,
         canSeeDetails: access.canUseHostTools === true,
       });
-      await entitlementStore.load(key, { force: true });
+      await premiumStatusStore.load(key, { force: true });
       setStarting(false);
       return access;
     } catch (startError) {

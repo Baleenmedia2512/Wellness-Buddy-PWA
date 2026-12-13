@@ -37,7 +37,13 @@ export function resolveNativeKeyboardAttrs({
   const wantsNumeric = inputMode === 'numeric' || isOtp;
   const wantsOtpAutofill = isOtp && autoComplete !== 'off';
 
-  if (wantsOtpAutofill) {
+  if (type === 'password') {
+    // Masked PIN / password inputs must keep type="password" so Show/Hide works.
+    resolvedType = 'password';
+    if (wantsNumeric) {
+      resolvedInputMode = 'numeric';
+    }
+  } else if (wantsOtpAutofill) {
     // iOS + Android: SMS suggestion needs text + one-time-code on the focused field.
     resolvedType = 'text';
     resolvedInputMode = 'numeric';

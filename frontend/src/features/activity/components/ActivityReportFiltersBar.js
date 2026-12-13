@@ -7,6 +7,12 @@ import { TEAM_SCOPES, TEAM_SCOPE_OPTIONS } from '../../reports/utils/reportFilte
 import {
   ACTIVITY_REPORT_ATTENDANCE_OPTIONS,
 } from '../utils/activityReportTableFilters';
+import {
+  ACTIVITY_REPORT_LABEL_TEAM_SCOPE_OPTIONS,
+  ACTIVITY_REPORT_NO_LABEL_VALUE,
+  buildActivityReportLabelSelectOptions,
+} from '../domain/activityReportLabels.rules';
+import { AttendanceQrPreviewButton } from './ActivityReportAttendanceQrModal';
 
 const FIELD_LABEL_CLASS =
   'mb-1 block text-[10px] font-semibold uppercase tracking-wide text-gray-500';
@@ -16,6 +22,11 @@ const SELECT_CLASS =
 
 const SEGMENT_BASE =
   'inline-flex items-center justify-center h-9 px-3 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50';
+
+/** Activity Report team filter: Direct / Full only (no Mine). */
+const ACTIVITY_REPORT_TEAM_SCOPE_OPTIONS = TEAM_SCOPE_OPTIONS.filter(
+  (option) => option.value !== TEAM_SCOPES.MINE,
+);
 
 /**
  * Single combined Activity Report filter panel:
@@ -34,6 +45,12 @@ export default function ActivityReportFiltersBar({
   teamScope,
   teamScopeCounts,
   onTeamScopeChange,
+  labelsEnabled = false,
+  labels = [],
+  selectedLabelId = ACTIVITY_REPORT_NO_LABEL_VALUE,
+  onLabelChange,
+  onManageLabels,
+  onEditSelectedLabel,
   selectedActivity,
   activityTypes,
   summary,
@@ -46,6 +63,7 @@ export default function ActivityReportFiltersBar({
   onOpenTableFilters,
   onRemoveTableFilter,
   onClearTableFilters,
+  onOpenAttendanceQr,
   summaryLoading = false,
   detailLoading = false,
 }) {
@@ -55,6 +73,11 @@ export default function ActivityReportFiltersBar({
     : 'Custom';
   const tableFilterCount = activeFilterChips.length;
   const busy = summaryLoading || detailLoading;
+  const teamScopeOptions = labelsEnabled
+    ? ACTIVITY_REPORT_LABEL_TEAM_SCOPE_OPTIONS
+    : ACTIVITY_REPORT_TEAM_SCOPE_OPTIONS;
+  const labelOptions = buildActivityReportLabelSelectOptions(labels);
+  const hasSelectedLabel = Boolean(selectedLabelId);
 
   return (
     <section
@@ -62,11 +85,16 @@ export default function ActivityReportFiltersBar({
       aria-label="Report filters"
     >
       <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-3 py-2 sm:px-4">
-        <h2 className="text-xs font-bold uppercase tracking-wide text-gray-500">
-          Filters
-        </h2>
-        {busy && (
-          <span className="text-[10px] font-medium text-gray-400">Updating…</span>
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-gray-500">
+            Filters
+          </h2>
+          {busy && (
+            <span className="text-[10px] font-medium text-gray-400">Updating…</span>
+          )}
+        </div>
+        {typeof onOpenAttendanceQr === 'function' && (
+          <AttendanceQrPreviewButton onClick={onOpenAttendanceQr} />
         )}
       </div>
 
@@ -131,7 +159,9 @@ export default function ActivityReportFiltersBar({
 
         <div
           className={`grid gap-3 ${
-            showTeamScope ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+            showTeamScope || labelsEnabled
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+              : 'grid-cols-1 sm:grid-cols-2'
           }`}
         >
           {showTeamScope && (
@@ -144,12 +174,11 @@ export default function ActivityReportFiltersBar({
                   disabled={busy}
                   className={SELECT_CLASS}
                 >
-                  {TEAM_SCOPE_OPTIONS.map(({ value, label }) => {
+                  {teamScopeOptions.map(({ value, label }) => {
                     const count = teamScopeCounts?.[value] ?? 0;
-                    const showCount = value !== TEAM_SCOPES.MINE;
                     return (
                       <option key={value} value={value}>
-                        {showCount ? `${label} (${count})` : label}
+                        {`${label} (${count})`}
                       </option>
                     );
                   })}
@@ -157,6 +186,47 @@ export default function ActivityReportFiltersBar({
                 <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
               </div>
             </label>
+          )}
+
+          {labelsEnabled && (
+            <div className="min-w-0">
+              <span className={FIELD_LABEL_CLASS}>Label</span>
+              <div className="flex items-center gap-1.5">
+                <div className="relative min-w-0 flex-1">
+                  <select
+                    value={selectedLabelId || ACTIVITY_REPORT_NO_LABEL_VALUE}
+                    onChange={(event) => onLabelChange?.(event.target.value)}
+                    disabled={busy}
+                    className={SELECT_CLASS}
+                  >
+                    {labelOptions.map(({ value, label }) => (
+                      <option key={value || 'none'} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                </div>
+                <TouchFeedbackButton
+                  type="button"
+                  disabled={busy}
+                  onClick={onManageLabels}
+                  ariaLabel="Create label"
+                  className="h-9 flex-shrink-0 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:border-green-400"
+                >
+                  New
+                </TouchFeedbackButton>
+                {hasSelectedLabel && (
+                  <TouchFeedbackButton
+                    type="button"
+                    disabled={busy}
+                    onClick={onEditSelectedLabel}
+                    ariaLabel="Edit selected label"
+                    className="h-9 flex-shrink-0 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:border-green-400"
+                  >
+                    Edit
+                  </TouchFeedbackButton>
+                )}
+              </div>
+            </div>
           )}
 
           <label className="min-w-0 block">

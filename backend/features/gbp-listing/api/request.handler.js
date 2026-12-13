@@ -1,15 +1,18 @@
 /**
  * Coach-facing Google Maps Listing request APIs.
  */
-import crypto from 'crypto';
-import fs from 'fs/promises';
 import { ValidationError } from '../../../shared/lib/ValidationError.js';
 import { isEnabled } from '../../../shared/lib/feature-flags.js';
 import { sendTransactionalMail } from '../../../shared/lib/smtp-mail.js';
 import logger from '../../../shared/lib/logger.js';
 import { isMileswebStorageEnabled } from '../../../shared/lib/milesweb/config.js';
-import { putMileswebObject } from '../../../shared/lib/milesweb/ftpStorage.js';
+import { putMileswebObjectFromFile } from '../../../shared/lib/milesweb/ftpStorage.js';
 import { isAllowedUploadKey, mileswebRedirectUrl } from '../../../shared/lib/milesweb/objectKey.js';
+import {
+  hashFileStream,
+  sniffAndValidateFile,
+  unlinkQuietly,
+} from '../../../shared/lib/storage/fileValidation.js';
 import { fetchFullPlaceAddress } from '../../../shared/lib/reverseGeocode.js';
 import { findByUserId } from '../../user/user.repository.js';
 import {
@@ -221,88 +224,101 @@ export async function uploadMedia({
   requestId: rawRequestId,
   file,
 }) {
-  assertFeature();
-  if (!isMileswebStorageEnabled()) {
-    throw new ValidationError(503, 'FTP media storage is not configured on this server');
-  }
-  const userId = validateUserId(rawUserId);
-  const requestId = validateRequestId(rawRequestId);
-  const person = await findByUserId(userId, '"UserId"');
-  if (!person) throw new ValidationError(404, 'Account not found');
+  try {
+    assertFeature();
+    if (!isMileswebStorageEnabled()) {
+      throw new ValidationError(503, 'Media storage is not configured on this server');
+    }
+    const userId = validateUserId(rawUserId);
+    const requestId = validateRequestId(rawRequestId);
+    const person = await findByUserId(userId, '"UserId"');
+    if (!person) throw new ValidationError(404, 'Account not found');
 
-  const row = await requestRepo.findById(requestId);
-  if (!row || Number(row.userId) !== userId) {
-    throw new ValidationError(404, 'Request not found');
-  }
-  if (!canCoachEditRequest(row.status)) {
-    throw new ValidationError(409, 'Media can only be uploaded while the request is editable');
-  }
-  await assertOwnsCenter(userId, row.centerId);
+    const row = await requestRepo.findById(requestId);
+    if (!row || Number(row.userId) !== userId) {
+      throw new ValidationError(404, 'Request not found');
+    }
+    if (!canCoachEditRequest(row.status)) {
+      throw new ValidationError(409, 'Media can only be uploaded while the request is editable');
+    }
+    await assertOwnsCenter(userId, row.centerId);
 
-  if (!file?.filepath) throw new ValidationError(400, 'A media file is required');
-  const mime = String(file.mimetype || '').toLowerCase();
-  const isVideo = VIDEO_MIME.has(mime) || String(file.originalFilename || '').match(/\.(mp4|mov|webm|m4v)$/i);
-  const isImage = IMAGE_MIME.has(mime) || String(file.originalFilename || '').match(/\.(jpe?g|png|webp)$/i);
-  if (!isVideo && !isImage) {
-    throw new ValidationError(400, 'Use JPG, PNG, WEBP images or MP4/MOV/WebM video');
-  }
-  const kind = isVideo ? 'video' : 'photo';
-  const maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-  const size = Number(file.size || 0);
-  if (size <= 0) throw new ValidationError(400, 'Media file is empty');
-  if (size > maxBytes) {
-    throw new ValidationError(
-      400,
-      kind === 'video' ? 'Video must be 80 MB or smaller' : 'Image must be 2 MB or smaller',
-    );
-  }
+    if (!file?.filepath) throw new ValidationError(400, 'A media file is required');
+    const mime = String(file.mimetype || '').toLowerCase();
+    const isVideoHint = VIDEO_MIME.has(mime) || String(file.originalFilename || '').match(/\.(mp4|mov|webm|m4v)$/i);
+    const isImageHint = IMAGE_MIME.has(mime) || String(file.originalFilename || '').match(/\.(jpe?g|png|webp)$/i);
+    if (!isVideoHint && !isImageHint) {
+      throw new ValidationError(400, 'Use JPG, PNG, WEBP images or MP4/MOV/WebM video');
+    }
 
-  const bytes = await fs.readFile(file.filepath);
-  if (!bytes.length) throw new ValidationError(400, 'Media file is empty');
-  if (bytes.length > maxBytes) {
-    throw new ValidationError(
-      400,
-      kind === 'video' ? 'Video must be 80 MB or smaller' : 'Image must be 2 MB or smaller',
-    );
-  }
+    const sniff = await sniffAndValidateFile(file.filepath, {
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'mov', 'webm', 'm4v'],
+    });
+    if (!sniff.ok || (sniff.kind !== 'image' && sniff.kind !== 'video')) {
+      throw new ValidationError(400, 'Use JPG, PNG, WEBP images or MP4/MOV/WebM video');
+    }
 
-  const folder = row.mediaFolderKey || mediaFolderKeyFor({ userId, requestId });
-  const hash = crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
-  const ext = extForMime(mime, kind);
-  const key = `${folder}/${kind}-${hash}.${ext}`;
-  if (!isAllowedUploadKey(key)) {
-    throw new ValidationError(500, 'Could not build a valid storage key');
-  }
-  await putMileswebObject({ key, body: bytes });
-  const url = mileswebRedirectUrl(key);
-  const updated = await requestRepo.appendMediaFile({
-    requestId,
-    userId,
-    fileMeta: {
-      key,
-      url,
-      mime: mime || (kind === 'video' ? 'video/mp4' : 'image/jpeg'),
-      bytes: bytes.length,
-      originalName: String(file.originalFilename || ''),
-      kind,
-    },
-  });
+    const kind = sniff.kind === 'video' ? 'video' : 'photo';
+    const maxBytes = kind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    const size = Number(file.size || 0);
+    if (size <= 0) throw new ValidationError(400, 'Media file is empty');
+    if (size > maxBytes) {
+      throw new ValidationError(
+        400,
+        kind === 'video' ? 'Video must be 80 MB or smaller' : 'Image must be 2 MB or smaller',
+      );
+    }
 
-  return {
-    httpStatus: 200,
-    body: {
-      ok: true,
-      data: {
-        file: {
-          key,
-          url,
-          kind,
-          bytes: bytes.length,
-        },
-        request: toPublicGbpRequest(updated),
+    const { sha256, sizeBytes } = await hashFileStream(file.filepath);
+    if (!sizeBytes) throw new ValidationError(400, 'Media file is empty');
+    if (sizeBytes > maxBytes) {
+      throw new ValidationError(
+        400,
+        kind === 'video' ? 'Video must be 80 MB or smaller' : 'Image must be 2 MB or smaller',
+      );
+    }
+
+    const folder = row.mediaFolderKey || mediaFolderKeyFor({ userId, requestId });
+    const hash = sha256.slice(0, 16);
+    const ext = sniff.ext === 'jpeg' ? 'jpg' : sniff.ext;
+    const key = `${folder}/${kind}-${hash}.${ext}`;
+    if (!isAllowedUploadKey(key)) {
+      throw new ValidationError(500, 'Could not build a valid storage key');
+    }
+    await putMileswebObjectFromFile({ key, tempFilePath: file.filepath });
+    const url = mileswebRedirectUrl(key);
+    const resolvedMime = sniff.mime || mime || (kind === 'video' ? 'video/mp4' : 'image/jpeg');
+    const updated = await requestRepo.appendMediaFile({
+      requestId,
+      userId,
+      fileMeta: {
+        key,
+        url,
+        mime: resolvedMime,
+        bytes: sizeBytes,
+        originalName: String(file.originalFilename || ''),
+        kind,
       },
-    },
-  };
+    });
+
+    return {
+      httpStatus: 200,
+      body: {
+        ok: true,
+        data: {
+          file: {
+            key,
+            url,
+            kind,
+            bytes: sizeBytes,
+          },
+          request: toPublicGbpRequest(updated),
+        },
+      },
+    };
+  } finally {
+    await unlinkQuietly(file?.filepath);
+  }
 }
 
 export async function submitRequest({ userId: rawUserId, requestId: rawRequestId }) {

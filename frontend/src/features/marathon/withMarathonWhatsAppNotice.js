@@ -10,7 +10,10 @@ import {
 import { getDeviceTimezoneIana } from '../../shared/utils/deviceTimezone';
 import storage from '../../shared/lib/storage';
 import { isFlagEnabled } from '../../config/featureFlags';
-import { readNumericDbUserId } from '../../shared/services/numericDbUserId';
+import {
+  parseNumericDbUserId,
+  readNumericDbUserId,
+} from '../../shared/services/numericDbUserId';
 import {
   getMarathonCalendarState,
   resolveMarathonToday,
@@ -27,6 +30,10 @@ import { getCachedProfile } from '../user/services/user.api';
 import { refreshMarathonWeightComparisonCache } from '../weight/services/weight.api';
 import { getDailyWellnessScoreCached } from '../wellness-score-sheet/services/dailyWellnessScoreCache';
 import { formatWellnessScoreWhatsAppNoticeLines } from '../wellness-score-sheet/domain/wellnessScoreShareCaption';
+import {
+  resolveWellnessScoreShareDelta,
+  seedWellnessScoreShareBaseline,
+} from '../wellness-score-sheet/services/wellnessScoreShareBaseline';
 
 /**
  * Profile IANA when set; otherwise the device timezone (same as DetoxDayReminder).
@@ -262,7 +269,7 @@ function resolveInitialWeightFromProfileCache(user) {
 
 /**
  * @param {unknown} caption
- * @param {string|{ ymd?: string, user?: object, timezoneSource?: unknown, timezoneIana?: string, now?: Date, marathonWeightComparison?: object|null, currentMarathonDay0Weight?: unknown, includeWeightComparison?: boolean, initialWeight?: unknown, wellnessScore?: object|null }} [ymdOrOptions]
+ * @param {string|{ ymd?: string, user?: object, timezoneSource?: unknown, timezoneIana?: string, now?: Date, marathonWeightComparison?: object|null, currentMarathonDay0Weight?: unknown, includeWeightComparison?: boolean, initialWeight?: unknown, wellnessScore?: object|null, includeWellnessScore?: boolean }} [ymdOrOptions]
  * @returns {string}
  */
 export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
@@ -274,6 +281,7 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
   let initialWeight;
   let user;
   let wellnessScore;
+  let includeWellnessScore = true;
 
   if (typeof ymdOrOptions === 'string') {
     ymdOverride = ymdOrOptions;
@@ -295,6 +303,9 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
     }
     if (ymdOrOptions.wellnessScore !== undefined) {
       wellnessScore = ymdOrOptions.wellnessScore;
+    }
+    if (ymdOrOptions.includeWellnessScore === false) {
+      includeWellnessScore = false;
     }
   }
 
@@ -341,17 +352,37 @@ export function withMarathonWhatsAppNotice(caption, ymdOrOptions) {
   // Prefer an explicit freshly-fetched score from ensureDailyWellnessScoreForShare;
   // otherwise fall back to today's cache (may be briefly stale right after a log).
   let wellnessScoreLines = [];
-  if (isFlagEnabled('ff.wellness-score-sheet')) {
-    const scoreUserId = readNumericDbUserId(user);
-    const scoreDate = todayBusinessDate(
+  if (includeWellnessScore && isFlagEnabled('ff.wellness-score-sheet')) {
+    const explicitUserId = (ymdOrOptions && typeof ymdOrOptions === 'object')
+      ? parseNumericDbUserId(ymdOrOptions.userId)
+      : null;
+    const fallbackScoreDate = todayBusinessDate(
       tz,
       now instanceof Date ? now : new Date(),
     );
+    let scoreUserId = readNumericDbUserId(user)
+      || explicitUserId
+      || parseNumericDbUserId(wellnessScore?.userId);
     const score = wellnessScore
-      || getDailyWellnessScoreCached(scoreUserId, scoreDate);
+      || getDailyWellnessScoreCached(scoreUserId, fallbackScoreDate);
+    scoreUserId = scoreUserId || parseNumericDbUserId(score?.userId);
+    const rawScoreDate = score?.date ? String(score.date) : '';
+    const scoreDate = /^\d{4}-\d{2}-\d{2}$/.test(rawScoreDate)
+      ? rawScoreDate
+      : fallbackScoreDate;
+    if (score?.shareBaseline && scoreUserId != null) {
+      seedWellnessScoreShareBaseline(scoreUserId, score.shareBaseline);
+    }
+    // Arrow + points vs the member's previous post (same business day).
+    const scoreDelta = resolveWellnessScoreShareDelta(
+      scoreUserId,
+      scoreDate,
+      score?.totalEarned,
+    );
     wellnessScoreLines = formatWellnessScoreWhatsAppNoticeLines(
       score?.totalEarned,
       score?.totalPossible,
+      scoreDelta,
     );
   }
 

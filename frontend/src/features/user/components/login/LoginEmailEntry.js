@@ -18,7 +18,6 @@ import {
   focusInputForKeyboard,
   scheduleFocusInputForKeyboard,
 } from '../../../../shared/utils/focusInputForKeyboard.js';
-import { SMS_OTP_LENGTH } from '../../domain/otpLength';
 
 const Spinner = () => (
   <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -29,8 +28,9 @@ const Spinner = () => (
 
 const LoginEmailEntry = ({
   email, setEmail, onSubmit, loading,
-  countryDial, setCountryDial, errorMessage,
+  countryDial, setCountryDial, errorMessage, successMessage,
   termsAccepted, setTermsAccepted, onOpenTerms, onOpenPrivacy,
+  onForgotPin,
 }) => {
   const inputRef = useRef(null);
   const { supported: contactPickerSupported, picking, pick } = useContactPicker();
@@ -186,7 +186,7 @@ const LoginEmailEntry = ({
           />
         </div>
         <p className="mt-1.5 text-xs text-gray-500">
-          We&apos;ll send a {SMS_OTP_LENGTH}-digit code via SMS to verify your number.
+          Existing users sign in with their 4-digit PIN. New users verify via SMS OTP.
         </p>
       </div>
       <div className="flex items-start gap-2.5">
@@ -242,16 +242,31 @@ const LoginEmailEntry = ({
           </button>
         </div>
       </div>
+      {successMessage && (
+        <p className="text-sm text-green-600 text-center">{successMessage}</p>
+      )}
       {errorMessage && (
         <p className="text-sm text-red-600 text-center">{errorMessage}</p>
       )}
       <button
         type="submit"
         disabled={loading || !email || termsAccepted !== true}
-        className="w-full flex items-center justify-center px-4 xs:px-6 py-3 xs:py-3.5 bg-gradient-to-r from-green-400 to-teal-400 text-white rounded-xl shadow-sm hover:shadow-md hover:from-green-500 hover:to-teal-500 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-400 disabled:opacity-50 min-h-[48px]"
+        className="w-full flex items-center justify-center px-4 xs:px-6 py-3 xs:py-3.5 bg-gradient-to-r from-green-400 to-teal-400 text-white font-medium rounded-xl shadow-sm hover:shadow-md hover:from-green-500 hover:to-teal-500 transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-400 disabled:opacity-50 min-h-[48px]"
       >
-        {loading ? <span className="flex items-center"><Spinner />Sending OTP...</span> : 'Send OTP'}
+        {loading ? <span className="flex items-center"><Spinner />Please wait...</span> : 'Continue'}
       </button>
+      {onForgotPin && (
+        <div className="text-center pt-1">
+          <button
+            type="button"
+            onClick={onForgotPin}
+            disabled={loading}
+            className="text-sm font-medium text-green-600 hover:text-green-700 transition-colors duration-200"
+          >
+            Forgot PIN / Reset PIN?
+          </button>
+        </div>
+      )}
     </form>
   );
 };

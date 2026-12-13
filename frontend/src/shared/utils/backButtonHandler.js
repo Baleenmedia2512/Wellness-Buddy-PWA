@@ -28,7 +28,8 @@ export const initializeBackButton = (goBack, showToast, isMainPage) => {
     }
 
     // If not on main page, always try to navigate back first.
-    if (!isMainPage) {
+    const onMainPage = typeof isMainPage === 'function' ? isMainPage() : isMainPage;
+    if (!onMainPage) {
       goBack();
       return;
     }

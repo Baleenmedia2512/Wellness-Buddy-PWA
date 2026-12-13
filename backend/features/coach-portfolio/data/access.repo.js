@@ -1,5 +1,5 @@
 /**
- * Coach portfolio paid access. Table is ensured on first use.
+ * Coach portfolio paid access. Table is ensured on first use (same pattern as Premium).
  */
 import { getPrisma } from '../../../shared/lib/prisma.js';
 import logger from '../../../shared/lib/logger.js';

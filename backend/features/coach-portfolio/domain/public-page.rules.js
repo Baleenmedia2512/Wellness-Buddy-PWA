@@ -197,17 +197,19 @@ export function buildCoachPageFaqs(page = {}, { heroName = '', basedIn = null } 
     },
     {
       q: 'Is coaching only in person?',
-      a: 'Coaching is both in person and remote.',
+      a: 'No, Coaching is both Offline and Online Available.',
     },
     {
-      q: 'Do I need a special diet plan on day one?',
+      q: 'Do I need any special diet plan on day one before I start?',
       a: 'No.',
     },
     {
-      q: 'Where is my centre?',
+      q: 'Where is the centre?',
       a: placeBit
-        ? `Our centre is at ${placeBit}. Use Map for Exact Location.`
-        : 'Use Map for Exact Location.',
+        ? `The centre is at ${placeBit}. Click here for exact location.`
+        : 'Click here for exact location.',
+      mapCta: true,
+      placeBit,
     },
   ];
 }

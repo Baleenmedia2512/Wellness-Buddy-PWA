@@ -49,16 +49,17 @@ export async function getPublicRatingSummary(submissionId) {
 }
 
 /**
- * Insert or update this visitor's rating for the page.
+ * Insert a visitor's rating once per (SubmissionId, RaterKey).
+ * If this visitor has already rated, does not overwrite and returns alreadyRated: true.
  * @param {{
  *   submissionId: number|string,
  *   publicSlug: string,
  *   raterKey: string,
  *   rating: number,
  * }} input
- * @returns {Promise<{ average: number, count: number, label: string } | null>}
+ * @returns {Promise<{ alreadyRated: boolean, summary: { average: number, count: number, label: string } | null }>}
  */
-export async function upsertPublicRating({
+export async function insertPublicRatingOnce({
   submissionId,
   publicSlug,
   raterKey,
@@ -79,19 +80,16 @@ export async function upsertPublicRating({
     throw Object.assign(new Error('Rating must be 1–5'), { status: 400 });
   }
 
-  await getPrisma().$executeRawUnsafe(
-    `INSERT INTO coach_portfolio_public_ratings_table
+  const affected = await getPrisma().$executeRawUnsafe(
+    `INSERT IGNORE INTO coach_portfolio_public_ratings_table
       (SubmissionId, PublicSlug, Rating, RaterKey)
-     VALUES (?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       Rating = VALUES(Rating),
-       PublicSlug = VALUES(PublicSlug),
-       UpdatedAt = CURRENT_TIMESTAMP`,
+     VALUES (?, ?, ?, ?)`,
     id,
     slug,
     stars,
     key,
   );
 
-  return getPublicRatingSummary(id);
+  const summary = await getPublicRatingSummary(id);
+  return { alreadyRated: Number(affected) === 0, summary };
 }

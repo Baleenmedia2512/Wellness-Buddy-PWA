@@ -55,6 +55,7 @@ import React, {
   useRef,
   useEffect,
   useCallback,
+  useMemo,
   lazy,
   Suspense,
   startTransition,
@@ -216,6 +217,10 @@ import { ManualWatchEntryModal } from "./features/activity";
 import { DuplicateFoodModal } from "./features/nutrition";
 import { UserProfileModal } from "./features/user";
 import { UserProfilePage, ProfilePageErrorBoundary } from "./features/user";
+import PremiumSuccessHost from "./features/payments/components/PremiumSuccessHost";
+import PremiumExpiryBanner from "./features/payments/components/PremiumExpiryBanner";
+import usePremiumStatus from "./features/payments/hooks/usePremiumStatus";
+import { handlePremiumDeepLinkReturn } from "./features/payments/services/premiumStatus";
 import { CompleteProfilePage } from "./features/user";
 import { FieldCollectionHost } from "./features/field-collection";
 import { OnboardingIdentityPage } from "./features/user";
@@ -350,6 +355,11 @@ const MapBusinessNavPage = lazy(() =>
     default: m.MapBusinessNavPage,
   })),
 );
+const RepositoryNavPage = lazy(() =>
+  import("./features/repository").then((m) => ({
+    default: m.RepositoryNavPage,
+  })),
+);
 const CreateEventPage = lazy(() =>
   import("./features/events").then((m) => ({ default: m.CreateEventPage })),
 );
@@ -378,11 +388,42 @@ const ManualEntryPage = lazy(
 const prefetchManualEntryPage = () => {
   void import("./shell/components/ManualEntryPage");
 };
-/** Warm primary nav chunks on idle so Diary / Activity open immediately on tap. */
+/** Warm primary nav chunks on idle so Diary / Activity / Transformation / Repository open immediately on tap. */
+const NAV_PREFETCHERS = {
+  dashboard: () => import("./shell/components/Dashboard"),
+  "activity-report": () => import("./features/activity/components/ActivityReport"),
+  counselling: () => import("./pages/WellnessCounsellingCards"),
+  enrollment: () => import("./pages/WellnessUniversityEnrollment"),
+  "physical-club": () => import("./features/nutrition-centers/components/NutritionCenterRegistration"),
+  testimonials: () => import("./features/testimonials"),
+  reports: () => import("./features/reports"),
+  "paid-features": () => import("./features/coach-portfolio"),
+  "map-business": () => import("./features/gbp-listing"),
+  repository: () => import("./features/repository"),
+  events: () => import("./features/events"),
+  "event-check-in": () => import("./features/events"),
+};
+
+const prefetchedNavKeys = new Set();
+const prefetchNavPage = (pageKey) => {
+  if (!pageKey || prefetchedNavKeys.has(pageKey)) return;
+  const loader = NAV_PREFETCHERS[pageKey];
+  if (!loader) return;
+  prefetchedNavKeys.add(pageKey);
+  void loader();
+};
+
 const prefetchPrimaryNavPages = () => {
-  void import("./shell/components/Dashboard");
-  void import("./features/activity/components/ActivityReport");
-  void import("./features/nutrition/components/NutritionDashboard");
+  prefetchNavPage("dashboard");
+  prefetchNavPage("testimonials");
+  setTimeout(() => {
+    prefetchNavPage("activity-report");
+    prefetchNavPage("repository");
+  }, 350);
+  setTimeout(() => {
+    void import("./features/nutrition/components/NutritionDashboard");
+    prefetchNavPage("reports");
+  }, 700);
 };
 function createCaptureShareToken() {
   if (
@@ -1144,6 +1185,14 @@ function WellnessValleyApp() {
   // DB nav page matrix for current user (null = fail-open / not loaded)
   const [navAccessPages, setNavAccessPages] = useState(null);
   const navAccessPagesRef = useRef(null);
+  const homePremiumUserId =
+    user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const {
+    daysLeft: homePremiumDaysLeft,
+    expiresAtDisplay: homePremiumExpiresAtDisplay,
+    showExpiryWarning: showHomePremiumExpiryWarning,
+    refresh: refreshHomePremiumStatus,
+  } = usePremiumStatus(homePremiumUserId);
 
   // Nutrition centers map state (for all users)
   const [showNutritionCentersMap, setShowNutritionCentersMap] = useState(false);
@@ -1234,6 +1283,7 @@ function WellnessValleyApp() {
   const [showCreateEvent, setShowCreateEvent] = useState(false);
   const [showPaidFeatures, setShowPaidFeatures] = useState(false);
   const [showMapBusiness, setShowMapBusiness] = useState(false);
+  const [showRepository, setShowRepository] = useState(false);
   const [createEventTab, setCreateEventTab] = useState("manage");
   const [eventsInitialTab, setEventsInitialTab] = useState("events");
   const [showEvents, setShowEvents] = useState(false);
@@ -1449,7 +1499,7 @@ function WellnessValleyApp() {
         setActiveOverlayPage("dashboard");
         startTransition(() => setShowDashboard(true));
         setShowProfilePage(false);
-        Session.setCurrentPage("dashboard");
+        Session.setCurrentPage("main");
       } else if (page === "counselling") {
         setActiveOverlayPage("counselling");
         startTransition(() => setShowWellnessCounselling(true));
@@ -1522,6 +1572,14 @@ function WellnessValleyApp() {
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowMapBusiness(true));
+        Session.setCurrentPage("main");
+      } else if (page === "repository") {
+        if (!isFlagEnabled("ff.repository")) return;
+        setActiveOverlayPage("repository");
+        setShowProfilePage(false);
+        setShowAdminConfigSetup(false);
+        setShowWellnessScore(false);
+        startTransition(() => setShowRepository(true));
         Session.setCurrentPage("main");
       } else if (page === "reports" || page === "wellness-score-report") {
         if (
@@ -2060,12 +2118,23 @@ function WellnessValleyApp() {
       // Accept both legacy UUID links and new short-code links.
       return /(?:^wellnessvalley:\/\/share\/)|(?:\/share(?:\/|$))/i.test(url);
     };
+    // Premium website checkout return — suppress camera; status refresh unlocks Premium.
+    const isPremiumReturnUrl = (url) => {
+      if (!url || typeof url !== "string") return false;
+      return /(?:^wellnessvalley:\/\/premium\/)|(?:\/premium\/paid)/i.test(url);
+    };
+    // Email-verified PIN reset return — suppress camera; Login handles the Reset PIN screen.
+    const isPinResetUrl = (url) => {
+      if (!url || typeof url !== "string") return false;
+      return /(?:^wellnessvalley:\/\/auth\/reset-pin)|(?:\/auth\/reset-pin)/i.test(url);
+    };
+
     // Part B n++ early appUrlOpen listener. Fires on cold starts where the OS
     // delivers the intent URL via the event bridge rather than getLaunchUrl().
     let earlyHandle = null;
     nativeLifecycle
       .addAppUrlOpenListener((event) => {
-        if (isShareUrl(event?.url)) {
+        if (isShareUrl(event?.url) || isPremiumReturnUrl(event?.url) || isPinResetUrl(event?.url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
           _pendingDeepLinkUrlRef.current = event?.url || null;
@@ -2087,7 +2156,7 @@ function WellnessValleyApp() {
       .getLaunchUrl()
       .then((url) => {
         clearTimeout(fallbackTimer);
-        if (isShareUrl(url)) {
+        if (isShareUrl(url) || isPremiumReturnUrl(url) || isPinResetUrl(url)) {
           _hasFiredCameraOnLoginRef.current = true;
           _suppressAutoCameraOnDeepLinkRef.current = true;
           _pendingDeepLinkUrlRef.current = url;
@@ -2289,6 +2358,20 @@ function WellnessValleyApp() {
     };
 
     const handleUrl = async (rawUrl) => {
+      if (rawUrl) {
+        const premiumResult = await handlePremiumDeepLinkReturn({
+          userId: user.id,
+          rawUrl,
+          onNotify: (msg) => {
+            if (!cancelled && msg) showToast(msg);
+          },
+        });
+        if (premiumResult?.handled) {
+          _suppressAutoCameraOnDeepLinkRef.current = true;
+          return;
+        }
+      }
+
       const token = extractToken(rawUrl);
       if (!token || seenTokens.has(token)) return;
       _suppressAutoCameraOnDeepLinkRef.current = true;
@@ -2600,6 +2683,7 @@ function WellnessValleyApp() {
   // Also push a history entry so the browser back button can return to Home
   // from a cold-start-restored Dashboard (without this the forward button is
   // immediately disabled and no popstate fires on the first back press).
+  // Always start on Home after a full app close (clear any legacy Diary currentPage).
   useEffect(() => {
     const page = Session.getCurrentPage();
     if (
@@ -2608,14 +2692,7 @@ function WellnessValleyApp() {
       page === "weight-tracking" ||
       page === "weight-insights"
     ) {
-      startTransition(() => {
-        setShowDashboard(true);
-        setActiveOverlayPage("dashboard");
-      });
-      // The popstate effect's replaceState('main') runs first (declared earlier),
-      // so history is [main] at this point. Push 'dashboard' on top so the
-      // browser back button pops to 'main' and fires the popstate handler.
-      window.history.pushState({ wvPage: "dashboard" }, "");
+      Session.setCurrentPage("main");
     }
   }, []);
 
@@ -2666,22 +2743,40 @@ function WellnessValleyApp() {
     window.history.pushState({ wvPage: "manual-entry" }, "");
   }, [showManualEntry, manualEntryPayload]);
 
-  // Initialize back button handler
+  // Initialize back button handler once using refs so tab switches never churn native bridge listeners
+  const backStateRef = useRef({
+    activeOverlayPage: null,
+    showManualEntry: false,
+    isMainPage: true,
+    showMainPage: null,
+    popHistoryToMain: null,
+    showToast: null,
+  });
+  backStateRef.current = {
+    activeOverlayPage,
+    showManualEntry,
+    isMainPage: !activeOverlayPage,
+    showMainPage: () => showMainPage(),
+    popHistoryToMain: () => popHistoryToMain(),
+    showToast,
+  };
+
   useEffect(() => {
     const goBack = () => {
+      const s = backStateRef.current;
       // Classify lock — must not leave via hardware back.
-      if (activeOverlayPage === "manual-entry" || showManualEntry) {
-        showToast("Log and share your photo to continue");
+      if (s.activeOverlayPage === "manual-entry" || s.showManualEntry) {
+        s.showToast?.("Log and share your photo to continue");
         return true;
       }
-      if (!activeOverlayPage) return false;
+      if (!s.activeOverlayPage) return false;
 
       // Keep-alive modules: hide only (stay mounted). Exclusive: close flag.
-      if (activeOverlayPage === "dashboard") {
-        showMainPage();
+      if (s.activeOverlayPage === "dashboard") {
+        s.showMainPage();
         return true;
       }
-      if (activeOverlayPage === "enrollment") {
+      if (s.activeOverlayPage === "enrollment") {
         enrollmentHistoryPushedRef.current = false;
         setActiveOverlayPage(null);
         navHistoryGuardRef.current.resetToMain();
@@ -2690,64 +2785,29 @@ function WellnessValleyApp() {
         Session.setCurrentPage("main");
         return true;
       }
-      if (activeOverlayPage === "activity-time-report") {
+      if (s.activeOverlayPage === "activity-time-report") {
         setShowActivityTimeReport(false);
-      } else if (activeOverlayPage === "admin-config-setup") {
+      } else if (s.activeOverlayPage === "admin-config-setup") {
         setShowAdminConfigSetup(false);
-      } else if (activeOverlayPage === "wellness-score") {
+      } else if (s.activeOverlayPage === "wellness-score") {
         setShowWellnessScore(false);
-      } else if (activeOverlayPage === "profile") {
+      } else if (s.activeOverlayPage === "profile") {
         setShowProfilePage(false);
       }
       // Keep-alive show* flags stay true so state/scroll survive.
       setActiveOverlayPage(null);
       Session.setCurrentPage("main");
-      popHistoryToMain();
+      s.popHistoryToMain();
       return true;
     };
 
     initializeBackButton(
       goBack,
-      showToast,
-      !activeOverlayPage,
-      !showDashboard &&
-      !showWellnessCounselling &&
-      !showUniversityEnrollment &&
-      !showNutritionCentersMap &&
-      !showActivityReport &&
-      !showActivityTimeReport &&
-      !showTestimonials &&
-      !showCreateEvent &&
-      !showPaidFeatures &&
-      !showMapBusiness &&
-      !showEvents &&
-      !showReports &&
-      !showAdminConfigSetup &&
-      !showManualEntry &&
-      !showWellnessScore &&
-      !showProfilePage,
+      (msg) => backStateRef.current.showToast?.(msg),
+      () => backStateRef.current.isMainPage,
     );
     return () => cleanupBackButton();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- showMainPage is useCallback([]) stable; listing it here causes a TDZ crash because it is declared after this effect
-  }, [
-    activeOverlayPage,
-    showManualEntry,
-    showDashboard,
-    showWellnessCounselling,
-    showUniversityEnrollment,
-    showNutritionCentersMap,
-    showActivityReport,
-    showActivityTimeReport,
-    showTestimonials,
-    showBroadcast,
-    showCreateEvent,
-    showEvents,
-    showReports,
-    showAdminConfigSetup,
-    showManualEntry,
-    showWellnessScore,
-    showProfilePage,
-  ]);
+  }, []);
 
   const [saveLoading, setSaveLoading] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -2972,7 +3032,7 @@ function WellnessValleyApp() {
         // No tabVisitKey bump: remounts reset scroll/search; keep-alive preserves state.
         setShowDashboard(true);
         setActiveOverlayPage("dashboard");
-        Session.setCurrentPage("dashboard");
+        Session.setCurrentPage("main");
         navHistoryGuardRef.current.beginOpenPage("dashboard");
         // Push a browser history entry so the native back button can return to home.
         window.history.pushState({ wvPage: "dashboard" }, "");
@@ -3077,13 +3137,6 @@ function WellnessValleyApp() {
         // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
         setActiveOverlayPage(null);
         setShowActivityTimeReport(false);
-        setShowTestimonials(false);
-        setShowEvents(false);
-        setShowBroadcast(false);
-        setShowCreateEvent(false);
-        setShowPaidFeatures(false);
-        setShowMapBusiness(false);
-        setShowReports(false);
         setShowAdminConfigSetup(false);
         setShowManualEntry(false);
         setManualEntryPayload(null);
@@ -3124,7 +3177,7 @@ function WellnessValleyApp() {
           // Replace history so back still → Home. No tabVisitKey bump (preserves scroll).
           navHistoryGuardRef.current.beginOpenPage("dashboard");
           window.history.replaceState({ wvPage: "dashboard" }, "");
-          Session.setCurrentPage("dashboard");
+          Session.setCurrentPage("main");
           setShowDashboard(true);
           setActiveOverlayPage("dashboard");
         } else {
@@ -3134,16 +3187,9 @@ function WellnessValleyApp() {
       }
 
       // For counselling / enrollment / physical-club / activity-report / etc:
-      // Close exclusive overlays only. Keep-alive tabs stay mounted under display:none.
+      // Close exclusive overlays only. Keep-alive tabs stay mounted so switching back is instant.
       // Replace history when switching tabs; push when opening from Home.
       setShowActivityTimeReport(false);
-      setShowTestimonials(false);
-      setShowEvents(false);
-      setShowBroadcast(false);
-      setShowCreateEvent(false);
-      setShowPaidFeatures(false);
-      setShowMapBusiness(false);
-      setShowReports(false);
       setShowAdminConfigSetup(false);
       setShowManualEntry(false);
       setManualEntryPayload(null);
@@ -3238,6 +3284,12 @@ function WellnessValleyApp() {
             setActiveOverlayPage("map-business");
           }
           break;
+        case "repository":
+          if (isFlagEnabled("ff.repository")) {
+            setShowRepository(true);
+            setActiveOverlayPage("repository");
+          }
+          break;
         case "reports":
           if (
             isFlagEnabled("ff.reports-module") &&
@@ -3291,10 +3343,8 @@ function WellnessValleyApp() {
           }
           break;
         case "manual-entry":
-          startTransition(() => {
-            setShowManualEntry(true);
-            setActiveOverlayPage("manual-entry");
-          });
+          setShowManualEntry(true);
+          setActiveOverlayPage("manual-entry");
           break;
         default:
           break;
@@ -3303,6 +3353,30 @@ function WellnessValleyApp() {
     },
     [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus, popHistoryToMain],
   );
+
+  const handleBcmCardSaved = useCallback(() => {
+    setHeaderProfileKey((k) => k + 1);
+    setBmrUpdateKey((k) => k + 1);
+  }, []);
+
+  const headerNavCallbacks = useMemo(() => ({
+    onShowHome: () => navigateTo("home"),
+    onShowEvents: () => navigateTo("events"),
+    onShowBackgroundHistory: () => navigateTo("dashboard"),
+    onShowWellnessEnrollment: () => navigateTo("enrollment"),
+    onShowWellnessCounselling: () => navigateTo("counselling"),
+    onShowNutritionCentersMap: () => navigateTo("physical-club"),
+    onShowActivityReport: () => navigateTo("activity-report"),
+    onShowTestimonials: () => navigateTo("testimonials"),
+    onShowBroadcast: () => navigateTo("broadcast"),
+    onShowCreateEvent: () => navigateTo("create-event"),
+    onShowPaidFeatures: () => navigateTo("paid-features"),
+    onShowMapBusiness: () => navigateTo("map-business"),
+    onShowRepository: () => navigateTo("repository"),
+    onShowEventCheckIn: () => navigateTo("event-check-in"),
+    onShowReports: () => navigateTo("reports"),
+    onOpenProfile: () => navigateTo("profile"),
+  }), [navigateTo]);
 
   // Warm primary nav chunks (Diary, Activity, Nutrition) during idle time once signed in
   // so first tab taps open immediately without waiting on a blank Suspense fallback.
@@ -5276,7 +5350,27 @@ function WellnessValleyApp() {
     setError,
     refreshIdealWeight,
     onLocationPermissionNeeded: () => setMediaPermissionNeeded("location"),
+    onWeightSaved: () => {
+      // Weight save updates latestWeight — drop stale profile so Header badge
+      // + Profile current weight re-fetch the new value.
+      clearProfileCache({
+        email: user?.email || Session.getUserEmail() || undefined,
+        userId: user?.id || user?.UserId || user?.userId || Session.getDbUserId() || undefined,
+      });
+      setHeaderProfileKey((k) => k + 1);
+    },
   });
+
+  // lastWeight from useWeightCapture is { value, unit, date } (or null).
+  const lastWeightKg = (() => {
+    if (lastWeight == null || lastWeight === '') return null;
+    if (typeof lastWeight === 'object' && lastWeight.value != null) {
+      const n = Number(lastWeight.value);
+      return Number.isFinite(n) ? n : null;
+    }
+    const n = Number(lastWeight);
+    return Number.isFinite(n) ? n : null;
+  })();
 
   // Ref-sync: keep weightResultRef current so mount-only resume listener can
   // read the latest value without stale closure.
@@ -7029,36 +7123,41 @@ function WellnessValleyApp() {
     let capturePersisted = false;
 
     // ? ANDROID PERFORMANCE: Use async FileReader for non-blocking operation
+    let instantBlobUrl = null;
     try {
       const readStart = Date.now();
-      const imageBase64 = await readPromise;
-      debugLog(`?? [PERF] File reading: ${Date.now() - readStart}ms`);
+      // On web upload, paint immediately with an object URL instead of blocking
+      // on FileReader.readAsDataURL for multi-MB photos.
+      if (!previewDataUrl && file && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        instantBlobUrl = URL.createObjectURL(file);
+      }
+      const initialPreview = previewDataUrl || instantBlobUrl || (await readPromise);
 
       // Open Manual Log immediately with the raw preview — do not wait for
-      // compress / account status / POST. Compression + upload continue below.
-      setImagePreview(imageBase64);
+      // FileReader / compress / account status / POST. Compression + upload continue below.
+      setImagePreview(initialPreview);
       setLoading(false);
       setLoadingState(null);
-      processedImageRef.current = imageBase64;
+      processedImageRef.current = initialPreview;
       foodCaptureIdRef.current = null;
       setFoodShareUrl(null);
       setDashboardInitialDate(null);
       imageProcessingInProgress.current = false;
 
       debugLog(
-        `?? [PERF] Opening Manual Entry ASAP (+${Date.now() - perfStart}ms) — compress + capture POST in background`,
+        `?? [PERF] Opening Manual Entry ASAP (+${Date.now() - perfStart}ms) — read + compress + capture POST in background`,
       );
 
       manualEntrySessionRef.current = {
         clientKey: instantToken,
         abandoned: false,
       };
-      // Open classify sync so Android paints the photo immediately.
+      // Open classify sync so Android/web paints the photo immediately.
       // Chunk is prefetched above; Suspense only flashes if the import is still pending.
       setManualEntryPayload({
         clientKey: instantToken,
         captureId: null,
-        imageBase64,
+        imageBase64: initialPreview,
         userId: user?.id ?? null,
       });
       showManualEntryRef.current = true;
@@ -7066,9 +7165,16 @@ function WellnessValleyApp() {
       navHistoryGuardRef.current.beginOpenPage("manual-entry");
       window.history.pushState({ wvPage: "manual-entry" }, "");
 
+      const imageBase64 = previewDataUrl ? previewDataUrl : await readPromise;
+      debugLog(`?? [PERF] File reading: ${Date.now() - readStart}ms`);
+
       // Soft account gate — if inactive, close classify and stop upload.
       const isActive = await statusPromise;
       if (!isActive) {
+        if (instantBlobUrl) {
+          URL.revokeObjectURL(instantBlobUrl);
+          instantBlobUrl = null;
+        }
         showManualEntryRef.current = false;
         setShowManualEntry(false);
         setManualEntryPayload(null);
@@ -7112,6 +7218,18 @@ function WellnessValleyApp() {
         });
       } else {
         debugLog(`?? [PERF] Compression skipped (fallback to original)`);
+        if (instantBlobUrl) {
+          setImagePreview(imageBase64);
+          processedImageRef.current = imageBase64;
+          setManualEntryPayload((prev) => {
+            if (!prev || prev.clientKey !== instantToken) return prev;
+            return { ...prev, imageBase64 };
+          });
+        }
+      }
+      if (instantBlobUrl) {
+        URL.revokeObjectURL(instantBlobUrl);
+        instantBlobUrl = null;
       }
 
       // Offline: queue the image locally and exit.
@@ -7550,6 +7668,7 @@ function WellnessValleyApp() {
     setShowCreateEvent(false);
     setShowPaidFeatures(false);
     setShowMapBusiness(false);
+    setShowRepository(false);
     setShowReports(false);
     setShowProfilePage(false);
     setShowManualEntry(false);
@@ -7961,6 +8080,9 @@ function WellnessValleyApp() {
       // ? Set React gate FIRST ? this immediately shows Login screen
       // and blocks any Firebase re-auth callbacks from re-logging in
       setForceLoggedOut(true);
+      if (typeof document !== 'undefined') {
+        document.documentElement.classList.remove('premium-theme');
+      }
 
       // Clear the fresh sign-in flag immediately to prevent re-login issues
       sessionStorage.removeItem("freshGoogleSignIn");
@@ -8548,26 +8670,13 @@ function WellnessValleyApp() {
     user,
     userRole,
     allowedPages: navAccessPages,
-    onShowHome: () => navigateTo("home"),
-    onShowEvents: () => navigateTo("events"),
-    onShowBackgroundHistory: () => navigateTo("dashboard"),
-    onShowWellnessEnrollment: () => navigateTo("enrollment"),
-    onShowWellnessCounselling: () => navigateTo("counselling"),
-    onShowNutritionCentersMap: () => navigateTo("physical-club"),
-    onShowActivityReport: () => navigateTo("activity-report"),
-    onShowTestimonials: () => navigateTo("testimonials"),
-    onShowBroadcast: () => navigateTo("broadcast"),
-    onShowCreateEvent: () => navigateTo("create-event"),
-    onShowPaidFeatures: () => navigateTo("paid-features"),
-    onShowMapBusiness: () => navigateTo("map-business"),
-    onShowEventCheckIn: () => navigateTo("event-check-in"),
-    onShowReports: () => navigateTo("reports"),
-    onOpenProfile: () => navigateTo("profile"),
+    ...headerNavCallbacks,
     profileKey: headerProfileKey,
+    currentWeightKg: lastWeightKg != null ? lastWeightKg : undefined,
     isIdealWeight:
-      lastWeight && idealWeight
-        ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-          Number(lastWeight) <= idealWeight.value + 0.5
+      lastWeightKg != null && idealWeight
+        ? lastWeightKg >= idealWeight.min - 0.5 &&
+        lastWeightKg <= idealWeight.value + 0.5
         : undefined,
   };
 
@@ -8579,7 +8688,6 @@ function WellnessValleyApp() {
     exclusiveOverlay = (
       <div className="ios-full-page bg-gray-50">
         <Header
-          navOnly
           {...sharedHeaderNavProps}
           activePage={null}
         />
@@ -8589,6 +8697,7 @@ function WellnessValleyApp() {
               user={user}
               userRole={userRole}
               allowedPages={navAccessPages}
+              refreshKey={headerProfileKey}
               onBack={() => navigateTo("home")}
               onSignOut={handleSignOut}
               onProfileUpdate={(profileData) => {
@@ -8771,11 +8880,8 @@ function WellnessValleyApp() {
               user={user}
               tabVisitKey={tabVisitKeys.counselling ?? 0}
               refreshKey={bodyParamsRefreshKey}
-              onCardSaved={() => {
-                setHeaderProfileKey((k) => k + 1);
-                setBmrUpdateKey((k) => k + 1);
-              }}
-              onBack={() => navigateTo("home")}
+              onCardSaved={handleBcmCardSaved}
+              onBack={headerNavCallbacks.onShowHome}
             />
           </Suspense>
         </div>
@@ -8945,7 +9051,7 @@ function WellnessValleyApp() {
               }}
               userRole={userRole}
               tabVisitKey={tabVisitKeys.testimonials ?? 0}
-              onBack={() => navigateTo("home")}
+              onBack={headerNavCallbacks.onShowHome}
             />
           </Suspense>
         </div>
@@ -9060,6 +9166,29 @@ function WellnessValleyApp() {
             <MapBusinessNavPage
               userId={user?.id || user?.UserId || user?.userId || null}
               onClose={() => navigateTo("home")}
+            />
+          </Suspense>
+        </div>
+      </KeepAlivePanel>,
+    );
+  }
+
+  if (showRepository && isFlagEnabled("ff.repository")) {
+    keepAlivePanels.push(
+      <KeepAlivePanel
+        key="ka-repository"
+        pageId="repository"
+        activeOverlayPage={activeOverlayPage}
+        className="ios-full-page bg-gray-50"
+      >
+        <Header {...sharedHeaderNavProps} activePage="repository" />
+        <div className="ios-scroll-body">
+          <Suspense
+            fallback={<LoadingSpinner message="Loading Library..." />}
+          >
+            <RepositoryNavPage
+              userId={user?.id || user?.UserId || user?.userId || null}
+              allowedPages={navAccessPages}
             />
           </Suspense>
         </div>
@@ -9585,10 +9714,11 @@ function WellnessValleyApp() {
                 navigateTo("profile");
               }}
               profileKey={headerProfileKey}
+              currentWeightKg={lastWeightKg != null ? lastWeightKg : undefined}
               isIdealWeight={
-                lastWeight && idealWeight
-                  ? Number(lastWeight) >= idealWeight.min - 0.5 &&
-                  Number(lastWeight) <= idealWeight.value + 0.5
+                lastWeightKg != null && idealWeight
+                  ? lastWeightKg >= idealWeight.min - 0.5 &&
+                  lastWeightKg <= idealWeight.value + 0.5
                   : undefined
               }
               // manualModeActive={manualModeActive}   // AI TOGGLE DISABLED
@@ -9769,6 +9899,15 @@ function WellnessValleyApp() {
                           navigateTo("events");
                         }}
                       />
+                      {showHomePremiumExpiryWarning ? (
+                        <PremiumExpiryBanner
+                          daysLeft={homePremiumDaysLeft}
+                          expiresAtDisplay={homePremiumExpiresAtDisplay}
+                          userId={homePremiumUserId}
+                          onPremiumCheck={refreshHomePremiumStatus}
+                          allowedPages={navAccessPages}
+                        />
+                      ) : null}
                       <DetoxDayReminder user={user} />
                     </div>
                   </div>
@@ -10063,6 +10202,7 @@ function WellnessValleyApp() {
                         ""
                       }
                       viewerName={savedUserName}
+                      userRole={userRole}
                     />
                   )}
                   <WeightLossLeaderboard
@@ -10074,6 +10214,7 @@ function WellnessValleyApp() {
                     email={
                       user?.email || user?.Email || Session.getUserEmail() || ""
                     }
+                    userRole={userRole}
                   />
                 </div>
 
@@ -11163,6 +11304,9 @@ function WellnessValleyApp() {
           </div>
         </LocationGuard>
       </div>
+      <PremiumSuccessHost
+        userId={user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null}
+      />
       {keepAlivePanels}
       {exclusiveOverlay}
     </>

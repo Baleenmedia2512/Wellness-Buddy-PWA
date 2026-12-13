@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Activity Report Repository
  * Fetches activity records and member details for downline users
  */
@@ -8,10 +8,10 @@ import { isExemptedBeverageOnly, isNonMealNutritionOnly, isExemptedFood, extract
 import { applyDateRangeFilterWidened } from '../../shared/lib/datetime/applyDayFilter.js';
 import {
   IANA_IST,
-  filterRowsByCalendarDateRange,
   timestampToCalendarYmd,
 } from '../../shared/lib/datetime/index.js';
 import {
+  filterActivityRowsByCalendarDateRange,
   filterFoodRowsByCalendarDateRange,
   normalizeActivityCreatedAt,
   resolveFoodTimestamp,
@@ -186,7 +186,7 @@ export async function fetchWeightRecords(userIds, startDate, endDate, timezoneIa
     return query;
   });
 
-  return filterRowsByCalendarDateRange(data, startDate, endDate, timezoneIana, 'CreatedAt');
+  return filterActivityRowsByCalendarDateRange(data, startDate, endDate, timezoneIana, 'CreatedAt');
 }
 
 /**
@@ -273,7 +273,7 @@ export async function fetchEducationRecords(userIds, startDate, endDate, timezon
     const topic = String(log.Topic || '');
     return !topic.startsWith('Calories Burned:');
   });
-  return filterRowsByCalendarDateRange(filtered, startDate, endDate, timezoneIana, 'CreatedAt');
+  return filterActivityRowsByCalendarDateRange(filtered, startDate, endDate, timezoneIana, 'CreatedAt');
 }
 
 /**
@@ -290,14 +290,14 @@ export async function fetchWatchCalorieRecords(userIds, startDate, endDate, time
       .from('education_logs_table')
       .select('"UserId", "Topic", "CreatedAt", center_name, nutrition_center_id, "City", "Village"')
       .in('"UserId"', chunk)
-      .or('"IsDeleted".is.null,IsDeleted.eq.0')
+      .or('"IsDeleted".is.null,"IsDeleted".eq.0')
       .ilike('"Topic"', 'Calories Burned:%')
       .order('"CreatedAt"', { ascending: false });
     query = applyDateRangeFilterWidened(query, '"CreatedAt"', startDate, endDate, timezoneIana);
     return query;
   });
 
-  return filterRowsByCalendarDateRange(data, startDate, endDate, timezoneIana, 'CreatedAt');
+  return filterActivityRowsByCalendarDateRange(data, startDate, endDate, timezoneIana, 'CreatedAt');
 }
 
 /**
@@ -403,7 +403,7 @@ export async function fetchStepRecords(userIds, startDate, endDate, timezoneIana
     return query;
   });
 
-  return filterRowsByCalendarDateRange(data, startDate, endDate, timezoneIana, 'CreatedAt');
+  return filterActivityRowsByCalendarDateRange(data, startDate, endDate, timezoneIana, 'CreatedAt');
 }
 
 /**
