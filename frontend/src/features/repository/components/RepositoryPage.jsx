@@ -28,6 +28,7 @@ import {
   formatShortDate,
   hasRepositoryListChanged,
   isRepositoryLink,
+  matchRepositoryNameSuggestions,
   mergeUploadedRepositoryFile,
   previewKindForExtension,
   removeDeletedRepositoryFile,
@@ -97,6 +98,9 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
   const [downloadingId, setDownloadingId] = useState(null);
   const [downloadNotice, setDownloadNotice] = useState(null);
   const [syncNotice, setSyncNotice] = useState('');
+  const [focusedFileId, setFocusedFileId] = useState(null);
+  /** After autocomplete select: list shows only this file until search is cleared. */
+  const [selectedOnlyFile, setSelectedOnlyFile] = useState(null);
 
   const filesRef = useRef([]);
   filesRef.current = files;
@@ -107,6 +111,8 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
   const syncInFlightRef = useRef(false);
   const suggestRequestIdRef = useRef(0);
   const suppressSuggestRef = useRef(false);
+  const searchInputRef = useRef(null);
+  const fileCardRefs = useRef(new Map());
 
   const canUpload = Boolean(meta?.canUpload);
   const uploadEligible = Boolean(meta?.uploadEligible ?? meta?.canUpload);
@@ -116,12 +122,23 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     needsUploadEntitlement || uploadGateOpen ? userId : null,
   );
 
+  const visibleFiles = selectedOnlyFile ? [selectedOnlyFile] : files;
+  const selectionActive = Boolean(selectedOnlyFile);
+
   // Debounced name-only autocomplete — does not reload the document list.
   useEffect(() => {
     const q = searchInput.trim();
     if (suppressSuggestRef.current) {
       suppressSuggestRef.current = false;
       setSuggestLoading(false);
+      return undefined;
+    }
+    // While a single selected document is pinned, do not keep suggesting.
+    if (selectedOnlyFile) {
+      setSuggestions([]);
+      setSuggestLoading(false);
+      setHighlightedIndex(-1);
+      setSuggestOpen(false);
       return undefined;
     }
     if (userId == null || !q) {
@@ -131,19 +148,28 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       return undefined;
     }
 
+    // Instant matches from the already-loaded page (e.g. CLEANSING for "CL").
+    const localRows = matchRepositoryNameSuggestions(filesRef.current, q);
+    setSuggestions(localRows);
+    setHighlightedIndex(localRows.length > 0 ? 0 : -1);
+    setSuggestOpen(true);
     setSuggestLoading(true);
+
     const requestId = ++suggestRequestIdRef.current;
     const timer = setTimeout(async () => {
       try {
         const rows = await fetchRepositorySuggestions(userId, q);
         if (requestId !== suggestRequestIdRef.current) return;
-        setSuggestions(rows);
-        setHighlightedIndex(rows.length > 0 ? 0 : -1);
+        // Prefer server rows; keep local matches if the API returned nothing
+        // but we already see name hits on the current page.
+        const next = rows.length > 0 ? rows : localRows;
+        setSuggestions(next);
+        setHighlightedIndex(next.length > 0 ? 0 : -1);
         setSuggestOpen(true);
       } catch {
         if (requestId !== suggestRequestIdRef.current) return;
-        setSuggestions([]);
-        setHighlightedIndex(-1);
+        setSuggestions(localRows);
+        setHighlightedIndex(localRows.length > 0 ? 0 : -1);
       } finally {
         if (requestId === suggestRequestIdRef.current) {
           setSuggestLoading(false);
@@ -154,7 +180,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     return () => {
       clearTimeout(timer);
     };
-  }, [userId, searchInput]);
+  }, [userId, searchInput, selectedOnlyFile]);
 
   const load = useCallback(async ({ silent = false, manual = false } = {}) => {
     if (userId == null) return;
@@ -444,6 +470,15 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     setSuggestions([]);
   }, []);
 
+  const clearDocumentSelection = useCallback(() => {
+    setSelectedOnlyFile(null);
+    setFocusedFileId(null);
+    setSearchInput('');
+    setSuggestOpen(false);
+    setHighlightedIndex(-1);
+    setSuggestions([]);
+  }, []);
+
   const handleDelete = async (file) => {
     if (!file?.canDelete) return;
     const ok = window.confirm(`Delete "${file.originalFileName}"? This cannot be undone.`);
@@ -452,6 +487,9 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       const res = await deleteRepositoryFile({ userId, fileId: file.id });
       const remaining = removeDeletedRepositoryFile(files, file.id);
       setFiles(remaining);
+      if (selectedOnlyFile && Number(selectedOnlyFile.id) === Number(file.id)) {
+        clearDocumentSelection();
+      }
       if (res?.data?.usedBytes != null) {
         setMeta((prev) => (prev ? { ...prev, usedBytes: res.data.usedBytes } : prev));
       }
@@ -492,8 +530,36 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     }
   };
 
+  const blurSearchInput = useCallback(() => {
+    try {
+      searchInputRef.current?.blur();
+      if (typeof document !== 'undefined' && document.activeElement?.blur) {
+        document.activeElement.blur();
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const scrollFileIntoView = useCallback((fileId) => {
+    const id = Number(fileId);
+    if (!Number.isFinite(id)) return;
+    const node = fileCardRefs.current.get(id);
+    if (!node?.scrollIntoView) return;
+    window.setTimeout(() => {
+      try {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch {
+        node.scrollIntoView();
+      }
+    }, 50);
+  }, []);
+
   const openSelectedFile = async (file) => {
     if (!file) return;
+    blurSearchInput();
+    setFocusedFileId(Number(file.id) || null);
+    scrollFileIntoView(file.id);
     if (isRepositoryLink(file)) {
       await handleOpenLink(file);
       return;
@@ -516,16 +582,23 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     suggestRequestIdRef.current += 1;
     suppressSuggestRef.current = true;
     clearSuggestUi();
-    setSearchInput(suggestion.originalFileName || '');
+    blurSearchInput();
     setSuggestLoading(true);
+    setError('');
     try {
-      const file = await fetchRepositoryItem(userId, suggestion.id);
+      const fromList = filesRef.current.find((f) => Number(f.id) === Number(suggestion.id));
+      const file = fromList || await fetchRepositoryItem(userId, suggestion.id);
       if (!file) {
+        setSearchInput(suggestion.originalFileName || '');
         setError('Document not found');
         return;
       }
+      // Pin only this document in the list; open preview.
+      setSelectedOnlyFile(file);
+      setSearchInput(file.originalFileName || suggestion.originalFileName || '');
       await openSelectedFile(file);
     } catch (err) {
+      setSearchInput(suggestion.originalFileName || '');
       setError(err?.message || 'Could not open document');
     } finally {
       setSuggestLoading(false);
@@ -533,10 +606,43 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
   };
 
   const handleSearchKeyDown = (event) => {
-    if (!suggestOpen || suggestions.length === 0) {
-      if (event.key === 'Escape') clearSuggestUi();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (selectionActive) {
+        clearDocumentSelection();
+        return;
+      }
+      clearSuggestUi();
       return;
     }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (suggestOpen && suggestions.length > 0) {
+        const selected = suggestions[highlightedIndex] || suggestions[0];
+        if (selected) void handleSelectSuggestion(selected);
+        return;
+      }
+      // Keyboard "search" with dropdown closed: open exact / best name match from loaded files.
+      const q = searchInput.trim().toLowerCase();
+      if (!q) return;
+      const exact = filesRef.current.find(
+        (f) => String(f.originalFileName || '').trim().toLowerCase() === q,
+      );
+      const partial = exact || filesRef.current.find(
+        (f) => String(f.originalFileName || '').toLowerCase().includes(q),
+      );
+      if (partial) {
+        setSelectedOnlyFile(partial);
+        setSearchInput(partial.originalFileName || '');
+        clearSuggestUi();
+        void openSelectedFile(partial);
+      }
+      return;
+    }
+
+    if (!suggestOpen || suggestions.length === 0) return;
+
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       setHighlightedIndex((prev) => (prev + 1) % suggestions.length);
@@ -545,17 +651,6 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       setHighlightedIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const selected = suggestions[highlightedIndex] || suggestions[0];
-      if (selected) void handleSelectSuggestion(selected);
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      clearSuggestUi();
     }
   };
 
@@ -621,20 +716,40 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
 
       <div className="mb-3 space-y-2">
         <RepositorySearchAutocomplete
+          inputRef={searchInputRef}
           value={searchInput}
           onChange={(next) => {
             setSearchInput(next);
+            setFocusedFileId(null);
+            // Typing again leaves single-document mode and restores full list.
+            if (selectedOnlyFile) {
+              setSelectedOnlyFile(null);
+            }
             setSuggestOpen(true);
           }}
           suggestions={suggestions}
           loading={suggestLoading}
-          isOpen={suggestOpen}
+          isOpen={suggestOpen && !selectionActive}
           onOpenChange={setSuggestOpen}
           highlightedIndex={highlightedIndex}
           onHighlightChange={setHighlightedIndex}
           onSelectSuggestion={handleSelectSuggestion}
           onKeyDown={handleSearchKeyDown}
         />
+        {selectionActive ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-100 bg-teal-50 px-3 py-2">
+            <p className="min-w-0 truncate text-xs font-medium text-teal-900">
+              Showing selected document only
+            </p>
+            <button
+              type="button"
+              onClick={clearDocumentSelection}
+              className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 shadow-sm ring-1 ring-teal-200"
+            >
+              Show all
+            </button>
+          </div>
+        ) : null}
         <div className="flex gap-2">
           <select
             value={extension}
@@ -690,22 +805,33 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
         </p>
       ) : null}
 
-      {loading ? (
+      {loading && !selectionActive ? (
         <p className="py-10 text-center text-sm text-slate-500">Loading files…</p>
-      ) : files.length === 0 ? (
+      ) : visibleFiles.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">
           No files or links yet.
         </p>
       ) : (
         <div className="space-y-3">
-          {files.map((file) => {
+          {visibleFiles.map((file) => {
             const subtitle = `${formatShortDate(file.createdAt)} · ${file.ownerName || `User ${file.ownerUserId}`}`;
+            const isFocused = Number(focusedFileId) === Number(file.id);
+            const focusClass = isFocused
+              ? 'ring-2 ring-teal-500 border-teal-400'
+              : 'border-slate-200';
+            const setCardRef = (node) => {
+              const id = Number(file.id);
+              if (!Number.isFinite(id)) return;
+              if (node) fileCardRefs.current.set(id, node);
+              else fileCardRefs.current.delete(id);
+            };
 
             if (isRepositoryLink(file)) {
               const host = repositoryLinkHost(file.externalUrl);
               return (
                 <article
                   key={file.id}
+                  ref={setCardRef}
                   role="button"
                   tabIndex={0}
                   onClick={() => handleOpenLink(file)}
@@ -715,7 +841,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
                       handleOpenLink(file);
                     }
                   }}
-                  className="cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-colors hover:border-teal-200 hover:bg-teal-50/30 active:bg-teal-50/50"
+                  className={`cursor-pointer overflow-hidden rounded-2xl border bg-white shadow-sm transition-colors hover:border-teal-200 hover:bg-teal-50/30 active:bg-teal-50/50 ${focusClass}`}
                   aria-label={`Open link ${file.originalFileName || host || ''}`.trim()}
                 >
                   <div className="flex items-start gap-3 px-4 pt-4">
@@ -786,71 +912,76 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
             };
 
             return (
-              <FileAttachmentPreview
+              <div
                 key={file.id}
-                file={file}
-                cacheKey={`repo-${userId}-${file.id}-${file.fileSizeBytes || 0}`}
-                streamUrl={streamUrl}
-                metaSubtitle={subtitle}
-                fetchPreviewBytes={(meta) =>
-                  fetchRepositoryPreview({
-                    userId,
-                    fileId: file.id,
-                    kind: meta.category === 'spreadsheet' ? 'sheet' : meta.category,
-                    extension: meta.extension,
-                  })
-                }
-                onOpen={handleOpenAttachment}
-                onDownload={handleDownload}
-                actions={
-                  <>
-                    {canPreview ? (
+                ref={setCardRef}
+                className={`rounded-2xl ${isFocused ? 'ring-2 ring-teal-500' : ''}`}
+              >
+                <FileAttachmentPreview
+                  file={file}
+                  cacheKey={`repo-${userId}-${file.id}-${file.fileSizeBytes || 0}`}
+                  streamUrl={streamUrl}
+                  metaSubtitle={subtitle}
+                  fetchPreviewBytes={(meta) =>
+                    fetchRepositoryPreview({
+                      userId,
+                      fileId: file.id,
+                      kind: meta.category === 'spreadsheet' ? 'sheet' : meta.category,
+                      extension: meta.extension,
+                    })
+                  }
+                  onOpen={handleOpenAttachment}
+                  onDownload={handleDownload}
+                  actions={
+                    <>
+                      {canPreview ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAttachment(file, {
+                            category: previewKindForExtension(file.extension, file.mimeType),
+                          })}
+                          title="View"
+                          aria-label="View"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                        >
+                          <Eye className="h-5 w-5" strokeWidth={2.25} />
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        onClick={() => handleOpenAttachment(file, {
-                          category: previewKindForExtension(file.extension, file.mimeType),
-                        })}
-                        title="View"
-                        aria-label="View"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                        disabled={downloadingId === file.id}
+                        onClick={() => handleDownload(file)}
+                        title={downloadingId === file.id ? 'Downloading…' : 'Download'}
+                        aria-label={downloadingId === file.id ? 'Downloading' : 'Download'}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 shadow-sm hover:bg-teal-100 disabled:opacity-60"
                       >
-                        <Eye className="h-5 w-5" strokeWidth={2.25} />
+                        {downloadingId === file.id ? (
+                          <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.25} />
+                        ) : (
+                          <Download className="h-5 w-5" strokeWidth={2.25} />
+                        )}
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={downloadingId === file.id}
-                      onClick={() => handleDownload(file)}
-                      title={downloadingId === file.id ? 'Downloading…' : 'Download'}
-                      aria-label={downloadingId === file.id ? 'Downloading' : 'Download'}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 shadow-sm hover:bg-teal-100 disabled:opacity-60"
-                    >
-                      {downloadingId === file.id ? (
-                        <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.25} />
-                      ) : (
-                        <Download className="h-5 w-5" strokeWidth={2.25} />
-                      )}
-                    </button>
-                    {file.canDelete ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(file)}
-                        title="Delete"
-                        aria-label="Delete"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 shadow-sm hover:bg-red-100"
-                      >
-                        <Trash2 className="h-5 w-5" strokeWidth={2.25} />
-                      </button>
-                    ) : null}
-                  </>
-                }
-              />
+                      {file.canDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(file)}
+                          title="Delete"
+                          aria-label="Delete"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 shadow-sm hover:bg-red-100"
+                        >
+                          <Trash2 className="h-5 w-5" strokeWidth={2.25} />
+                        </button>
+                      ) : null}
+                    </>
+                  }
+                />
+              </div>
             );
           })}
         </div>
       )}
 
-      {!loading && pagination.total > 0 ? (
+      {!loading && !selectionActive && pagination.total > 0 ? (
         <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5">
           <p className="text-xs text-slate-600">
             {(() => {

@@ -16,8 +16,12 @@ export default function RepositorySearchAutocomplete({
   onHighlightChange,
   onSelectSuggestion,
   onKeyDown,
+  inputRef: inputRefProp,
 }) {
   const containerRef = useRef(null);
+  const localInputRef = useRef(null);
+  const inputRef = inputRefProp || localInputRef;
+  const selectingRef = useRef(false);
   const listId = 'repository-search-suggestions';
   const hasQuery = String(value || '').trim().length > 0;
   const showList = isOpen && hasQuery;
@@ -29,20 +33,38 @@ export default function RepositorySearchAutocomplete({
         onHighlightChange?.(-1);
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [onOpenChange, onHighlightChange]);
+
+  const selectRow = (row) => {
+    if (!row || selectingRef.current) return;
+    selectingRef.current = true;
+    // Dismiss mobile keyboard so the opened document is visible.
+    try {
+      inputRef.current?.blur();
+    } catch {
+      /* ignore */
+    }
+    onOpenChange?.(false);
+    onSelectSuggestion?.(row);
+    window.setTimeout(() => {
+      selectingRef.current = false;
+    }, 500);
+  };
 
   return (
     <div ref={containerRef} className="relative">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       <input
+        ref={inputRef}
         value={value}
         onChange={(e) => onChange?.(e.target.value)}
         onFocus={() => onOpenChange?.(true)}
         onKeyDown={onKeyDown}
         placeholder="Search document name"
         autoComplete="off"
+        enterKeyHint="search"
         aria-label="Search document name"
         aria-autocomplete="list"
         aria-expanded={showList}
@@ -76,9 +98,16 @@ export default function RepositorySearchAutocomplete({
                 <button
                   type="button"
                   onMouseEnter={() => onHighlightChange?.(index)}
-                  onMouseDown={(event) => {
+                  onPointerDown={(event) => {
+                    // preventDefault keeps focus from fighting the open action on mobile.
                     event.preventDefault();
-                    onSelectSuggestion?.(row);
+                    event.stopPropagation();
+                    selectRow(row);
+                  }}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    selectRow(row);
                   }}
                   className={`w-full truncate px-3 py-2.5 text-left text-sm transition-colors ${
                     active ? 'bg-teal-50 text-teal-900' : 'text-slate-800 hover:bg-slate-50'
