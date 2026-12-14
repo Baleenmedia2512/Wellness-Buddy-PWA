@@ -132,6 +132,20 @@ export function canUploadRepository(role, { entitled = false } = {}) {
 }
 
 /**
+ * Whether Library docs uploaded by this owner stay visible today.
+ * Admin/developer uploads always show. Coach/upline uploads show only while
+ * Premium or free trial is active (`entitled`); otherwise they are hidden.
+ * @param {string|null|undefined} ownerRole
+ * @param {{ entitled?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function isRepositoryOwnerLibraryVisible(ownerRole, { entitled = false } = {}) {
+  if (isRepositoryOrgUploader(ownerRole)) return true;
+  if (isRepositoryPremiumUploadRole(ownerRole)) return entitled === true;
+  return false;
+}
+
+/**
  * Admin/developer uploads are org-wide (position filter only).
  * Premium coach uploads stay hierarchy-scoped.
  * @param {string|null|undefined} role
@@ -500,19 +514,45 @@ export function listAllowedExtensions() {
   return Object.keys(ALLOWED_EXTENSIONS);
 }
 
+/** Autocomplete name lookup — names + ids only, never full list rows. */
+export const REPOSITORY_SUGGEST_LIMIT = 10;
+export const REPOSITORY_SUGGEST_MIN_CHARS = 1;
+export const REPOSITORY_SUGGEST_MAX_QUERY = 100;
+
+/**
+ * Normalize Library autocomplete query.
+ * @param {unknown} raw
+ * @returns {{ q: string, limit: number }|null} null when too short / empty
+ */
+export function normalizeRepositorySuggestQuery(raw) {
+  const q = String(raw ?? '').trim().slice(0, REPOSITORY_SUGGEST_MAX_QUERY);
+  if (q.length < REPOSITORY_SUGGEST_MIN_CHARS) return null;
+  return { q, limit: REPOSITORY_SUGGEST_LIMIT };
+}
+
 /**
  * Evaluate whether `viewerUserId` may delete a Repository file owned by `ownerUserId`.
- * Only the uploader (`owner`) or an upline ancestor on the uploader's CoachId chain
- * (`upline`) can delete; downlines and sidelines are always denied.
+ * Admin/developer may delete any file. Otherwise only the uploader (`owner`) or an
+ * upline ancestor on the uploader's CoachId chain (`upline`) can delete; downlines
+ * and sidelines are always denied.
  *
- * @param {{ viewerUserId: number, ownerUserId: number, uplineUserIds?: Iterable<number> }} args
- * @returns {{ allowed: boolean, reason: 'owner'|'upline'|'forbidden', notifyOwner: boolean }}
+ * @param {{
+ *   viewerUserId: number,
+ *   ownerUserId: number,
+ *   uplineUserIds?: Iterable<number>,
+ *   viewerRole?: string|null,
+ * }} args
+ * @returns {{ allowed: boolean, reason: 'owner'|'upline'|'admin'|'forbidden', notifyOwner: boolean }}
  */
 export function evaluateRepositoryDeleteAccess({
   viewerUserId,
   ownerUserId,
   uplineUserIds = [],
+  viewerRole = null,
 } = {}) {
+  if (isRepositoryOrgUploader(viewerRole)) {
+    return { allowed: true, reason: 'admin', notifyOwner: false };
+  }
   const viewerId = Number(viewerUserId);
   const ownerId = Number(ownerUserId);
   if (!Number.isFinite(viewerId) || viewerId <= 0 || !Number.isFinite(ownerId) || ownerId <= 0) {

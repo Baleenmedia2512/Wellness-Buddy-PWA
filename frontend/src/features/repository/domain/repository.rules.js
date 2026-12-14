@@ -46,6 +46,34 @@ export const SORT_OPTIONS = Object.freeze([
 export const PAGE_SIZE_OPTIONS = Object.freeze([5, 10, 20]);
 export const DEFAULT_PAGE_SIZE = 5;
 
+/** Autocomplete debounce + result cap (matches backend). */
+export const REPOSITORY_SUGGEST_DEBOUNCE_MS = 300;
+export const REPOSITORY_SUGGEST_LIMIT = 10;
+
+/**
+ * Local name matches for autocomplete (current list page / cache).
+ * Used for instant UI and as fallback when suggest API is unavailable.
+ * @param {Array<{ id?: number, originalFileName?: string }>} files
+ * @param {string} rawQuery
+ * @param {number} [limit]
+ * @returns {Array<{ id: number, originalFileName: string }>}
+ */
+export function matchRepositoryNameSuggestions(files, rawQuery, limit = REPOSITORY_SUGGEST_LIMIT) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q || !Array.isArray(files) || files.length === 0) return [];
+  const max = Math.min(Math.max(Number(limit) || REPOSITORY_SUGGEST_LIMIT, 1), REPOSITORY_SUGGEST_LIMIT);
+  const out = [];
+  for (const file of files) {
+    const id = Number(file?.id);
+    const name = String(file?.originalFileName || '').trim();
+    if (!Number.isFinite(id) || id <= 0 || !name) continue;
+    if (!name.toLowerCase().includes(q)) continue;
+    out.push({ id, originalFileName: name });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 export function formatBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;

@@ -48,6 +48,89 @@ export async function fetchRepositoryList(
   return readJson(response);
 }
 
+/**
+ * Autocomplete document names (id + name only). Limit 10 on the server.
+ * Falls back to list?search when /suggest is not deployed yet (404).
+ * @returns {Promise<Array<{ id: number, originalFileName: string }>>}
+ */
+export async function fetchRepositorySuggestions(userId, q) {
+  const query = String(q || '').trim();
+  if (!query) return [];
+  const params = new URLSearchParams();
+  params.set('userId', String(userId));
+  params.set('q', query);
+  params.set('_t', String(Date.now()));
+  try {
+    const response = await apiFetch(`/api/repository/suggest?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    const data = await readJson(response);
+    const rows = data?.data?.suggestions;
+    if (Array.isArray(rows)) return rows;
+  } catch (err) {
+    // Older API hosts may not have /suggest yet — fall through to list search.
+    if (err?.status && err.status !== 404 && err.status !== 405) {
+      throw err;
+    }
+  }
+
+  const listData = await fetchRepositoryList(userId, {
+    search: query,
+    page: 1,
+    pageSize: 10,
+  });
+  const files = Array.isArray(listData?.data?.files) ? listData.data.files : [];
+  const needle = query.toLowerCase();
+  return files
+    .map((file) => ({
+      id: Number(file.id),
+      originalFileName: String(file.originalFileName || '').trim(),
+    }))
+    .filter((row) => (
+      Number.isFinite(row.id)
+      && row.id > 0
+      && row.originalFileName
+      && row.originalFileName.toLowerCase().includes(needle)
+    ))
+    .slice(0, 10);
+}
+
+/**
+ * Load one Library item after autocomplete select (for open/preview).
+ * Falls back to list search by id when /item is not deployed yet.
+ */
+export async function fetchRepositoryItem(userId, fileId) {
+  const id = Number(fileId);
+  if (!Number.isFinite(id) || id <= 0) return null;
+
+  try {
+    const params = new URLSearchParams();
+    params.set('userId', String(userId));
+    params.set('fileId', String(id));
+    params.set('_t', String(Date.now()));
+    const response = await apiFetch(`/api/repository/item?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    const data = await readJson(response);
+    if (data?.data?.file) return data.data.file;
+  } catch (err) {
+    if (err?.status && err.status !== 404 && err.status !== 405) {
+      throw err;
+    }
+  }
+
+  // Fallback: scan first pages of the visible list for this id.
+  for (let page = 1; page <= 5; page += 1) {
+    const listData = await fetchRepositoryList(userId, { page, pageSize: 20 });
+    const files = Array.isArray(listData?.data?.files) ? listData.data.files : [];
+    const hit = files.find((file) => Number(file.id) === id);
+    if (hit) return hit;
+    const totalPages = Number(listData?.data?.pagination?.totalPages || 1);
+    if (page >= totalPages) break;
+  }
+  return null;
+}
+
 export async function uploadRepositoryFile({
   userId,
   file,

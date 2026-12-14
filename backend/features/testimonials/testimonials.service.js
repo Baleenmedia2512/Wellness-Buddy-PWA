@@ -1270,6 +1270,14 @@ export async function togglePortfolioTestimonialLike(rawBody = {}) {
   }
   const result = await repo.setPortfolioTestimonialLike(coachId, memberUserId, liked);
   bustCoachTestimonialsListCache(coachId);
+  try {
+    const { bustPortfolioTeamMediaCache } = await import(
+      '../coach-portfolio/api/public-team-media.service.js'
+    );
+    bustPortfolioTeamMediaCache(coachId);
+  } catch {
+    /* non-fatal — public site cache refresh */
+  }
   return {
     httpStatus: 200,
     body: {
@@ -1446,7 +1454,12 @@ export async function listForCoach(rawQuery) {
         uploadStatus: lean.uploadStatus,
         progress: lean.progress,
         canEditHealthIssues: lean.canEditHealthIssues === true,
-        portfolioLiked: likedMemberIds.has(Number(lean.userId)),
+        portfolioLiked: (() => {
+          const uid = typeof lean.userId === 'bigint'
+            ? Number(lean.userId)
+            : Number(lean.userId);
+          return Number.isFinite(uid) && likedMemberIds.has(uid);
+        })(),
       };
     }),
   );
@@ -1460,6 +1473,9 @@ export async function listForCoach(rawQuery) {
     data,
     pagination,
     uploadCounts,
+    // So Mine card in Team Testimony can restore ♥ after app restart
+    // (mineRow comes from my-testimonial, not this list).
+    likedMemberIds: [...likedMemberIds].map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0),
     ...(useUploadPriority ? { coCoach: signedCoCoach } : {}),
   };
   const payloadBytes = Buffer.byteLength(JSON.stringify(body), 'utf8');
