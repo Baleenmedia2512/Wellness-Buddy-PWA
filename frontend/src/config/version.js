@@ -83,8 +83,8 @@ export const APP_VERSION = {
   VERSION_CODE: 94,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store upload (3.6.0 build 96).
-  IOS_BUILD_NUMBER: 97,
+  // Must be > last App Store upload (3.6.1 build 97).
+  IOS_BUILD_NUMBER: 98,
 
   // Release name (for Play Store / App Store)
   RELEASE_NAME: 'Version 3.6.1',
@@ -95,12 +95,15 @@ export const APP_VERSION = {
   // Platform release notes..
   PLATFORMS: {
     ANDROID: { versionCode: 94, versionName: '3.6.1' },
-    IOS: { buildNumber: 97, versionName: '3.6.1' },
+    IOS: { buildNumber: 98, versionName: '3.6.1' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.6.1 (Code 94 / iOS build 98) - 2026-12-14 [iOS]
+ *   🔢 iOS build bump 97 → 98 (marketing version stays 3.6.1)
  *
  * Version 3.6.1 (Code 94 / iOS build 97) - 2026-12-14 [ANDROID + iOS]
  *   🔢 Patch version bump — Android + iOS marketing version 3.6.1
