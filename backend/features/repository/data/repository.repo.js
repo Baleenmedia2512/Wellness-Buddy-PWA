@@ -245,7 +245,7 @@ export async function suggestNames(ownerIds, opts = {}) {
 
   const limit = Math.min(Math.max(Number(opts.limit) || 10, 1), 10);
   const rows = await getPrisma().$queryRawUnsafe(
-    `SELECT f.Id AS id, f.OriginalFileName AS originalFileName
+    `SELECT f.Id AS id, f.OriginalFileName AS originalFileName, f.OwnerUserId AS ownerUserId
      FROM repository_files_table f
      WHERE ${built.where}
      ORDER BY f.OriginalFileName ASC, f.Id DESC
@@ -259,8 +259,23 @@ export async function suggestNames(ownerIds, opts = {}) {
     return {
       id,
       originalFileName: name || `Document ${id}`,
+      ownerUserId: Number(row.ownerUserId ?? row.OwnerUserId) || null,
     };
   });
+}
+
+/**
+ * Distinct uploaders (for admin see-all entitlement filtering).
+ * @returns {Promise<number[]>}
+ */
+export async function listDistinctOwnerIds() {
+  await ensureSchema();
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT DISTINCT OwnerUserId AS ownerUserId FROM repository_files_table`,
+  );
+  return (rows || [])
+    .map((row) => Number(row.ownerUserId ?? row.OwnerUserId))
+    .filter((id) => Number.isFinite(id) && id > 0);
 }
 
 /**

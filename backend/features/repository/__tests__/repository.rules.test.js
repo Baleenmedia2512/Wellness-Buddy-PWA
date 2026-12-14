@@ -15,6 +15,7 @@ import {
   canUploadRepository,
   evaluateRepositoryDeleteAccess,
   isRepositoryOrgUploader,
+  isRepositoryOwnerLibraryVisible,
   isRepositoryPremiumUploadRole,
   isRepositoryUploadEligible,
   normalizeAccessRule,
@@ -40,6 +41,15 @@ describe('repository.rules', () => {
     assert.equal(canUploadRepository('coach'), false);
     assert.equal(canUploadRepository('coach', { entitled: true }), true);
     assert.equal(canUploadRepository('user', { entitled: true }), false);
+  });
+
+  it('hides coach/upline Library uploads when not Premium/trial today', () => {
+    assert.equal(isRepositoryOwnerLibraryVisible('admin'), true);
+    assert.equal(isRepositoryOwnerLibraryVisible('developer'), true);
+    assert.equal(isRepositoryOwnerLibraryVisible('coach', { entitled: true }), true);
+    assert.equal(isRepositoryOwnerLibraryVisible('coach', { entitled: false }), false);
+    assert.equal(isRepositoryOwnerLibraryVisible('upline', { entitled: false }), false);
+    assert.equal(isRepositoryOwnerLibraryVisible('user', { entitled: true }), false);
   });
 
   it('defaults access to ASSOCIATE min via preset', () => {

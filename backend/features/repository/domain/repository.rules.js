@@ -132,6 +132,20 @@ export function canUploadRepository(role, { entitled = false } = {}) {
 }
 
 /**
+ * Whether Library docs uploaded by this owner stay visible today.
+ * Admin/developer uploads always show. Coach/upline uploads show only while
+ * Premium or free trial is active (`entitled`); otherwise they are hidden.
+ * @param {string|null|undefined} ownerRole
+ * @param {{ entitled?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function isRepositoryOwnerLibraryVisible(ownerRole, { entitled = false } = {}) {
+  if (isRepositoryOrgUploader(ownerRole)) return true;
+  if (isRepositoryPremiumUploadRole(ownerRole)) return entitled === true;
+  return false;
+}
+
+/**
  * Admin/developer uploads are org-wide (position filter only).
  * Premium coach uploads stay hierarchy-scoped.
  * @param {string|null|undefined} role

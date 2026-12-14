@@ -54,6 +54,7 @@ import {
   assertCanDelete,
   assertCanUpload,
   assertCanViewFile,
+  filterOwnerIdsWithVisibleLibrary,
   getUplineUserIdsForOwner,
   loadRepositoryHierarchyContext,
   resolveRepositoryUploadAccess,
@@ -139,11 +140,26 @@ export async function suggestRepositoryFiles({
     viewerPositionCode: viewerPosition(person),
     skipPositionFilter: isOrgUploader,
   };
-  const suggestions = await repo.suggestNames(seeAll ? null : ownerIds, {
+
+  const candidateOwnerIds = seeAll
+    ? await filterOwnerIdsWithVisibleLibrary(await repo.listDistinctOwnerIds())
+    : await filterOwnerIdsWithVisibleLibrary(ownerIds);
+  if (!candidateOwnerIds.length) {
+    return {
+      httpStatus: 200,
+      body: { ok: true, data: { suggestions: [] } },
+    };
+  }
+
+  const rawSuggestions = await repo.suggestNames(candidateOwnerIds, {
     q: normalized.q,
     limit: normalized.limit,
     access,
   });
+  const suggestions = rawSuggestions.map((row) => ({
+    id: row.id,
+    originalFileName: row.originalFileName,
+  }));
 
   return {
     httpStatus: 200,
@@ -236,10 +252,17 @@ export async function listRepositoryFiles({
     access,
   };
 
-  const [rows, total] = await Promise.all([
-    seeAll ? repo.listAll(listOpts) : repo.listByOwnerIds(ownerIds, listOpts),
-    seeAll ? repo.countAll({ search, extension, access }) : repo.countByOwnerIds(ownerIds, { search, extension, access }),
-  ]);
+  // Hide uploads from coaches/uplines who are not Premium/trial today.
+  const visibleOwnerIds = seeAll
+    ? await filterOwnerIdsWithVisibleLibrary(await repo.listDistinctOwnerIds())
+    : await filterOwnerIdsWithVisibleLibrary(ownerIds);
+
+  const [rows, total] = visibleOwnerIds.length === 0
+    ? [[], 0]
+    : await Promise.all([
+      repo.listByOwnerIds(visibleOwnerIds, listOpts),
+      repo.countByOwnerIds(visibleOwnerIds, { search, extension, access }),
+    ]);
 
   const needsUplineLookup = rows.some((row) => Number(row.ownerUserId) !== userId);
   const hierarchyCtx = needsUplineLookup

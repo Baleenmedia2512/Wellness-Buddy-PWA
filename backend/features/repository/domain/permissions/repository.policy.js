@@ -14,11 +14,13 @@ import {
   canUploadRepository,
   evaluateRepositoryDeleteAccess,
   isRepositoryOrgUploader,
+  isRepositoryOwnerLibraryVisible,
   isRepositoryPremiumUploadRole,
   isRepositoryUploadEligible,
   positionAllowsAccess,
   skipsHierarchyVisibility,
 } from '../repository.rules.js';
+import { getPrisma } from '../../../../shared/lib/prisma.js';
 
 export async function loadRepositoryHierarchyContext(viewerUserId) {
   const db = getMysqlClient();
@@ -92,6 +94,86 @@ export async function isHierarchyVisible(viewerUserId, ownerUserId, owner = {}) 
 }
 
 /**
+ * Load Role for owner user ids (team_table). Missing rows → empty role.
+ * @param {number[]} userIds
+ * @returns {Promise<Map<number, string>>}
+ */
+export async function loadRolesByUserIds(userIds) {
+  const ids = [...new Set(
+    (Array.isArray(userIds) ? userIds : [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0),
+  )];
+  const map = new Map();
+  if (!ids.length) return map;
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT UserId AS userId, Role AS role
+     FROM team_table
+     WHERE UserId IN (${placeholders})`,
+    ...ids,
+  );
+  for (const row of rows || []) {
+    const id = Number(row.userId ?? row.UserId);
+    if (!Number.isFinite(id)) continue;
+    map.set(id, String(row.role ?? row.Role ?? ''));
+  }
+  return map;
+}
+
+/**
+ * True when this owner's Library uploads may be listed/opened today.
+ * Coach/upline need active Premium or trial; admin/developer always visible.
+ * @param {number} ownerUserId
+ * @param {string|null|undefined} ownerRole
+ * @param {{ getAccess?: Function }} [deps]
+ */
+export async function isOwnerLibraryContentVisibleToday(ownerUserId, ownerRole, deps = {}) {
+  if (isRepositoryOrgUploader(ownerRole)) return true;
+  if (!isRepositoryPremiumUploadRole(ownerRole)) return false;
+  const access = await resolveRepositoryUploadAccess(ownerRole, ownerUserId, deps);
+  return access.canUpload === true;
+}
+
+/**
+ * Map ownerUserId → visible today (for list/suggest filtering).
+ * @param {Array<{ userId: number, role?: string|null }>} owners
+ * @param {{ getAccess?: Function }} [deps]
+ * @returns {Promise<Map<number, boolean>>}
+ */
+export async function mapOwnerLibraryVisibility(owners, deps = {}) {
+  const list = Array.isArray(owners) ? owners : [];
+  const map = new Map();
+  await Promise.all(list.map(async (owner) => {
+    const id = Number(owner?.userId);
+    if (!Number.isFinite(id) || id <= 0) return;
+    if (map.has(id)) return;
+    const visible = await isOwnerLibraryContentVisibleToday(id, owner?.role, deps);
+    map.set(id, visible);
+  }));
+  return map;
+}
+
+/**
+ * Drop hierarchy owner ids whose Library uploads must stay hidden today.
+ * @param {number[]} ownerIds
+ * @param {{ getAccess?: Function }} [deps]
+ * @returns {Promise<number[]>}
+ */
+export async function filterOwnerIdsWithVisibleLibrary(ownerIds, deps = {}) {
+  const ids = (Array.isArray(ownerIds) ? ownerIds : [])
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (!ids.length) return [];
+  const roles = await loadRolesByUserIds(ids);
+  const visibility = await mapOwnerLibraryVisibility(
+    ids.map((userId) => ({ userId, role: roles.get(userId) || '' })),
+    deps,
+  );
+  return ids.filter((id) => visibility.get(id) === true);
+}
+
+/**
  * @param {{ viewerUserId: number, viewerRole?: string, viewerPositionCode?: string, file: object }} args
  */
 export async function assertCanViewFile({
@@ -99,13 +181,28 @@ export async function assertCanViewFile({
   viewerRole,
   viewerPositionCode,
   file,
+  deps = {},
 }) {
   if (!file) throw new ValidationError(404, 'File not found');
   const viewerId = Number(viewerUserId);
-  if (viewerId === Number(file.ownerUserId)) return true;
+  const ownerId = Number(file.ownerUserId);
+
+  // Premium-gated uploaders: hide all their docs when trial/Premium is not active today
+  // (including from the uploader and from admins).
+  let ownerRole = file.ownerRole;
+  if (ownerRole == null || String(ownerRole).trim() === '') {
+    const roles = await loadRolesByUserIds([ownerId]);
+    ownerRole = roles.get(ownerId) || '';
+  }
+  const ownerVisible = await isOwnerLibraryContentVisibleToday(ownerId, ownerRole, deps);
+  if (!ownerVisible) {
+    throw new ValidationError(404, 'File not found');
+  }
+
+  if (viewerId === ownerId) return true;
   if (isRepositoryOrgUploader(viewerRole)) return true;
 
-  const hierarchyOk = await isHierarchyVisible(viewerId, file.ownerUserId, {
+  const hierarchyOk = await isHierarchyVisible(viewerId, ownerId, {
     role: file.ownerRole,
   });
   if (!hierarchyOk) {
