@@ -25,6 +25,7 @@ import {
   validateShareBlob,
   validateShareDataUrl,
 } from './shareCaptureGuards.js';
+import { isCallablePhone, whatsAppPhoneDigits } from '../domain/phoneContact.js';
 
 // Export local bindings (not `export { … } from`) so CRA/webpack harmony
 // export analysis always lists these names on this module.
@@ -566,13 +567,18 @@ export const precaptureShareImage = (element, options = {}) => {
  * WhatsApp surfaces as a normal close).
  *
  * @param {string} text  - The message to pre-fill in WhatsApp (typically just the share URL).
+ * @param {string} [phone] - Optional member phone; opens that chat when present.
  */
-export const shareTextViaWhatsApp = async (text) => {
-  const encoded = encodeURIComponent(text);
+export const shareTextViaWhatsApp = async (text, phone = null) => {
+  const encoded = encodeURIComponent(text || '');
+  const phoneDigits = isCallablePhone(phone) ? (whatsAppPhoneDigits(phone) || '') : '';
 
   if (Capacitor.isNativePlatform()) {
     try {
-      const { completed } = await App.openUrl({ url: `whatsapp://send?text=${encoded}` });
+      const nativeUrl = phoneDigits
+        ? `whatsapp://send?phone=${phoneDigits}&text=${encoded}`
+        : `whatsapp://send?text=${encoded}`;
+      const { completed } = await App.openUrl({ url: nativeUrl });
       if (completed) return true;
       // WhatsApp not installed — fall back to system share sheet.
     } catch {
@@ -588,8 +594,11 @@ export const shareTextViaWhatsApp = async (text) => {
     }
   }
 
-  // Web fallback
-  window.open(`https://wa.me/?text=${encoded}`, '_blank');
+  // Web fallback — open the member chat when we have a phone.
+  const webUrl = phoneDigits
+    ? `https://wa.me/${phoneDigits}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
+  window.open(webUrl, '_blank');
   return true;
 };
 
@@ -598,6 +607,7 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
     title = "Wellness Valley",
     text = "",
     fileName = `wellness-valley-${Date.now()}.jpg`,
+    phoneNumber = null,
   } = options;
 
   if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
@@ -621,13 +631,18 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
         await copyAndroidShareCaptionBackup(caption);
         if (typeof WhatsAppShare.shareToWhatsApp === "function") {
           try {
-            await WhatsAppShare.shareToWhatsApp({
+            const waPayload = {
               base64Data: dataUrl,
               fileName,
               text: caption,
               mimeType,
+            };
+            const phone = String(phoneNumber || "").trim();
+            if (phone) waPayload.phoneNumber = phone;
+            await WhatsAppShare.shareToWhatsApp(waPayload);
+            debugLog("✅ [CapacitorShare] WhatsApp direct share with caption", {
+              hasPhone: Boolean(phone),
             });
-            debugLog("✅ [CapacitorShare] WhatsApp direct share with caption");
             return { ok: true, dismissed: false };
           } catch (waErr) {
             if (isCanceled(waErr)) {
