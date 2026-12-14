@@ -206,18 +206,25 @@ export async function insertQrAttendance({
 
 /**
  * Fetch QR attendance rows in [startDate, endDate] (filtered by calendar day in timezoneIana)
- * matching any sponsor in `sponsorUserIds` or any user in `matchedUserIds`.
+ * matching any sponsor in `sponsorUserIds`, any user in `matchedUserIds`,
+ * or any ClubName in `clubNames` (club-owner Direct/Full visibility).
  */
 export async function fetchQrAttendanceRecords({
   sponsorUserIds = [],
   matchedUserIds = [],
+  clubNames = [],
   startDate,
   endDate,
   timezoneIana = IANA_IST,
 } = {}) {
   const sponsors = [...new Set((sponsorUserIds || []).map(Number).filter(Number.isFinite))];
   const matched = [...new Set((matchedUserIds || []).map(Number).filter(Number.isFinite))];
-  if (sponsors.length === 0 && matched.length === 0) return [];
+  const clubs = [...new Set(
+    (clubNames || [])
+      .map((name) => String(name || '').trim())
+      .filter(Boolean),
+  )];
+  if (sponsors.length === 0 && matched.length === 0 && clubs.length === 0) return [];
 
   const widenedStart = `${shiftDateYmd(startDate, -1, IANA_IST)} 00:00:00`;
   const widenedEnd = `${shiftDateYmd(endDate, 2, IANA_IST)} 00:00:00`;
@@ -231,6 +238,10 @@ export async function fetchQrAttendanceRecords({
   if (matched.length > 0) {
     clauses.push(`MatchedUserId IN (${matched.map(() => '?').join(',')})`);
     params.push(...matched);
+  }
+  if (clubs.length > 0) {
+    clauses.push(`ClubName IN (${clubs.map(() => '?').join(',')})`);
+    params.push(...clubs);
   }
 
   const sql = `SELECT
