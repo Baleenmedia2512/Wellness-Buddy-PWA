@@ -665,6 +665,20 @@ async function ensurePortfolioLikesTable() {
 }
 
 /**
+ * Coerce Prisma/MySQL row values (number | string | bigint) to a finite user id.
+ * @param {unknown} value
+ * @returns {number|null}
+ */
+function toLikedUserId(value) {
+  if (typeof value === 'bigint') {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
  * Fetch the set of member_user_id values liked by a coach for their Digital Portfolio.
  * Uses Prisma raw SQL — this table is not in schema.prisma / mysql catalog.
  * @param {number} coachId
@@ -681,11 +695,20 @@ export async function getPortfolioLikedMemberIds(coachId) {
        WHERE coach_id = ?`,
       id,
     );
-    return new Set(
-      (rows || [])
-        .map((r) => Number(r.memberUserId ?? r.member_user_id))
-        .filter((n) => Number.isFinite(n)),
-    );
+    const liked = new Set();
+    for (const row of rows || []) {
+      const raw = row?.memberUserId
+        ?? row?.member_user_id
+        ?? row?.MEMBERUSERID
+        ?? row?.MemberUserId;
+      // Some MySQL drivers drop aliases — fall back to the only column value.
+      const idVal = raw != null
+        ? raw
+        : (row && typeof row === 'object' ? Object.values(row)[0] : null);
+      const memberId = toLikedUserId(idVal);
+      if (memberId != null) liked.add(memberId);
+    }
+    return liked;
   } catch (err) {
     logger.warn('[testimonials.getPortfolioLikedMemberIds] failed', {
       coachId: id,
@@ -776,8 +799,9 @@ export async function listForPublicPortfolio(coachId) {
   ];
   const likedIds = await getPortfolioLikedMemberIds(ownerId);
   for (const row of merged) {
-    const uid = Number(row?.user?.UserId || row?.user?.userId);
-    row.portfolioLiked = Number.isFinite(uid) && likedIds.has(uid);
+    const rawUid = row?.user?.UserId ?? row?.user?.userId;
+    const uid = typeof rawUid === 'bigint' ? Number(rawUid) : Number(rawUid);
+    row.portfolioLiked = Number.isFinite(uid) && uid > 0 && likedIds.has(uid);
   }
   await attachEventYourCityToPortfolioRows(merged);
   return merged;
