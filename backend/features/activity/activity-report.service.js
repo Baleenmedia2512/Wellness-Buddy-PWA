@@ -6,9 +6,12 @@ import { ValidationError } from '../../shared/lib/ValidationError.js';
 import * as repo from './activity-report.repository.js';
 import * as qrRepo from './qr-attendance.repository.js';
 import {
+  buildOwnedClubNameSet,
   buildQrDirectSponsorSet,
   filterQrAttendanceRowsForScope,
+  isQrRowAtOwnedClub,
 } from './domain/qr-attendance.rules.js';
+import { findActiveCentersByOwnerIds } from '../nutrition-centers/centers.repository.js';
 import { resolveActivityReportUserIds } from './domain/activity-report.scope.js';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
@@ -135,6 +138,21 @@ function ownerTz(timezoneByUserId, userId, fallback) {
   return resolveTimezoneFromMap(timezoneByUserId, userId, fallback);
 }
 
+async function loadViewerOwnedClubNames(viewerUserId) {
+  const ownerId = Number(viewerUserId);
+  if (!Number.isFinite(ownerId) || ownerId <= 0) return [];
+  try {
+    const centers = await findActiveCentersByOwnerIds([ownerId]);
+    return [...new Set(
+      (centers || [])
+        .map((center) => String(center?.center_name || '').trim())
+        .filter(Boolean),
+    )];
+  } catch {
+    return [];
+  }
+}
+
 async function loadScopedQrAttendanceRecords({
   userIds,
   scopeUserIds,
@@ -143,6 +161,7 @@ async function loadScopedQrAttendanceRecords({
   labelId = null,
   hiddenIds = [],
   sharedSponsorIds = [],
+  ownedClubNames = null,
   startDate,
   endDate,
   timezoneIana,
@@ -155,13 +174,17 @@ async function loadScopedQrAttendanceRecords({
     ...baseIds.map(Number).filter(Number.isFinite),
     ...(Number.isFinite(viewerNum) ? [viewerNum] : []),
   ])];
-  if (scopeIds.length === 0) return [];
+  const ownedClubs = Array.isArray(ownedClubNames)
+    ? ownedClubNames
+    : (teamScope === 'mine' ? [] : await loadViewerOwnedClubNames(viewerUserId));
+  if (scopeIds.length === 0 && ownedClubs.length === 0) return [];
   const sharedIds = (Array.isArray(sharedSponsorIds) ? sharedSponsorIds : [])
     .map(Number)
     .filter(Number.isFinite);
   const raw = await qrRepo.fetchQrAttendanceRecords({
     sponsorUserIds: teamScope === 'mine' ? [] : [...new Set([...scopeIds, ...sharedIds])],
     matchedUserIds: teamScope === 'mine' ? [viewerUserId] : [],
+    clubNames: teamScope === 'mine' ? [] : ownedClubs,
     startDate,
     endDate,
     timezoneIana,
@@ -171,6 +194,7 @@ async function loadScopedQrAttendanceRecords({
     viewerUserId,
     scopeUserIds: scopeIds,
     sharedSponsorIds: sharedIds,
+    ownedClubNames: ownedClubs,
   });
   const hiddenSet = new Set((hiddenIds || []).map(Number).filter(Number.isFinite));
   const scopeSet = new Set(scopeIds.map(Number).filter(Number.isFinite));
@@ -953,6 +977,7 @@ function adjustTeamScopeCountsForAttendance(
   qrAttendanceRecords,
   viewerUserId,
   sharedSponsorIds = [],
+  ownedClubNames = [],
 ) {
   if (!teamScopeCounts || !Array.isArray(qrAttendanceRecords) || qrAttendanceRecords.length === 0) {
     return teamScopeCounts;
@@ -960,13 +985,17 @@ function adjustTeamScopeCountsForAttendance(
   const directGuests = new Set();
   const fullGuests = new Set();
   const directSponsorSet = buildQrDirectSponsorSet(viewerUserId, sharedSponsorIds);
+  const ownedClubs = buildOwnedClubNameSet(ownedClubNames);
 
   for (const r of qrAttendanceRecords) {
     if (r?.MatchedUserId != null) continue;
     const key = String(r?.NormalizedPhone || r?.Phone || r?.Id || '').trim();
     if (!key) continue;
     fullGuests.add(key);
-    if (directSponsorSet.has(Number(r?.SponsorUserId))) {
+    if (
+      directSponsorSet.has(Number(r?.SponsorUserId))
+      || isQrRowAtOwnedClub(r, ownedClubs)
+    ) {
       directGuests.add(key);
     }
   }
@@ -1285,9 +1314,10 @@ async function getActivityReportBootstrapUncached({
     page, limit, search, sort, sortDir, exportAll, clubFilter, filterColumn, filterValue, columnFilters,
   };
   const perf = createActivityReportPerf('bootstrap');
-  const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope] = await Promise.all([
+  const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope, ownedClubNames] = await Promise.all([
     resolveReportDateRange(userId, dateRange, customStart, customEnd),
     resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId }),
+    loadViewerOwnedClubNames(userId),
   ]);
   perf.mark('scope_and_dates');
 
@@ -1362,6 +1392,7 @@ async function getActivityReportBootstrapUncached({
       scopeUserIds: userIds,
       hiddenIds: resolvedHiddenIds,
       sharedSponsorIds: scope.qrSharedSponsorIds,
+      ownedClubNames,
       labelId,
     }),
   ]);
@@ -1502,6 +1533,7 @@ async function getActivityReportBootstrapUncached({
       qrAttendanceRecords,
       userId,
       scope.qrSharedSponsorIds,
+      ownedClubNames,
     )
     : teamScopeCounts;
 
@@ -1768,9 +1800,10 @@ export async function getActivityDetails({
     page, limit, search, sort, sortDir, exportAll, clubFilter, filterColumn, filterValue, columnFilters,
   };
   const perf = createActivityReportPerf('details');
-  const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope] = await Promise.all([
+  const [{ timezoneIana, startDate: startStr, endDate: endStr }, scope, ownedClubNames] = await Promise.all([
     resolveReportDateRange(userId, dateRange, customStart, customEnd),
     resolveVisibleActivityReportUserIds({ userId, role, teamScope, labelId }),
+    loadViewerOwnedClubNames(userId),
   ]);
   perf.mark('scope_and_dates');
 
@@ -1888,6 +1921,7 @@ export async function getActivityDetails({
         scopeUserIds: userIds,
         hiddenIds: scope.hiddenIds,
         sharedSponsorIds: scope.qrSharedSponsorIds,
+        ownedClubNames,
         labelId,
       })
       : Promise.resolve([]),
@@ -1996,6 +2030,7 @@ export async function getActivityDetails({
       qrAttendanceRecords,
       userId,
       scope.qrSharedSponsorIds,
+      ownedClubNames,
     )
     : teamScopeCounts;
 

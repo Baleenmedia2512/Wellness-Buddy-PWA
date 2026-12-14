@@ -180,7 +180,9 @@ describe('testimonial coach email photos keep aspect ratio', () => {
     });
     assert.match(html, /Previous Transformation Card/);
     assert.match(html, /New Transformation Card/);
-    assert.match(html, /Tap for full Transformation Card/);
+    assert.doesNotMatch(html, /Tap for full Transformation Card/);
+    assert.doesNotMatch(html, /Previous \(before change\)/);
+    assert.doesNotMatch(html, /\d+(?:\.\d+)? kg &#8594; \d+(?:\.\d+)? kg/);
     assert.match(html, /https:\/\/example\.com\/prev-card\.jpg/);
     assert.match(html, /https:\/\/example\.com\/new-card\.jpg/);
     // Full card JPEGs preferred — thumb and tap are the same file.
