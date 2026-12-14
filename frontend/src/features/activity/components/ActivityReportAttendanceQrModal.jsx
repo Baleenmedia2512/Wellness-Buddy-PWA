@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Download, Printer, QrCode, X } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { Check, Copy, Download, ExternalLink, Printer, QrCode, X } from 'lucide-react';
 import { getApiBaseUrl } from '../../../config/api.config';
 
 const DEFAULT_FALLBACK_ORIGIN = 'https://wellnessvalley.in';
@@ -191,6 +193,19 @@ export default function ActivityReportAttendanceQrModal({ isOpen, onClose }) {
     }
   };
 
+  const handleOpen = async () => {
+    if (!qrUrl) return;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await App.openUrl({ url: qrUrl });
+        return;
+      } catch {
+        /* fall through to window.open */
+      }
+    }
+    window.open(qrUrl, '_blank', 'noopener,noreferrer');
+  };
+
   const handleDownload = () => {
     if (!qrDataUrl) return;
     const link = document.createElement('a');
@@ -254,6 +269,14 @@ export default function ActivityReportAttendanceQrModal({ isOpen, onClose }) {
 
           <div className="mt-3 flex w-full items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5">
             <span className="min-w-0 flex-1 truncate text-xs text-gray-600">{qrUrl}</span>
+            <button
+              type="button"
+              onClick={handleOpen}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-green-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-green-700"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open
+            </button>
             <button
               type="button"
               onClick={handleCopy}
