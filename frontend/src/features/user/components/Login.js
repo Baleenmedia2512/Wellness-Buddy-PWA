@@ -104,7 +104,7 @@ const Login = ({ onSignIn, loading, error, onOtpVerified, forceOtpVerification }
       default:
         return {
           title: 'Wellness Valley',
-          subtitle: 'Enter your mobile number to continue',
+          subtitle: 'Your Personal Guide to a Healthier, Fitter & Better You',
         };
     }
   })();

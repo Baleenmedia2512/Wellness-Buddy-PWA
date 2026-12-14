@@ -765,6 +765,7 @@ function MemberCard({
   onOtpVerified,
   onRefresh = null,
   refreshing = false,
+  onPortfolioLikeChange = null,
 }) {
   const { user } = row;
   const [detailTestimonial, setDetailTestimonial] = useState(null);
@@ -820,7 +821,15 @@ function MemberCard({
     setPortfolioLiked(next);
     setTogglingLike(true);
     try {
-      await togglePortfolioLike({ coachId, memberUserId: userId, liked: next });
+      const result = await togglePortfolioLike({
+        coachId: Number(coachId),
+        memberUserId: Number(userId),
+        liked: next,
+      });
+      // Trust server final state (avoids UI/DB drift after restart).
+      const saved = typeof result?.liked === 'boolean' ? result.liked : next;
+      setPortfolioLiked(saved);
+      onPortfolioLikeChange?.(Number(userId), saved);
     } catch {
       setPortfolioLiked(!next);
     } finally {
@@ -2120,11 +2129,21 @@ function MemberCard({
             type="button"
             onClick={() => { void handleTogglePortfolioLike(); }}
             disabled={togglingLike}
-            className="p-1.5 rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors shrink-0 disabled:opacity-50"
+            className={`p-1.5 rounded-full transition-colors shrink-0 disabled:opacity-50 ${
+              portfolioLiked
+                ? 'text-red-500 hover:bg-red-50'
+                : 'text-gray-400 hover:text-gray-500 hover:bg-gray-100'
+            }`}
             aria-label={portfolioLiked ? 'Remove from portfolio' : 'Add to portfolio'}
             title={portfolioLiked ? 'Liked for portfolio' : 'Like to show on portfolio'}
           >
-            <Heart className={`h-4 w-4 ${portfolioLiked ? 'fill-red-500 text-red-500' : ''}`} />
+            <Heart
+              className={`h-5 w-5 ${
+                portfolioLiked
+                  ? 'fill-red-500 text-red-500'
+                  : 'fill-none text-gray-400 stroke-[2.25]'
+              }`}
+            />
           </button>
         )}
         {canSharePhoto && (
@@ -2759,6 +2778,9 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
   const [teamRows, setTeamRows] = useState([]);
   const [coCoachRow, setCoCoachRow] = useState(null);
   const [mineRow, setMineRow] = useState(null);
+  const [selectedSearchRow, setSelectedSearchRow] = useState(null);
+  /** Coach portfolio ♥ member ids — used so Mine card in Team Testimony restores after restart. */
+  const [likedMemberIds, setLikedMemberIds] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [hasDownline, setHasDownline] = useState(false);
@@ -2788,12 +2810,14 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
   const pageCacheRef = useRef(new Map());
   const inFlightRef = useRef(new Map());
   const mineRowRef = useRef(null);
+  const likedMemberIdsRef = useRef(likedMemberIds);
 
   const coachId = user?.userId || user?.id || null;
   const userName = user?.userName || user?.displayName || user?.name || null;
   const profileImage = user?.profileImage || user?.photoURL || null;
   const phoneNumber = user?.phoneNumber || user?.PhoneNumber || null;
   mineRowRef.current = mineRow;
+  likedMemberIdsRef.current = likedMemberIds;
 
   const buildMineRow = useCallback(async ({ cacheBust = false } = {}) => {
     if (!coachId) return null;
@@ -2854,34 +2878,92 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     }
   }, [coachId, userName, profileImage, phoneNumber]);
 
+  const mergeMinePortfolioLiked = useCallback((mine) => {
+    if (!mine?.user?.userId) return mine;
+    const uid = Number(mine.user.userId);
+    const liked = likedMemberIdsRef.current.has(uid) || Boolean(mine.portfolioLiked);
+    return { ...mine, portfolioLiked: liked };
+  }, []);
+
   /** Refresh Mine card only — no full-page loading skeleton (used after photo/video save). */
   const refreshMineRow = useCallback(async (patchedTestimonial = null) => {
     if (!coachId) return;
     if (patchedTestimonial) {
-      setMineRow((prev) => ({
-        user: prev?.user || {
-          userId: coachId,
-          userName,
-          profileImage,
-          phoneNumber,
-        },
-        testimonial: (() => {
-          const merged = { ...(prev?.testimonial || {}), ...patchedTestimonial };
-          if (hasStoredTransformationBefore(merged) || !merged.beforeImageUrl) {
-            merged.photosFromProfileSeed = false;
-          }
-          return merged;
-        })(),
-      }));
+      setMineRow((prev) => {
+        const next = {
+          user: prev?.user || {
+            userId: coachId,
+            userName,
+            profileImage,
+            phoneNumber,
+          },
+          testimonial: (() => {
+            const merged = { ...(prev?.testimonial || {}), ...patchedTestimonial };
+            if (hasStoredTransformationBefore(merged) || !merged.beforeImageUrl) {
+              merged.photosFromProfileSeed = false;
+            }
+            return merged;
+          })(),
+          portfolioLiked: Boolean(prev?.portfolioLiked),
+        };
+        return mergeMinePortfolioLiked(next);
+      });
       return;
     }
     try {
       const mine = await buildMineRow({ cacheBust: true });
-      setMineRow(mine);
+      setMineRow(mergeMinePortfolioLiked(mine));
     } catch {
       // Keep existing card if refresh fails.
     }
-  }, [coachId, buildMineRow, userName, profileImage, phoneNumber]);
+  }, [coachId, buildMineRow, userName, profileImage, phoneNumber, mergeMinePortfolioLiked]);
+
+  const applyLikedMemberIds = useCallback((ids, extraRows = []) => {
+    const next = new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0),
+    );
+    for (const row of extraRows) {
+      const uid = Number(row?.user?.userId);
+      if (row?.portfolioLiked && Number.isFinite(uid) && uid > 0) next.add(uid);
+    }
+    likedMemberIdsRef.current = next;
+    setLikedMemberIds(next);
+    setMineRow((prev) => {
+      if (!prev?.user?.userId) return prev;
+      const uid = Number(prev.user.userId);
+      const liked = next.has(uid);
+      if (Boolean(prev.portfolioLiked) === liked) return prev;
+      return { ...prev, portfolioLiked: liked };
+    });
+    return next;
+  }, []);
+
+  const handlePortfolioLikeChange = useCallback((memberUserId, liked) => {
+    const uid = Number(memberUserId);
+    if (!Number.isFinite(uid) || uid <= 0) return;
+    setLikedMemberIds((prev) => {
+      const next = new Set(prev);
+      if (liked) next.add(uid);
+      else next.delete(uid);
+      likedMemberIdsRef.current = next;
+      return next;
+    });
+    setMineRow((prev) => {
+      if (!prev || Number(prev.user?.userId) !== uid) return prev;
+      return { ...prev, portfolioLiked: liked };
+    });
+    setTeamRows((prev) => prev.map((row) => (
+      Number(row?.user?.userId) === uid ? { ...row, portfolioLiked: liked } : row
+    )));
+    setCoCoachRow((prev) => (
+      prev && Number(prev?.user?.userId) === uid ? { ...prev, portfolioLiked: liked } : prev
+    ));
+    setSelectedSearchRow((prev) => (
+      prev && Number(prev?.user?.userId) === uid ? { ...prev, portfolioLiked: liked } : prev
+    ));
+  }, []);
 
   const loadDirectAndMine = useCallback(async () => {
     if (!coachId) return;
@@ -2900,9 +2982,11 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     try {
       // Render Mine immediately as soon as buildMineRow resolves; do not wait for
       // slow team queries or sequential page-2 fallback before dismissing page skeleton.
+      // Always merge ♥ from likedMemberIdsRef so a late mine resolve cannot wipe a like
+      // already applied from list-for-coach.
       const minePromise = buildMineRow().then((mine) => {
         if (generation === loadGenerationRef.current && mine != null) {
-          setMineRow(mine);
+          setMineRow(mergeMinePortfolioLiked(mine));
         }
         return mine;
       });
@@ -2945,6 +3029,15 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         pageCacheRef.current.set(`priority||${UPLOAD_FILTERS.ALL}|1`, { ...teamResult, data: team, pagination });
         setTeamRows(team);
         setCoCoachRow(teamResult?.coCoach || null);
+        applyLikedMemberIds(teamResult?.likedMemberIds, [
+          ...team,
+          teamResult?.coCoach,
+          mineOutcome.status === 'fulfilled' ? mineOutcome.value : null,
+        ].filter(Boolean));
+        // Re-stamp Mine after likes land — minePromise may have painted before liked ids arrived.
+        if (mineOutcome.status === 'fulfilled' && mineOutcome.value != null) {
+          setMineRow(mergeMinePortfolioLiked(mineOutcome.value));
+        }
         setTeamPagination(pagination);
         setTeamUploadCounts(teamResult?.uploadCounts || {
           fully_uploaded: 0, partial_upload: 0, not_uploaded: 0,
@@ -2981,7 +3074,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
         })
         .catch(() => { });
     }
-  }, [coachId, buildMineRow]);
+  }, [coachId, buildMineRow, applyLikedMemberIds, mergeMinePortfolioLiked]);
 
   useEffect(() => { loadDirectAndMine(); }, [loadDirectAndMine, tabVisitKey]);
 
@@ -2992,7 +3085,9 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     (async () => {
       try {
         const mine = await buildMineRow({ cacheBust: true });
-        if (!cancelled) setMineRow(mine);
+        if (!cancelled) {
+          setMineRow(mergeMinePortfolioLiked(mine));
+        }
         if (!cancelled && hasDownline) {
           getTeamTestimonialReport(coachId)
             .then((report) => {
@@ -3007,9 +3102,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       }
     })();
     return () => { cancelled = true; };
-  }, [reloadSignal, buildMineRow, hasDownline, coachId]);
-
-  const [selectedSearchRow, setSelectedSearchRow] = useState(null);
+  }, [reloadSignal, buildMineRow, hasDownline, coachId, mergeMinePortfolioLiked]);
 
   const resetTeamSearch = useCallback(() => {
     setSearchQuery('');
@@ -3061,6 +3154,9 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
       pageCacheRef.current.set(cacheKey, result);
       const pageData = Array.isArray(result?.data) ? result.data : [];
       setTeamRows((prev) => mergeUniqueMemberRows(prev, pageData));
+      if (result?.likedMemberIds) {
+        applyLikedMemberIds(result.likedMemberIds, pageData);
+      }
       setTeamPagination(result.pagination || { page: nextPage, totalPages: nextPage, hasMore: false, hasPrevious: nextPage > 1 });
       if (result.uploadCounts) setTeamUploadCounts(result.uploadCounts);
     } catch (err) {
@@ -3073,7 +3169,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     }
   }, [
     hasDownline, loadingMore, loading, teamLoading, activePagination,
-    searchQuery, uploadFilter, coachId,
+    searchQuery, uploadFilter, coachId, applyLikedMemberIds,
   ]);
 
   // Refetch page 1 when search or upload filter changes.
@@ -3098,8 +3194,13 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     const cacheKey = `priority|${normalizedSearch}|${uploadFilter}|1`;
     if (pageCacheRef.current.has(cacheKey) && !reloadChanged) {
       const cached = pageCacheRef.current.get(cacheKey);
-      setTeamRows(Array.isArray(cached?.data) ? cached.data : []);
+      const cachedData = Array.isArray(cached?.data) ? cached.data : [];
+      setTeamRows(cachedData);
       setCoCoachRow(cached?.coCoach || null);
+      applyLikedMemberIds(
+        [...likedMemberIdsRef.current],
+        [...cachedData, cached?.coCoach].filter(Boolean),
+      );
       setTeamPagination(cached.pagination || { page: 1, totalPages: 1, hasMore: false, hasPrevious: false, total: 0 });
       if (cached.uploadCounts) setTeamUploadCounts(cached.uploadCounts);
       return undefined;
@@ -3149,6 +3250,10 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
           && !normalizedSearch;
         setTeamRows(pageData);
         setCoCoachRow(result?.coCoach || null);
+        applyLikedMemberIds(result?.likedMemberIds, [
+          ...pageData,
+          result?.coCoach,
+        ].filter(Boolean));
         setTeamPagination(pagination);
         if (result.uploadCounts) setTeamUploadCounts(result.uploadCounts);
         if (isUnfilteredList && Number.isFinite(pagination.total)) {
@@ -3166,7 +3271,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
     };
   }, [
     searchQuery, uploadFilter, coachId,
-    hasDownline, listReloadKey,
+    hasDownline, listReloadKey, applyLikedMemberIds,
   ]);
 
   // Strict 5-member batch scroll pagination:
@@ -3398,7 +3503,11 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
           {!showSearchLoading && hasActiveSearch && selectedSearchRow && (
             <MemberCard
               key={`selected-${selectedSearchRow.user.userId}`}
-              row={selectedSearchRow}
+              row={{
+                ...selectedSearchRow,
+                portfolioLiked: Boolean(selectedSearchRow.portfolioLiked)
+                  || likedMemberIds.has(Number(selectedSearchRow.user.userId)),
+              }}
               teamStats={resolveRowTeamUploadPerformance({
                 row: selectedSearchRow,
                 teamScope: TEAM_SCOPES.TEAM,
@@ -3409,6 +3518,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
               editable={false}
               userId={selectedSearchRow.user.userId}
               coachId={coachId}
+              onPortfolioLikeChange={handlePortfolioLikeChange}
             />
           )}
 
@@ -3430,7 +3540,12 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
               const uid = row?.user?.userId;
               if (!row || uid == null || seen.has(uid) || !isSubmittedRow(row)) return;
               seen.add(uid);
-              prioritized.push({ row, teamScope, key: `${keyPrefix}-${uid}` });
+              const withLike = {
+                ...row,
+                portfolioLiked: Boolean(row.portfolioLiked)
+                  || likedMemberIds.has(Number(uid)),
+              };
+              prioritized.push({ row: withLike, teamScope, key: `${keyPrefix}-${uid}` });
             };
             if (mineRow) {
               push(mineRow, TEAM_SCOPES.MINE, 'mine-testimony');
@@ -3455,6 +3570,7 @@ export default function CoachTestimonialsPage({ user, reloadSignal = 0, tabVisit
                 editable={false}
                 userId={row.user.userId}
                 coachId={coachId}
+                onPortfolioLikeChange={handlePortfolioLikeChange}
               />
             ));
           })()}

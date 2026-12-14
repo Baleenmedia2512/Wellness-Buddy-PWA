@@ -4,7 +4,8 @@
  * What We Do   = coach-verified collage_before / manual_before single images
  *                ranked by |weight change| (loss or gain)
  *
- * No member display-consent gate.
+ * Team rows need coach portfolio like + website display consent.
+ * Portfolio owner band is treated as selected (no self-like required).
  */
 
 export const PUBLIC_MEDIA_BANDS = Object.freeze({
@@ -87,9 +88,18 @@ export function sortWhatWeDoByAbsWeightChange(candidates) {
  */
 function hasWebsiteDisplayConsent(t) {
   if (!t) return false;
-  const consentedAt = t.website_display_consent_at || t.websiteDisplayConsentAt;
   const revokedAt = t.website_display_consent_revoked_at || t.websiteDisplayConsentRevokedAt;
-  return Boolean(consentedAt) && !revokedAt;
+  if (revokedAt) return false;
+  const consentedAt = t.website_display_consent_at || t.websiteDisplayConsentAt;
+  if (consentedAt) return true;
+  // Legacy boolean column (migration may expose either name).
+  const agreed = t.website_display_agreed ?? t.websiteDisplayAgreed;
+  return agreed === true || agreed === 1 || agreed === '1' || agreed === 'true';
+}
+
+function isPortfolioLiked(row) {
+  const v = row?.portfolioLiked;
+  return v === true || v === 1 || v === '1' || v === 'true';
 }
 
 export function selectPublicTeamMediaCandidates(rows) {
@@ -99,7 +109,9 @@ export function selectPublicTeamMediaCandidates(rows) {
   for (const row of rows || []) {
     const user = row?.user || {};
     const t = row?.testimonial || row?.testimonialRaw || null;
-    if (!t || !hasWebsiteDisplayConsent(t) || row?.portfolioLiked !== true) continue;
+    // Portfolio owner’s own media always eligible; team needs coach ♥ + member consent.
+    const likedOrOwner = isPortfolioLiked(row) || row?.publicBand === 'owner';
+    if (!t || !hasWebsiteDisplayConsent(t) || !likedOrOwner) continue;
     const band = PUBLIC_MEDIA_BANDS[row?.publicBand] || PUBLIC_MEDIA_BANDS.downline;
 
     const userId = Number(user.UserId || user.userId || t.user_id || t.userId) || null;

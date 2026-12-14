@@ -58,18 +58,28 @@ const BodyParamsShareSheet = ({
     ).trim();
     const venue = String(card?.locationName || preCapCard?.locationName || '').trim();
     const caption = buildShareCaptionForImage(userName, venue, coachName);
+    // Open that member's WhatsApp chat (number entered on the BCM form).
+    const memberPhone = String(
+      card?.phoneNumber || preCapCard?.phoneNumber || '',
+    ).trim();
     try {
       if (dataUrl) {
         const result = await shareViaCapacitorAPI(dataUrl, {
           title: `${card?.name || preCapCard?.name || 'Body'} Parameters`,
           text: caption,
           fileName: `wellness-body-params-${Date.now()}.jpg`,
+          phoneNumber: memberPhone || null,
         });
-        if (!result?.ok && !result?.dismissed) await shareTextViaWhatsApp(caption);
+        if (!result?.ok && !result?.dismissed) {
+          await shareTextViaWhatsApp(caption, memberPhone || null);
+        }
       } else {
-        await shareTextViaWhatsApp(caption);
+        await shareTextViaWhatsApp(caption, memberPhone || null);
       }
-      debugLog('✅ [BodyParamsShare] share completed', { hadImage: Boolean(dataUrl) });
+      debugLog('✅ [BodyParamsShare] share completed', {
+        hadImage: Boolean(dataUrl),
+        hasPhone: Boolean(memberPhone),
+      });
     } catch {
       /* user cancelled */
     } finally {

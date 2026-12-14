@@ -12,10 +12,11 @@ import {
 } from '../domain/list.pagination.js';
 
 describe('normalizeBpcListPagination', () => {
-  it('defaults to page 1 and limit 20', () => {
+  it('defaults to page 1 and a small page size', () => {
     const p = normalizeBpcListPagination({});
     assert.equal(p.page, 1);
     assert.equal(p.limit, BPC_LIST_DEFAULT_PAGE_SIZE);
+    assert.equal(p.limit, 10);
     assert.equal(p.search, '');
   });
 
@@ -35,15 +36,15 @@ describe('paginateBpcListRecords', () => {
     phoneNumber: `90000000${String(i).padStart(2, '0')}`,
   }));
 
-  it('returns first page of 20 by default', () => {
+  it('returns first page of 10 by default', () => {
     const { records, pagination } = paginateBpcListRecords(cards, {});
-    assert.equal(records.length, 20);
+    assert.equal(records.length, 10);
     assert.equal(pagination.totalRecords, 45);
     assert.equal(pagination.hasNextPage, true);
     assert.equal(pagination.currentPage, 1);
   });
 
-  it('returns page 3 remainder', () => {
+  it('returns page 3 remainder for page size 20', () => {
     const { records, pagination } = paginateBpcListRecords(cards, { page: 3, limit: 20 });
     assert.equal(records.length, 5);
     assert.equal(pagination.hasNextPage, false);
