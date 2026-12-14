@@ -74,33 +74,36 @@
 
 export const APP_VERSION = {
   // Current version number (displayed to users)
-  // App Store marketing for this iOS release is 3.6.0; X-App-Version matches.
-  VERSION: '3.6.0',
+  // App Store marketing for this iOS release is 3.6.1; X-App-Version matches.
+  VERSION: '3.6.1',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 93,
+  VERSION_CODE: 94,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store upload (3.5.9 build 95).
-  IOS_BUILD_NUMBER: 96,
+  // Must be > last App Store upload (3.6.0 build 96).
+  IOS_BUILD_NUMBER: 97,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version 3.6.0',
+  RELEASE_NAME: 'Version 3.6.1',
 
   // Build date
-  BUILD_DATE: '2026-12-13',
+  BUILD_DATE: '2026-12-14',
 
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 93, versionName: '3.6.0' },
-    IOS: { buildNumber: 96, versionName: '3.6.0' },
+    ANDROID: { versionCode: 94, versionName: '3.6.1' },
+    IOS: { buildNumber: 97, versionName: '3.6.1' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.6.1 (Code 94 / iOS build 97) - 2026-12-14 [ANDROID + iOS]
+ *   🔢 Patch version bump — Android + iOS marketing version 3.6.1
  *
  * Version 3.6.0 (iOS build 96) - 2026-12-13 [iOS]
  *   🍎 App Store marketing version 3.6.0 build 96
