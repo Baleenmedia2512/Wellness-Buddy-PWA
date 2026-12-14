@@ -10,6 +10,9 @@ import {
   resolveQrAttendanceTimestamp,
   filterQrAttendanceRowsForScope,
   buildQrDirectSponsorSet,
+  buildOwnedClubNameSet,
+  isQrRowAtOwnedClub,
+  normalizeQrClubNameKey,
 } from '../domain/qr-attendance.rules.js';
 import { collectAttendanceFirstPostsPerMemberPerDay } from '../domain/activity-report.attendance.js';
 import { IANA_IST } from '../../../shared/lib/datetime/index.js';
@@ -186,6 +189,61 @@ describe('filterQrAttendanceRowsForScope', () => {
       [...buildQrDirectSponsorSet(10, [405, 'x', 0, '777'])].sort((a, b) => a - b),
       [10, 405, 777],
     );
+  });
+
+  describe('club owner Direct / Full visibility', () => {
+    // Guest invited by Lawrance (445) at Balaji's club RS02E02 — Balaji (279) owns the club.
+    const clubRows = [
+      { Id: 31, SponsorUserId: 445, MatchedUserId: null, ClubName: 'RS02E02' },
+      { Id: 32, SponsorUserId: 445, MatchedUserId: null, ClubName: 'Other Club' },
+      { Id: 33, SponsorUserId: 279, MatchedUserId: null, ClubName: 'RS02E02' },
+    ];
+
+    it('normalizes club names for ownership matching', () => {
+      assert.equal(normalizeQrClubNameKey('  rs02e02 '), 'RS02E02');
+      assert.deepEqual(
+        [...buildOwnedClubNameSet(['RS02E02', ' rs02e02 ', '', null])],
+        ['RS02E02'],
+      );
+      assert.equal(isQrRowAtOwnedClub({ ClubName: 'rs02e02' }, ['RS02E02']), true);
+      assert.equal(isQrRowAtOwnedClub({ ClubName: 'Other' }, ['RS02E02']), false);
+    });
+
+    it('direct includes guests at a club the viewer owns even when Invited by is someone else', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(clubRows, {
+          teamScope: 'direct',
+          viewerUserId: 279,
+          scopeUserIds: [279],
+          ownedClubNames: ['RS02E02'],
+        }).map((r) => r.Id),
+        [31, 33],
+      );
+    });
+
+    it('full also keeps club-owner guests when the Invited-by sponsor is outside scope', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(clubRows, {
+          teamScope: 'full',
+          viewerUserId: 279,
+          scopeUserIds: [279],
+          ownedClubNames: ['RS02E02'],
+        }).map((r) => r.Id),
+        [31, 33],
+      );
+    });
+
+    it('mine still ignores club ownership', () => {
+      assert.deepEqual(
+        filterQrAttendanceRowsForScope(clubRows, {
+          teamScope: 'mine',
+          viewerUserId: 279,
+          scopeUserIds: [279],
+          ownedClubNames: ['RS02E02'],
+        }).map((r) => r.Id),
+        [],
+      );
+    });
   });
 
   it('filters mine by MatchedUserId === viewerUserId', () => {
