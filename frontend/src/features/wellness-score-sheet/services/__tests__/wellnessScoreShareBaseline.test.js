@@ -31,7 +31,7 @@ describe('wellnessScoreShareBaseline cross-device + fallback identity', () => {
     // Simulate User having shared 405 earlier on another device (saved in DB)
     // and now sharing 418 on a device where user object only has Firebase uid.
     const caption = withMarathonWhatsAppNotice(
-      'Balaji Sekar · Wellness Valley v 3.6.0\n\n*34 kcal*\nHN - Skin Booster - Orange',
+      'Balaji Sekar · Wellness Valley v 3.6.1\n\n*34 kcal*\nHN - Skin Booster - Orange',
       {
         user: { uid: 'firebase-only-uid' },
         wellnessScore: {

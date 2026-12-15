@@ -99,8 +99,10 @@ describe('share card email consistency (Previous | New)', () => {
     assert.match(html, /New Transformation Card/);
     assert.match(html, /prev-card\.jpg/);
     assert.match(html, /new-card\.jpg/);
-    assert.match(html, /63 kg &#8594; 62 kg/);
-    assert.match(html, /63 kg &#8594; 60 kg/);
+    // Compact card captions (kg arrow / tap hint) were removed from the email.
+    assert.doesNotMatch(html, /Tap for full Transformation Card/);
+    assert.doesNotMatch(html, /63 kg &#8594; 62 kg/);
+    assert.doesNotMatch(html, /63 kg &#8594; 60 kg/);
   });
 
   it('shows Previous | New when previous After was a Before clone', () => {

@@ -2,7 +2,8 @@
  * Body Parameters Card list pagination — pure helpers.
  */
 
-export const BPC_LIST_DEFAULT_PAGE_SIZE = 20;
+/** First paint stays light for coaches with large BCM history. */
+export const BPC_LIST_DEFAULT_PAGE_SIZE = 10;
 export const BPC_LIST_MAX_PAGE_SIZE = 100;
 
 /**

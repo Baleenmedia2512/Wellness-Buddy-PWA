@@ -414,16 +414,25 @@ const prefetchNavPage = (pageKey) => {
 };
 
 const prefetchPrimaryNavPages = () => {
-  prefetchNavPage("dashboard");
-  prefetchNavPage("testimonials");
+  // Last-strip tabs first — users drag there immediately after open.
+  prefetchNavPage("testimonials"); // Transformation
+  prefetchNavPage("repository"); // Library
+  prefetchNavPage("paid-features");
+  prefetchNavPage("reports");
+  // Next wave: common mid-strip tabs (BCM chunk is heavy).
   setTimeout(() => {
+    prefetchNavPage("dashboard");
+    prefetchNavPage("counselling");
     prefetchNavPage("activity-report");
-    prefetchNavPage("repository");
-  }, 350);
+    prefetchNavPage("enrollment");
+    prefetchNavPage("events");
+  }, 50);
   setTimeout(() => {
     void import("./features/nutrition/components/NutritionDashboard");
-    prefetchNavPage("reports");
-  }, 700);
+    prefetchNavPage("physical-club");
+    prefetchNavPage("map-business");
+    prefetchNavPage("event-check-in");
+  }, 400);
 };
 function createCaptureShareToken() {
   if (
@@ -3215,43 +3224,45 @@ function WellnessValleyApp() {
         window.history.pushState({ wvPage: historyPage }, "");
       }
 
+      // Keep nav strip scroll/drag responsive: mark the tab active sync, mount
+      // heavy page trees as transitions so Home load work does not block touch.
       switch (targetPage) {
         case "counselling":
-          setShowWellnessCounselling(true);
           setActiveOverlayPage("counselling");
+          startTransition(() => setShowWellnessCounselling(true));
           break;
         case "enrollment":
           enrollmentHistoryPushedRef.current = true;
-          setShowUniversityEnrollment(true);
           setActiveOverlayPage("enrollment");
+          startTransition(() => setShowUniversityEnrollment(true));
           break;
         case "physical-club":
-          setShowNutritionCentersMap(true);
           setActiveOverlayPage("physical-club");
+          startTransition(() => setShowNutritionCentersMap(true));
           break;
         case "activity-report":
           // Merged Attendance Report (ActivityReport): education attendance default tab.
-          setShowActivityReport(true);
           setActiveOverlayPage("activity-report");
+          startTransition(() => setShowActivityReport(true));
           break;
         case "activity-time-report":
-          setShowActivityTimeReport(true);
           setActiveOverlayPage("activity-time-report");
+          startTransition(() => setShowActivityTimeReport(true));
           break;
         case "testimonials":
-          setShowTestimonials(true);
           setActiveOverlayPage("testimonials");
+          startTransition(() => setShowTestimonials(true));
           break;
         case "events":
           if (isFlagEnabled("ff.events")) {
-            setShowEvents(true);
             setActiveOverlayPage("events");
+            startTransition(() => setShowEvents(true));
           }
           break;
         case "broadcast":
           if (isFlagEnabled("ff.broadcast")) {
-            setShowBroadcast(true);
             setActiveOverlayPage("broadcast");
+            startTransition(() => setShowBroadcast(true));
           }
           break;
         case "create-event":
@@ -3261,33 +3272,33 @@ function WellnessValleyApp() {
               "create-event",
             );
             setEventsInitialTab(canCreate ? "create" : "events");
-            setShowEvents(true);
             setActiveOverlayPage("events");
+            startTransition(() => setShowEvents(true));
           }
           break;
         case "event-check-in":
           if (isFlagEnabled("ff.create-event")) {
             setCreateEventTab("checkin");
-            setShowCreateEvent(true);
             setActiveOverlayPage("event-check-in");
+            startTransition(() => setShowCreateEvent(true));
           }
           break;
         case "paid-features":
           if (isFlagEnabled("ff.coach-portfolio")) {
-            setShowPaidFeatures(true);
             setActiveOverlayPage("paid-features");
+            startTransition(() => setShowPaidFeatures(true));
           }
           break;
         case "map-business":
           if (isFlagEnabled("ff.gbp-listing")) {
-            setShowMapBusiness(true);
             setActiveOverlayPage("map-business");
+            startTransition(() => setShowMapBusiness(true));
           }
           break;
         case "repository":
           if (isFlagEnabled("ff.repository")) {
-            setShowRepository(true);
             setActiveOverlayPage("repository");
+            startTransition(() => setShowRepository(true));
           }
           break;
         case "reports":
@@ -3296,8 +3307,8 @@ function WellnessValleyApp() {
             canAccessReportsModule(userRole)
           ) {
             setReportsDashboardTab(REPORT_DASHBOARD_TABS.IDEAL_WEIGHT);
-            setShowReports(true);
             setActiveOverlayPage("reports");
+            startTransition(() => setShowReports(true));
           }
           break;
         case "wellness-score-report":
@@ -3378,8 +3389,8 @@ function WellnessValleyApp() {
     onOpenProfile: () => navigateTo("profile"),
   }), [navigateTo]);
 
-  // Warm primary nav chunks (Diary, Activity, Nutrition) during idle time once signed in
-  // so first tab taps open immediately without waiting on a blank Suspense fallback.
+  // Warm nav chunks ASAP once signed in. Do NOT wait for idle — Home data load
+  // steals the main thread and makes late-tab drag/tap feel delayed.
   const primaryNavPrefetchedRef = useRef(false);
   useEffect(() => {
     if (primaryNavPrefetchedRef.current) return undefined;
@@ -3387,13 +3398,7 @@ function WellnessValleyApp() {
       return undefined;
     }
     primaryNavPrefetchedRef.current = true;
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(() => prefetchPrimaryNavPages(), {
-        timeout: 2500,
-      });
-      return () => window.cancelIdleCallback?.(id);
-    }
-    const timer = setTimeout(prefetchPrimaryNavPages, 1200);
+    const timer = setTimeout(prefetchPrimaryNavPages, 0);
     return () => clearTimeout(timer);
   }, [user, isOtpVerified, isUserActive, onboardingHardBlocking]);
 
@@ -5053,21 +5058,14 @@ function WellnessValleyApp() {
     return cancel;
   }, [user?.photoURL, user?.id, user?.UserId, user?.userId, apiBaseUrl]);
 
-  // Keep Manual Entry JS chunk warm while user is on Home (photo → classify stays instant).
+  // Keep Manual Entry JS chunk warm on Home so fast photo → classify does not hit Suspense.
+  // Prefer immediate warm (power users tap Take Photo before idleCallback ~2.5s).
   useEffect(() => {
     if (!user?.id && !user?.email) return undefined;
-    let idleId = null;
     let timeoutId = null;
-    const warm = () => prefetchManualEntryPage();
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(warm, { timeout: 2500 });
-    } else {
-      timeoutId = setTimeout(warm, 400);
-    }
+    prefetchManualEntryPage();
+    timeoutId = setTimeout(() => prefetchManualEntryPage(), 0);
     return () => {
-      if (idleId != null && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
       if (timeoutId != null) clearTimeout(timeoutId);
     };
   }, [user?.id, user?.email]);
@@ -9837,11 +9835,14 @@ function WellnessValleyApp() {
                       {/* Camera — primary CTA opens camera directly; gallery icon for choosing existing photo */}
                       <div className="mt-1.5 flex gap-3">
                         <button
-                          onClick={() =>
+                          onClick={() => {
+                            // Fast path: drop launch cover + warm classify chunk before camera.
+                            setShowLaunchOverlay(false);
+                            prefetchManualEntryPage();
                             fileInputRef.current?.openCamera?.({
                               userInitiated: true,
-                            })
-                          }
+                            });
+                          }}
                           disabled={loading}
                           className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
                           aria-label="Open camera"

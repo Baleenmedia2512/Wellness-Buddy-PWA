@@ -209,6 +209,23 @@ public class WhatsAppSharePlugin extends Plugin {
      * can include EXTRA_TEXT as the image caption without the duplicate-photo
      * bug that appears when the generic chooser mixes STREAM + TEXT.
      */
+    /**
+     * Digits-only WhatsApp id (India 10-digit → 91…).
+     */
+    private String normalizeWhatsAppPhoneDigits(String phoneNumber) {
+        if (phoneNumber == null) return null;
+        String digits = phoneNumber.replaceAll("[^0-9]", "");
+        if (digits.isEmpty()) return null;
+        if (digits.length() == 11 && digits.startsWith("0")) {
+            digits = digits.substring(1);
+        }
+        if (digits.length() == 10) {
+            digits = "91" + digits;
+        }
+        if (digits.length() < 10 || digits.length() > 15) return null;
+        return digits;
+    }
+
     @PluginMethod
     public void shareToWhatsApp(PluginCall call) {
         try {
@@ -217,6 +234,7 @@ public class WhatsAppSharePlugin extends Plugin {
             String defaultExt = "image/png".equals(mimeType) ? ".png" : ".jpg";
             String fileName = call.getString("fileName", "wellness-valley-" + System.currentTimeMillis() + defaultExt);
             String text = call.getString("text", "");
+            String phoneNumber = call.getString("phoneNumber", "");
             
             if (base64Data == null || base64Data.isEmpty()) {
                 call.reject("base64Data is required");
@@ -237,6 +255,13 @@ public class WhatsAppSharePlugin extends Plugin {
                 whatsappIntent.putExtra(Intent.EXTRA_TEXT, text);
             }
 
+            // Target the BCM member chat when a phone was entered on the card.
+            String cleanPhone = normalizeWhatsAppPhoneDigits(phoneNumber);
+            if (cleanPhone != null) {
+                whatsappIntent.putExtra("jid", cleanPhone + "@s.whatsapp.net");
+                Log.d(TAG, "WhatsApp share targeted jid: " + cleanPhone);
+            }
+
             whatsappIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             whatsappIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
@@ -250,6 +275,7 @@ public class WhatsAppSharePlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("success", true);
                 result.put("packageName", targetPackage);
+                if (cleanPhone != null) result.put("phoneNumber", cleanPhone);
                 call.resolve(result);
             } else {
                 call.reject("WhatsApp is not installed");

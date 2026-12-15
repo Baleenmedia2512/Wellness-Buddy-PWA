@@ -1715,7 +1715,17 @@ export default function CoachPortfolioPage({
                   {weightLossTop10.length > 0 ? (
                     <div className="lb-card">
                       <div className="lb-card-head">
-                        <span className="lb-badge" aria-hidden="true">⚖️</span>
+                        <span className="lb-badge" aria-hidden="true">
+                          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+                            <rect x="3" y="4" width="22" height="20" rx="5" fill="#2d6a4f" />
+                            <rect x="4.5" y="5.5" width="19" height="17" rx="3.8" fill="#3d8f68" />
+                            <path d="M8.5 13.5a5.5 5.5 0 0 1 11 0H8.5Z" fill="#ffffff" />
+                            <path d="M14 13.5l2.6-3.2" stroke="#d97706" strokeWidth="1.8" strokeLinecap="round" />
+                            <circle cx="14" cy="13.5" r="1.3" fill="#1b4d3e" />
+                            <rect x="7.5" y="17.5" width="4.5" height="2" rx="1" fill="#d8f3dc" opacity="0.85" />
+                            <rect x="16" y="17.5" width="4.5" height="2" rx="1" fill="#d8f3dc" opacity="0.85" />
+                          </svg>
+                        </span>
                         <div>
                           <h3>Top 10 Weight Loss</h3>
                           <p>{lbDays === 1 ? 'Today vs yesterday progress' : 'Last 10 days weight loss'}</p>
