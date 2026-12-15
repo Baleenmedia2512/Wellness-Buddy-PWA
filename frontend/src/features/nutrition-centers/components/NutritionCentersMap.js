@@ -201,7 +201,7 @@ const NutritionCentersMap = ({
     loadGoogleMaps(GOOGLE_MAPS_API_KEY)
       .then(() => setMapLoaded(true))
       .catch((err) => {
-        setError(err.message);
+        setError(err?.message || 'Google Maps could not load. Please refresh the page.');
         setLoading(false);
       });
 
@@ -223,6 +223,7 @@ const NutritionCentersMap = ({
     if (mapLoaded && mapRef.current && !googleMapRef.current) {
       // Verify Google Maps API is available
       if (!window.google || !window.google.maps || !window.google.maps.Map) {
+        setMapLoaded(false);
         setError('Google Maps API is not available. Please refresh the page.');
         setLoading(false);
         return;
@@ -242,7 +243,8 @@ const NutritionCentersMap = ({
         infoWindowRef.current = new window.google.maps.InfoWindow();
       } catch (err) {
         console.error('Error initializing map:', err);
-        setError('Failed to initialize map: ' + err.message);
+        setMapLoaded(false);
+        setError(err?.message ? `Failed to initialize map: ${err.message}` : 'Failed to initialize map. Please refresh the page.');
         setLoading(false);
       }
     }
@@ -374,7 +376,12 @@ const NutritionCentersMap = ({
       if (signal?.aborted) return null;
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Failed to fetch centers');
+        const apiMsg = result.message || result.error?.message || result.error;
+        throw new Error(
+          typeof apiMsg === 'string' && apiMsg.trim()
+            ? apiMsg.trim()
+            : 'Failed to load clubs. Please try again.',
+        );
       }
 
       const rawRows = Array.isArray(result.data) ? result.data : [];
@@ -408,7 +415,7 @@ const NutritionCentersMap = ({
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       console.error('Error fetching centers:', err);
-      setError(err.message);
+      setError(err?.message || 'Failed to load clubs. Please try again.');
       return null;
     } finally {
       if (inFlightKeyRef.current === cacheKey) inFlightKeyRef.current = null;
@@ -447,7 +454,7 @@ const NutritionCentersMap = ({
       fetchAbortRef.current = controller;
       await fetchCenters({ signal: controller.signal, page: 1, bustCache: true });
     } catch (err) {
-      const msg = err?.message || 'Failed to delete club';
+      const msg = err?.message || 'Failed to delete club. Please try again.';
       if (/center not found/i.test(msg)) {
         dropDeletedClub();
         setError(null);
@@ -1027,7 +1034,7 @@ const NutritionCentersMap = ({
             <LoadingSpinner />
             <p className="mt-4 text-gray-600">Loading map...</p>
           </div>
-        ) : error ? (
+        ) : !mapLoaded && error ? (
           <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
             <p className="text-red-600 font-medium">{error}</p>
             <TouchFeedbackButton
@@ -1039,6 +1046,26 @@ const NutritionCentersMap = ({
           </div>
         ) : (
           <>
+            {/* List/action errors stay visible without wiping the map + club list */}
+            {error ? (
+              <div className="mb-4 bg-red-50 border border-red-200 rounded-lg p-4 flex flex-col xs:flex-row xs:items-center gap-3">
+                <p className="flex-1 text-red-700 text-sm font-medium">{error}</p>
+                <div className="flex gap-2 shrink-0">
+                  <TouchFeedbackButton
+                    onClick={handleRefresh}
+                    className="px-3 py-1.5 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700"
+                  >
+                    Try Again
+                  </TouchFeedbackButton>
+                  <TouchFeedbackButton
+                    onClick={() => setError(null)}
+                    className="px-3 py-1.5 bg-white border border-red-200 text-red-700 text-sm font-medium rounded-lg hover:bg-red-50"
+                  >
+                    Dismiss
+                  </TouchFeedbackButton>
+                </div>
+              </div>
+            ) : null}
             {/* Map — compact by default, fullscreen overlay when expanded */}
             <div
               className={mapFullscreen

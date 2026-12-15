@@ -73,6 +73,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
   const [phoneOtpLoading, setPhoneOtpLoading] = useState(false);
   const [photosLoading, setPhotosLoading] = useState(false);
   const nameCheckTimerRef = useRef(null);
+  const errorBannerRef = useRef(null);
   
   const mapRef = useRef(null);
   const googleMapRef = useRef(null);
@@ -83,6 +84,29 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
 
   const apiBaseUrl = getApiBaseUrl();
   const GOOGLE_MAPS_API_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY || '';
+
+  /** Always show a readable string, and scroll it into view (form is long). */
+  const showUserError = useCallback((raw, fallback = 'Something went wrong. Please try again.') => {
+    let text = fallback;
+    if (typeof raw === 'string' && raw.trim()) {
+      text = raw.trim();
+    } else if (raw && typeof raw === 'object') {
+      const nested = raw.message || raw.error?.message || raw.error;
+      if (typeof nested === 'string' && nested.trim()) text = nested.trim();
+    }
+    setError(text);
+    window.setTimeout(() => {
+      const el = errorBannerRef.current;
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 50);
+  }, []);
+
+  const apiFailureMessage = (result, fallback) => {
+    const msg = result?.message || result?.error?.message || result?.error;
+    return typeof msg === 'string' && msg.trim() ? msg.trim() : fallback;
+  };
 
   // Debounced centre name availability check
   const checkNameAvailability = useCallback((name) => {
@@ -143,13 +167,13 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
   // Load Google Maps script
   useEffect(() => {
     if (!GOOGLE_MAPS_API_KEY) {
-      setError('Google Maps API key is missing. Please configure REACT_APP_GOOGLE_MAPS_API_KEY in your environment.');
+      showUserError('Google Maps API key is missing. Please configure REACT_APP_GOOGLE_MAPS_API_KEY in your environment.');
       return;
     }
 
     loadGoogleMaps(GOOGLE_MAPS_API_KEY)
       .then(() => setMapLoaded(true))
-      .catch((err) => setError(err.message));
+      .catch((err) => showUserError(err?.message, 'Google Maps could not load. Please refresh the page.'));
 
     return () => {
       if (markerRef.current && markerRef.current.setMap) {
@@ -159,7 +183,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
         currentLocationMarkerRef.current.setMap(null);
       }
     };
-  }, [GOOGLE_MAPS_API_KEY]);
+  }, [GOOGLE_MAPS_API_KEY, showUserError]);
 
   // Initialize map
   useEffect(() => {
@@ -191,7 +215,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
 
   const initializeMap = (center) => {
     if (!window.google || !window.google.maps || !window.google.maps.Map) {
-      setError('Google Maps API is not available. Please refresh the page.');
+      showUserError('Google Maps API is not available. Please refresh the page.');
       return;
     }
 
@@ -366,7 +390,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       }
     } catch (err) {
       console.error('Error initializing map:', err);
-      setError('Failed to initialize map: ' + err.message);
+      showUserError(err?.message, 'Failed to initialize map. Please refresh the page.');
     }
   };
 
@@ -455,7 +479,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
         // Update search box with formatted address
         setSearchAddress(results[0].formatted_address);
       } else {
-        setError('Location not found. Please try a different search term.');
+        showUserError('Location not found. Please try a different search term.');
         setTimeout(() => setError(null), 3000);
       }
     });
@@ -628,7 +652,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       setFacilities(Array.isArray(result.data?.facilities) ? result.data.facilities : []);
       setSeatingCount(result.data?.seatingCount == null ? '' : String(result.data.seatingCount));
     } catch (err) {
-      setError(err.message || 'Could not load centre photos');
+      showUserError(err?.message, 'Could not load centre photos');
     } finally {
       setPhotosLoading(false);
     }
@@ -734,7 +758,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Failed to update centre');
+        throw new Error(apiFailureMessage(result, 'Failed to update centre'));
       }
       // Leave as soon as the write succeeds. The club list paints this row
       // immediately and refreshes attendance in the background.
@@ -742,7 +766,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       if (typeof onBack === 'function') onBack();
     } catch (err) {
       debugLog('Error updating centre:', err);
-      setError(err.message);
+      showUserError(err?.message, 'Failed to update centre');
     } finally {
       setLoading(false);
     }
@@ -772,14 +796,14 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Could not send the OTP');
+        throw new Error(apiFailureMessage(result, 'Could not send the OTP'));
       }
       setPhoneOtpSent(true);
       setPhoneOtp('');
       setPhoneOtpVerified(false);
       setSuccess(result.message || 'OTP sent to this mobile number.');
     } catch (err) {
-      setError(err.message || 'Could not send the OTP');
+      showUserError(err?.message, 'Could not send the OTP');
     } finally {
       setPhoneOtpLoading(false);
     }
@@ -807,13 +831,13 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Invalid OTP');
+        throw new Error(apiFailureMessage(result, 'Invalid OTP'));
       }
       setPhoneOtpVerified(true);
       setSuccess(result.message || 'Mobile number verified.');
     } catch (err) {
       setPhoneOtpVerified(false);
-      setError(err.message || 'Invalid OTP');
+      showUserError(err?.message, 'Invalid OTP');
     } finally {
       setPhoneOtpLoading(false);
     }
@@ -844,7 +868,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Could not send the centre for approval');
+        throw new Error(apiFailureMessage(result, 'Could not send the centre for approval'));
       }
       setApprovalSent(true);
       setCoachApproved(false);
@@ -853,7 +877,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
         `Approval request sent to your coach${result.data?.coachName ? ` ${result.data.coachName}` : ''}. Once they approve from email, click Check Approval Status.`,
       );
     } catch (err) {
-      setError(err.message || 'Could not send the centre for approval');
+      showUserError(err?.message, 'Could not send the centre for approval');
     } finally {
       setApprovalLoading(false);
     }
@@ -873,7 +897,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       });
       const result = await response.json();
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Could not check approval status');
+        throw new Error(apiFailureMessage(result, 'Could not check approval status'));
       }
       if (result.data?.approved) {
         setCoachApproved(true);
@@ -881,12 +905,12 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       } else if (result.data?.rejected) {
         setCoachApproved(false);
         setApprovalSent(false);
-        setError('Your coach rejected the request. You can send a new request.');
+        showUserError('Your coach rejected the request. You can send a new request.');
       } else {
-        setError('Waiting for your coach to approve from their email.');
+        showUserError('Waiting for your coach to approve from their email.');
       }
     } catch (err) {
-      setError(err.message || 'Could not check approval status');
+      showUserError(err?.message, 'Could not check approval status');
     } finally {
       setApprovalLoading(false);
     }
@@ -944,7 +968,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Failed to register centre');
+        throw new Error(apiFailureMessage(result, 'Failed to register centre'));
       }
 
       setSuccess('Nutrition centre registered successfully!');
@@ -954,7 +978,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       if (typeof onBack === 'function') onBack();
     } catch (err) {
       console.error('Error registering centre:', err);
-      setError(err.message);
+      showUserError(err?.message, 'Failed to register centre');
     } finally {
       setLoading(false);
     }
@@ -996,7 +1020,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Failed to unregister centre');
+        throw new Error(apiFailureMessage(result, 'Failed to unregister centre'));
       }
 
       setSuccess('Centre unregistered successfully');
@@ -1007,7 +1031,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
       console.error('Error unregistering centre:', err);
-      setError(err.message);
+      showUserError(err?.message, 'Failed to unregister centre');
     }
   };
 
@@ -1047,8 +1071,13 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
       <div className="max-w-4xl mx-auto p-3 space-y-6">
         {/* Messages */}
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-            <p className="text-red-600 text-sm">{error}</p>
+          <div
+            ref={errorBannerRef}
+            role="alert"
+            tabIndex={-1}
+            className="bg-red-50 border border-red-200 rounded-lg p-4 outline-none"
+          >
+            <p className="text-red-700 text-sm font-medium">{error}</p>
           </div>
         )}
         {success && (
@@ -1306,7 +1335,7 @@ const NutritionCenterRegistration = ({ user, onBack, onSaved, initialCenter, for
               photos={centrePhotos}
               onChange={setCentrePhotos}
               disabled={loading || photosLoading}
-              onError={setError}
+              onError={showUserError}
             />
             {photosLoading && (
               <p className="text-xs text-gray-400">Loading saved photos...</p>

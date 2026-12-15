@@ -1440,31 +1440,39 @@ const UserProfilePage = ({
           </div>
         )}
 
-        {/* Save Button */}
+        {/* Save + Back to home */}
         {!isLoading && (
-          <TouchFeedbackButton
-            onClick={handleSave}
-            disabled={saveDisabled || profileChangeOtpOpen}
-            ariaLabel="Save profile"
-            className="w-full py-3.5 bg-green-500 text-white rounded-xl font-semibold text-base disabled:opacity-50 shadow-md flex items-center justify-center gap-2"
-          >
-            {isSaving ? (
-              <>
-                <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
-                Saving...
-              </>
-            ) : hasSaved ? (
-              <>
-                <CheckCircle className="w-5 h-5" />
-                Saved
-              </>
-            ) : (
-              'Save Profile'
-            )}
-          </TouchFeedbackButton>
+          <div className="space-y-3">
+            <TouchFeedbackButton
+              onClick={handleSave}
+              disabled={saveDisabled || profileChangeOtpOpen}
+              ariaLabel="Save profile"
+              className="w-full py-3.5 bg-green-500 text-white rounded-xl font-semibold text-base disabled:opacity-50 shadow-md flex items-center justify-center gap-2"
+            >
+              {isSaving ? (
+                <>
+                  <div className="animate-spin rounded-full h-5 w-5 border-2 border-white border-t-transparent" />
+                  Saving...
+                </>
+              ) : hasSaved ? (
+                <>
+                  <CheckCircle className="w-5 h-5" />
+                  Saved
+                </>
+              ) : (
+                'Save Profile'
+              )}
+            </TouchFeedbackButton>
+            <TouchFeedbackButton
+              onClick={onBack}
+              ariaLabel="Back to home"
+              className="w-full py-3.5 bg-white text-gray-700 border border-gray-200 rounded-xl font-semibold text-base shadow-sm flex items-center justify-center gap-2 hover:bg-gray-50"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              Back to home
+            </TouchFeedbackButton>
+          </div>
         )}
-
-
 
         {/* Settings Card */}
         <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
