@@ -139,7 +139,7 @@ export async function findById(id) {
   return mapRow(rows?.[0] || null);
 }
 
-function buildListWhere({ ownerIds = null, search, extension, access } = {}) {
+function buildListWhere({ ownerIds = null, search, extension, access, nameOnly = false } = {}) {
   const params = [];
   let where = '1=1';
 
@@ -156,9 +156,15 @@ function buildListWhere({ ownerIds = null, search, extension, access } = {}) {
 
   const searchText = String(search || '').trim();
   if (searchText) {
-    where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ? OR t.UserName LIKE ? OR f.ExternalUrl LIKE ?)`;
-    const like = `%${searchText.replace(/[%_]/g, '')}%`;
-    params.push(like, like, like, like);
+    if (nameOnly) {
+      where += ` AND f.OriginalFileName LIKE ?`;
+      const like = `%${searchText.replace(/[%_\\]/g, '')}%`;
+      params.push(like);
+    } else {
+      where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ? OR t.UserName LIKE ? OR f.ExternalUrl LIKE ?)`;
+      const like = `%${searchText.replace(/[%_\\]/g, '')}%`;
+      params.push(like, like, like, like);
+    }
   }
 
   const ext = String(extension || '').trim().toLowerCase();
@@ -217,6 +223,59 @@ export async function listByOwnerIds(ownerIds, opts = {}) {
     offset,
   );
   return (rows || []).map(mapRow);
+}
+
+/**
+ * Autocomplete: matching document names + ids only (no description/owner join payload).
+ * @param {number[]|null} ownerIds null = org-wide
+ * @param {{ q: string, limit?: number, access?: object }} opts
+ * @returns {Promise<Array<{ id: number, originalFileName: string }>>}
+ */
+export async function suggestNames(ownerIds, opts = {}) {
+  await ensureSchema();
+  const q = String(opts.q || '').trim();
+  if (!q) return [];
+  const built = buildListWhere({
+    ownerIds: ownerIds == null ? null : ownerIds,
+    search: q,
+    access: opts.access,
+    nameOnly: true,
+  });
+  if (built.empty) return [];
+
+  const limit = Math.min(Math.max(Number(opts.limit) || 10, 1), 10);
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT f.Id AS id, f.OriginalFileName AS originalFileName, f.OwnerUserId AS ownerUserId
+     FROM repository_files_table f
+     WHERE ${built.where}
+     ORDER BY f.OriginalFileName ASC, f.Id DESC
+     LIMIT ?`,
+    ...built.params,
+    limit,
+  );
+  return (rows || []).map((row) => {
+    const id = Number(row.id ?? row.Id);
+    const name = String(row.originalFileName ?? row.OriginalFileName ?? '').trim();
+    return {
+      id,
+      originalFileName: name || `Document ${id}`,
+      ownerUserId: Number(row.ownerUserId ?? row.OwnerUserId) || null,
+    };
+  });
+}
+
+/**
+ * Distinct uploaders (for admin see-all entitlement filtering).
+ * @returns {Promise<number[]>}
+ */
+export async function listDistinctOwnerIds() {
+  await ensureSchema();
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT DISTINCT OwnerUserId AS ownerUserId FROM repository_files_table`,
+  );
+  return (rows || [])
+    .map((row) => Number(row.ownerUserId ?? row.OwnerUserId))
+    .filter((id) => Number.isFinite(id) && id > 0);
 }
 
 /**

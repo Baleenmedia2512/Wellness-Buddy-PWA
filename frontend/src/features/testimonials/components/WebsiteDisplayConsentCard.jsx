@@ -21,7 +21,7 @@ import {
 } from '../services/testimonialApi.js';
 
 const CONSENT_COPY =
-  'I consent to share and view My photos and videos, enabling all of us to share them on public platforms to help others benefit from this community.';
+  'View wellness transformation photos and videos of others who have consented to share them publicly. I also consent to sharing my wellness transformation photos and videos publicly with others.';
 
 const OWNER_HINT =
   'If you own a coach website, verifying this also allows consented downlines to appear on your site.';

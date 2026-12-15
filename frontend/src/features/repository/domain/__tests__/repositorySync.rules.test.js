@@ -6,12 +6,26 @@ import assert from 'node:assert/strict';
 import {
   buildRepositoryListSignature,
   hasRepositoryListChanged,
+  matchRepositoryNameSuggestions,
   mergeUploadedRepositoryFile,
   previewKindForExtension,
   removeDeletedRepositoryFile,
 } from '../repository.rules.js';
 
 describe('repository real-time sync helpers', () => {
+  it('matches autocomplete suggestions by document name only', () => {
+    const files = [
+      { id: 1, originalFileName: 'CLEANSING FINAL - 20APR2024.pdf' },
+      { id: 2, originalFileName: 'COUNSELLING FINAL-20APR2024.pdf' },
+      { id: 3, originalFileName: 'file_0000000039c0820aa0564fa3a6a2e732.png' },
+    ];
+    assert.deepEqual(matchRepositoryNameSuggestions(files, 'CL'), [
+      { id: 1, originalFileName: 'CLEANSING FINAL - 20APR2024.pdf' },
+    ]);
+    assert.equal(matchRepositoryNameSuggestions(files, 'COUN').length, 1);
+    assert.equal(matchRepositoryNameSuggestions(files, 'xyz').length, 0);
+  });
+
   it('detects when repository list content changes or stays identical', () => {
     const a = [
       { id: 10, fileSizeBytes: 2048, description: 'Script', accessMode: 'min', accessPositionCode: 'ASSOCIATE', createdAt: '2026-12-10T05:00:00Z' },

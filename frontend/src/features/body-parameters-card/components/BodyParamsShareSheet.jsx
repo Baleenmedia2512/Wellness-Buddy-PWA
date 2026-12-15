@@ -45,27 +45,47 @@ const BodyParamsShareSheet = ({
 
   const doShare = useCallback(async (dataUrl) => {
     const userName = card?.name || preCapCard?.name || '';
-    const coachName = card?.creatorName || card?.coachName || preCapCard?.creatorName || '';
+    // Prefer the logged-in profile name so share matches Profile UserName.
+    const coachName = String(
+      user?.userName
+      || user?.UserName
+      || user?.name
+      || user?.displayName
+      || card?.creatorName
+      || card?.coachName
+      || preCapCard?.creatorName
+      || '',
+    ).trim();
     const venue = String(card?.locationName || preCapCard?.locationName || '').trim();
     const caption = buildShareCaptionForImage(userName, venue, coachName);
+    // Open that member's WhatsApp chat (number entered on the BCM form).
+    const memberPhone = String(
+      card?.phoneNumber || preCapCard?.phoneNumber || '',
+    ).trim();
     try {
       if (dataUrl) {
         const result = await shareViaCapacitorAPI(dataUrl, {
           title: `${card?.name || preCapCard?.name || 'Body'} Parameters`,
           text: caption,
           fileName: `wellness-body-params-${Date.now()}.jpg`,
+          phoneNumber: memberPhone || null,
         });
-        if (!result?.ok && !result?.dismissed) await shareTextViaWhatsApp(caption);
+        if (!result?.ok && !result?.dismissed) {
+          await shareTextViaWhatsApp(caption, memberPhone || null);
+        }
       } else {
-        await shareTextViaWhatsApp(caption);
+        await shareTextViaWhatsApp(caption, memberPhone || null);
       }
-      debugLog('✅ [BodyParamsShare] share completed', { hadImage: Boolean(dataUrl) });
+      debugLog('✅ [BodyParamsShare] share completed', {
+        hadImage: Boolean(dataUrl),
+        hasPhone: Boolean(memberPhone),
+      });
     } catch {
       /* user cancelled */
     } finally {
       onClose();
     }
-  }, [card, preCapCard, onClose]);
+  }, [card, preCapCard, user, onClose]);
 
   // Pre-capture while API runs (preCapCard only — no previousCard yet).
   useEffect(() => {
