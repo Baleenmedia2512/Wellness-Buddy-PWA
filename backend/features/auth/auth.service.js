@@ -1,5 +1,7 @@
 import bcrypt from 'bcryptjs';
 import * as repo from './auth.repository.js';
+import * as pinRepo from './pin.repository.js';
+import { signPinSetupToken } from './domain/pin.rules.js';
 import { sendTransactionalMail } from '../../shared/lib/smtp-mail.js';
 import { buildSignInOtpEmail } from './domain/otp-email.rules.js';
 import { generateOtpForContactType } from './domain/otp-length.rules.js';
@@ -29,8 +31,26 @@ import {
   isValidDemoLoginOtp,
 } from './domain/demo-account.rules.js';
 
-function consentGateOn() {
+export function consentGateOn() {
   return isEnabled('ff.consent-gate');
+}
+
+async function resolvePinMetaForOtpResponse(userId, recipient) {
+  if (!userId) return { hasPin: false };
+  try {
+    const hasPin = await pinRepo.hasUserPin(userId);
+    if (hasPin) return { hasPin: true };
+    return {
+      hasPin: false,
+      pinSetupToken: signPinSetupToken({ userId, recipient }),
+    };
+  } catch (err) {
+    logger.warn('[verify-otp] could not check PIN status', {
+      userId,
+      message: err?.message,
+    });
+    return { hasPin: false };
+  }
 }
 
 async function assignDefaultGuestPosition(userInfo) {
@@ -48,7 +68,7 @@ async function assignDefaultGuestPosition(userInfo) {
  * Record the signup checkbox on the account when this request includes a valid acceptance.
  * Older apps omit the fields, so their accounts stay unconsented and keep the post-login form.
  */
-async function stampAcceptedConsent(userInfo, input) {
+export async function stampAcceptedConsent(userInfo, input) {
   if (!userInfo?.UserId) return userInfo;
   if (!shouldStampSignupConsent(userInfo, input, consentGateOn())) return userInfo;
   const fields = consentInsertFields(nowUtc(), {
@@ -68,7 +88,7 @@ async function stampAcceptedConsent(userInfo, input) {
   return { ...userInfo, ...fields };
 }
 
-function toAuthUserPayload(userInfo, { phone, consentGate } = {}) {
+export function toAuthUserPayload(userInfo, { phone, consentGate } = {}) {
   const consentRequired = consentGate === true && !isConsentRecorded(userInfo);
   return {
     id: userInfo.UserId,
@@ -449,16 +469,22 @@ async function handleDemoVerify({ recipient, otp, purpose, consentInput, contact
 
   userInfo = await stampAcceptedConsent(userInfo, consentInput);
 
+  const authUser = toAuthUserPayload(userInfo, {
+    phone: isPhoneDemo ? recipient : undefined,
+    consentGate: gate,
+  });
+  const pinMeta = purpose === 'delete'
+    ? {}
+    : await resolvePinMetaForOtpResponse(authUser.id, recipient);
+
   return {
     httpStatus: 200,
     body: {
       success: true,
       message: 'OTP verified successfully',
       isNewUser,
-      user: toAuthUserPayload(userInfo, {
-        phone: isPhoneDemo ? recipient : undefined,
-        consentGate: gate,
-      }),
+      ...pinMeta,
+      user: authUser,
     },
   };
 }
@@ -502,12 +528,17 @@ export async function verifyOtp(input) {
 
   await syncUserTimezoneIfChanged(user.id, input.timezoneIana);
 
+  const pinMeta = purpose === 'delete'
+    ? {}
+    : await resolvePinMetaForOtpResponse(user.id, recipient);
+
   return {
     httpStatus: 200,
     body: {
       success: true,
       message: 'OTP verified successfully',
       isNewUser,
+      ...pinMeta,
       user,
     },
   };

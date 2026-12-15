@@ -10,7 +10,6 @@ import { sendStoredImage } from '../../../shared/lib/r2/sendImageRedirect.js';
  * ?format=json → { success, image } (weight/image-compatible).
  */
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'private, max-age=3600');
   if (applyCors(req, res, 'GET, OPTIONS')) return;
   if (req.method !== 'GET') return methodNotAllowed(res);
 
@@ -19,12 +18,15 @@ export default async function handler(req, res) {
     const result = await getMealImage(input);
 
     if (result.httpStatus !== 200) {
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(result.httpStatus).json(result.body);
     }
 
     if (sendStoredImage(res, { r2Url: result.body?.r2Url, image: result.body?.image })) return;
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(404).json({ success: false, message: 'No image' });
   } catch (err) {
+    res.setHeader('Cache-Control', 'no-store');
     if (err instanceof ValidationError) {
       return res.status(err.status || 400).json({ success: false, message: err.message });
     }

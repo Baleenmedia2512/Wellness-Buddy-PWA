@@ -394,3 +394,30 @@ export async function findActiveCentersByOwnerIds(ownerIds) {
   if (error) throw new Error(error.message);
   return data || [];
 }
+
+export async function findPartnerUserIdsByCommunityId(userId) {
+  const uid = Number(userId);
+  if (!Number.isFinite(uid) || uid <= 0) return [];
+  const db = getMysqlClient();
+  const { data: selfRow, error: selfErr } = await db
+    .from('team_table')
+    .select('"CommunityId"')
+    .eq('"UserId"', uid)
+    .maybeSingle();
+  if (selfErr) throw new Error(selfErr.message);
+
+  const communityId = String(selfRow?.CommunityId || '').trim();
+  if (!communityId) return [];
+
+  const { data: partners, error: partnerErr } = await db
+    .from('team_table')
+    .select('"UserId"')
+    .eq('"CommunityId"', communityId)
+    .eq('"Status"', 'Active')
+    .neq('"UserId"', uid);
+  if (partnerErr) throw new Error(partnerErr.message);
+
+  return [...new Set(
+    (partners || []).map((r) => Number(r.UserId)).filter((id) => Number.isFinite(id) && id > 0),
+  )];
+}

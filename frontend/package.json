@@ -1,6 +1,6 @@
 {
   "name": "wellness-valley-pwa-frontend",
-  "version": "3.5.9",
+  "version": "3.6.0",
   "private": true,
   "homepage": ".",
   "dependencies": {
@@ -21,6 +21,7 @@
     "@capawesome/capacitor-android-edge-to-edge-support": "^8.0.8",
     "@capawesome/capacitor-android-sms-retriever": "^0.1.2",
     "@capgo/capacitor-navigation-bar": "^8.2.6",
+    "@fontsource/noto-sans-tamil": "^5.3.1",
     "@ionic/react": "^8.6.4",
     "@southdevs/capacitor-google-auth": "^7.0.0",
     "axios": "^1.13.2",
@@ -31,6 +32,7 @@
     "html2canvas": "^1.4.1",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.525.0",
+    "pdfjs-dist": "^3.11.174",
     "qr-scanner": "^1.4.2",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

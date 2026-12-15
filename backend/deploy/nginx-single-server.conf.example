@@ -1,0 +1,54 @@
+# Single-Server Production Nginx Config Template for Wellness-Buddy-PWA
+# Storage lives outside the project directory (e.g. /var/data/wellness-storage)
+# so deleting or redeploying /var/www/wellness-buddy never deletes user uploads.
+#
+# Required backend/.env settings on the server:
+#   MILESWEB_LOCAL_UPLOAD_DIR=/var/data/wellness-storage/uploads
+#   STORAGE_TMP_DIR=/var/data/wellness-storage/tmp
+#   NGINX_ACCEL_REDIRECT_PREFIX=/_internal_uploads
+#   TESTIMONIAL_FILE_DIR=/var/data/wellness-storage/testimonial-files
+#   NGINX_ACCEL_TESTIMONIAL_PREFIX=/_internal_testimonials
+
+server {
+    listen 443 ssl http2;
+    server_name api.example.com;
+
+    # Adjust TLS certificate paths (e.g. Certbot / Let's Encrypt)
+    ssl_certificate     /etc/letsencrypt/live/api.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;
+
+    # Match max upload ceiling (80 MB video + multipart overhead)
+    client_max_body_size 90M;
+
+    # Internal-only locations for zero-copy X-Accel-Redirect streaming from Node.js.
+    # Direct external requests to /_internal_uploads/* return 404.
+    location /_internal_uploads/ {
+        internal;
+        alias /var/data/wellness-storage/uploads/;
+        sendfile on;
+        tcp_nopush on;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    location /_internal_testimonials/ {
+        internal;
+        alias /var/data/wellness-storage/testimonial-files/;
+        sendfile on;
+        tcp_nopush on;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    # Forward API requests (auth, uploads, X-Accel-Redirect responses) to Next.js
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Stream uploads directly to Node/formidable tmp dir without buffering in Nginx
+        proxy_request_buffering off;
+        proxy_read_timeout 120s;
+    }
+}

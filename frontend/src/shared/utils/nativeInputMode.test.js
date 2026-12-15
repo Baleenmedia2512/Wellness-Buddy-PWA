@@ -39,4 +39,16 @@ describe('resolveNativeKeyboardAttrs', () => {
     assert.equal(attrs.autoComplete, 'off');
     assert.equal(attrs.type, 'tel');
   });
+
+  it('preserves type="password" for masked numeric PIN inputs', () => {
+    const attrs = resolveNativeKeyboardAttrs({
+      inputMode: 'numeric',
+      type: 'password',
+      autoComplete: 'off',
+      isOtp: false,
+    });
+    assert.equal(attrs.type, 'password');
+    assert.equal(attrs.inputMode, 'numeric');
+    assert.equal(attrs.pattern, '[0-9]*');
+  });
 });

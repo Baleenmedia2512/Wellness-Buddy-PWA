@@ -32,7 +32,24 @@ export async function getWorkingPhysicalCentre(userId, preferredCentreId = null)
   }
 
   const centers = await repo.findActiveCentersByOwnerIds(chain);
-  const resolved = resolveWorkingPhysicalCentre(start, centers, coachIdByUser(coachRows));
+  const coachMap = coachIdByUser(coachRows);
+  let resolved = EMPTY;
+
+  for (const memberId of chain) {
+    if (centers.some((c) => Number(c.owner_user_id) === memberId)) {
+      resolved = resolveWorkingPhysicalCentre(memberId, centers, coachMap);
+      break;
+    }
+    const partnerIds = await repo.findPartnerUserIdsByCommunityId(memberId).catch(() => []);
+    if (partnerIds.length > 0) {
+      const partnerCenters = await repo.findActiveCentersByOwnerIds(partnerIds);
+      const ownerId = partnerCenters[0]?.owner_user_id ? Number(partnerCenters[0].owner_user_id) : null;
+      if (ownerId) {
+        resolved = resolveWorkingPhysicalCentre(ownerId, partnerCenters, new Map());
+        break;
+      }
+    }
+  }
 
   const preferredId = Number(preferredCentreId);
   if (!Number.isFinite(preferredId) || preferredId <= 0) return resolved;

@@ -11,6 +11,7 @@ const UPLOAD_FOLDERS = new Set([
   'gbp-requests',
   'good-habits',
   'nutrition-centres',
+  'repository',
   'transformation',
   'weight',
 ]);

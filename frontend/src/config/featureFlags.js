@@ -179,7 +179,7 @@ const REGISTRY = Object.freeze({
     envKey: 'REACT_APP_FF_MEAL_BUILDER',
     storageKey: 'ff.meal-builder',
     defaultEnabled: true,
-    description: 'Meal Builder multi-add tray + sheet + voice insert in SmartFoodSearchModal.',
+    description: 'Meal Builder multi-add tray + sheet in SmartFoodSearchModal (voice disabled).',
   },
 
   // ADR-0013 — Community ID create / co-sponsor via 24h sponsor OTP on Profile.
@@ -229,10 +229,12 @@ const REGISTRY = Object.freeze({
 
 
   // Profile Go Premium — web: Cashfree modal; native: Safari/Chrome → wellnessvalley.in.
+  // Default OFF while Cashfree is under review. Set REACT_APP_FF_GO_PREMIUM=true
+  // or localStorage 'ff.go-premium'='true' to re-enable checkout.
   'ff.go-premium': {
     envKey: 'REACT_APP_FF_GO_PREMIUM',
     storageKey: 'ff.go-premium',
-    defaultEnabled: true,
+    defaultEnabled: false,
     description: 'Profile Go Premium. Native opens website checkout; web keeps Cashfree modal.',
   },
 
@@ -301,6 +303,23 @@ const REGISTRY = Object.freeze({
     storageKey: 'ff.events-trial',
     defaultEnabled: true,
     description: 'Legacy Digital Portfolio trial/Premium gate for older apps. Create Event and Check-in stay open.',
+  },
+
+  // Activity Report Labels — named member groups for coaches/co-coaches.
+  // When ON: Label dropdown + CRUD; Mine/hide UI removed; report uses label ∩ Direct/Full.
+  'ff.activity-report-labels': {
+    envKey: 'REACT_APP_FF_ACTIVITY_REPORT_LABELS',
+    storageKey: 'ff.activity-report-labels',
+    defaultEnabled: true,
+    description: 'Activity Report Labels (coach/co-coach member groups) and Direct/Full-only team filter.',
+  },
+
+  // Repository — shared materials file manager. Coach upload uses Premium / free trial.
+  'ff.repository': {
+    envKey: 'REACT_APP_FF_REPOSITORY',
+    storageKey: 'ff.repository',
+    defaultEnabled: true,
+    description: 'Library nav: list/download; admin upload free; coach upload with Premium or free trial.',
   },
 });
 

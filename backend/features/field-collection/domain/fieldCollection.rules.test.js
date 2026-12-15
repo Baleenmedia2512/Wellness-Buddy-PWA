@@ -241,6 +241,63 @@ describe('normalizeFieldPolicy', () => {
     assert.equal(weight.maxSkips, 4);
     assert.equal(weight.mustFillWithinDays, 5);
   });
+
+  it('persists independent input and recurrence options across all fields including communityPosition and gender', () => {
+    const fields = normalizeFieldPolicy([
+      {
+        key: 'communityPosition',
+        phase: 'entry',
+        input: 'after_1_week',
+        recurrence: 'every_1_month',
+      },
+      {
+        key: 'gender',
+        phase: 'entry',
+        input: 'optional',
+        recurrence: 'every_1_year',
+      },
+      {
+        key: 'height',
+        phase: 'entry',
+        input: 'after_2_weeks',
+        recurrence: 'every_3_months',
+      },
+      {
+        key: 'currentWeight',
+        phase: 'scheduled',
+        askEveryDays: 1,
+        maxSkips: 2,
+        mustFillWithinDays: 3,
+        input: 'after_1_year',
+        recurrence: 'every_1_week',
+      },
+      {
+        key: 'diet',
+        phase: 'profile',
+        input: 'invalid_value',
+        recurrence: 'invalid_recurrence',
+      },
+    ]);
+
+    const community = fields.find((f) => f.key === 'communityPosition');
+    const gender = fields.find((f) => f.key === 'gender');
+    assert.equal(community.input, 'after_1_week');
+    assert.equal(community.recurrence, 'every_1_month');
+    assert.equal(gender.input, 'optional');
+    assert.equal(gender.recurrence, 'every_1_year');
+
+    const height = fields.find((f) => f.key === 'height');
+    assert.equal(height.input, 'after_2_weeks');
+    assert.equal(height.recurrence, 'every_3_months');
+
+    const weight = fields.find((f) => f.key === 'currentWeight');
+    assert.equal(weight.input, 'after_1_year');
+    assert.equal(weight.recurrence, 'every_1_week');
+
+    const diet = fields.find((f) => f.key === 'diet');
+    assert.equal(diet.input, 'immediate');
+    assert.equal(diet.recurrence, 'every_1_day');
+  });
 });
 
 describe('hasFieldValue communityPosition', () => {

@@ -7,7 +7,7 @@ import {
   cashfreeCheckoutMode,
   normalizeIndianPhone,
   sanitizeReturnUrl,
-} from '../../payments/domain/cashfree.rules.js';
+} from '../../payments/domain/premium.rules.js';
 import { PORTFOLIO_SITE_ORDER_KIND } from './siteSlots.rules.js';
 
 const ORDER_ID_MAX = 45;

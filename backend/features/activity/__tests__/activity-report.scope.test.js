@@ -8,6 +8,7 @@ import {
   normalizeTeamScope,
   TEAM_SCOPES,
 } from '../domain/activity-report.scope.js';
+import { mergeViewerIntoDirectTeamIds } from '../domain/activity-report.labels.js';
 
 describe('activity-report.scope', () => {
   it('normalizeTeamScope defaults invalid values to full', () => {
@@ -31,5 +32,9 @@ describe('activity-report.scope', () => {
 
   it('mergeViewerIntoFullTeamIds returns only the viewer when downline is empty', () => {
     assert.deepEqual(mergeViewerIntoFullTeamIds(42, []), [42]);
+  });
+
+  it('mergeViewerIntoDirectTeamIds mirrors full-team viewer inclusion for Direct', () => {
+    assert.deepEqual(mergeViewerIntoDirectTeamIds(10, [11, 12]), [10, 11, 12]);
   });
 });

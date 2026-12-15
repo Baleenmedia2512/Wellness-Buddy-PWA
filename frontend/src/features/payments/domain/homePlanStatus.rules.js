@@ -1,9 +1,11 @@
 /**
- * Home / profile free-trial card.
- * Length matches the server trial window used to compute days left.
+ * Home membership card under the welcome photo card.
+ * Premium (30 days) and the free trial (14 days) share one layout.
+ * Lengths match the server plan windows used to compute days left.
  */
 
 export const HOME_TRIAL_LENGTH_DAYS = 14;
+export const HOME_PREMIUM_PERIOD_DAYS = 30;
 /** Card turns red when this many days, or fewer, remain. Includes the ending day. */
 export const HOME_ENDING_SOON_DAYS = 2;
 
@@ -29,6 +31,7 @@ function remainingPercent(days, period) {
 
 /**
  * @param {{
+ *   premium?: boolean,
  *   trial?: boolean,
  *   daysLeft?: number|null,
  *   expiresAtDisplay?: string|null,
@@ -43,17 +46,19 @@ function remainingPercent(days, period) {
  * }|null}
  */
 export function buildHomePlanStatus({
+  premium = false,
   trial = false,
   daysLeft = null,
   expiresAtDisplay = null,
 } = {}) {
-  if (!trial) return null;
+  if (!premium && !trial) return null;
 
   const endsOn = endTimeLabel(expiresAtDisplay);
   const days = Number(daysLeft);
   const hasDays = daysLeft != null && daysLeft !== '' && Number.isFinite(days);
   if (!hasDays && !endsOn) return null;
 
+  const period = premium ? HOME_PREMIUM_PERIOD_DAYS : HOME_TRIAL_LENGTH_DAYS;
   const safeDays = hasDays ? Math.max(0, days) : 0;
   let daysLabel = '';
   if (hasDays) {
@@ -63,11 +68,11 @@ export function buildHomePlanStatus({
   }
 
   return {
-    title: 'Free Trial Active',
-    badge: 'Trial Active',
+    title: premium ? 'Premium Active' : 'Free Trial Active',
+    badge: premium ? 'Premium Active' : 'Trial Active',
     daysLabel,
     endsOn,
-    progressPercent: hasDays ? remainingPercent(safeDays, HOME_TRIAL_LENGTH_DAYS) : 0,
+    progressPercent: hasDays ? remainingPercent(safeDays, period) : 0,
     urgent: hasDays && safeDays <= HOME_ENDING_SOON_DAYS,
   };
 }

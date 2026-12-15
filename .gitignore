@@ -204,3 +204,5 @@ reports/smoke-2*.json
 !reports/smoke-baseline.json
 playwright-report/
 test-results/
+wellness-storage/
+deploy-zips/

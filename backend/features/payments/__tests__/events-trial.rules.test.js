@@ -26,6 +26,7 @@ describe('events trial shares Reports window', () => {
     });
     assert.equal(
       resolveEventsAccess({
+        premium: false,
         startYmd: '2026-11-05',
         todayYmd: '2026-11-12',
       }).daysLeft,

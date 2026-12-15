@@ -5,14 +5,10 @@ import {
   evaluateVersionGate,
   resolveEffectiveMinVersion,
 } from '../domain/version.rules.js';
-import { loadVersionPolicyConfig } from '../domain/version-policy.config.js';
-
-function storeUrlForPlatform(platform, config) {
-  const p = String(platform || '').trim().toLowerCase();
-  if (p === 'ios') return config.storeUrlIos;
-  if (p === 'android') return config.storeUrlAndroid;
-  return config.storeUrlAndroid;
-}
+import {
+  loadVersionPolicyConfig,
+  resolvePolicyForPlatform,
+} from '../domain/version-policy.config.js';
 
 /**
  * @param {{
@@ -23,8 +19,10 @@ function storeUrlForPlatform(platform, config) {
  */
 export function getVersionPolicy(input) {
   const config = loadVersionPolicyConfig();
+  const platform = String(input.platform || 'android').trim().toLowerCase();
+  const gate = resolvePolicyForPlatform(config, platform);
 
-  if (!config.enabled) {
+  if (!gate.enabled) {
     return {
       httpStatus: 200,
       body: {
@@ -32,36 +30,36 @@ export function getVersionPolicy(input) {
         data: {
           enabled: false,
           status: 'ok',
+          platform,
           clientVersion: input.clientVersion,
         },
       },
     };
   }
 
-  const platform = String(input.platform || 'android').trim().toLowerCase();
-  const enforceForClient = platform === 'web' ? config.enforceWeb : true;
+  const enforceForClient = platform === 'web' ? gate.enforceWeb : true;
 
   const effectiveMinVersion = resolveEffectiveMinVersion({
-    minRequiredVersion: config.minRequiredVersion,
-    graceMinVersion: config.graceMinVersion,
-    graceUntil: config.graceUntil,
+    minRequiredVersion: gate.minRequiredVersion,
+    graceMinVersion: gate.graceMinVersion,
+    graceUntil: gate.graceUntil,
   });
 
   let status = evaluateVersionGate({
     clientVersion: input.clientVersion,
-    latestVersion: config.latestVersion,
-    recommendedVersion: config.recommendedVersion,
-    minRequiredVersion: config.minRequiredVersion,
-    graceMinVersion: config.graceMinVersion,
-    graceUntil: config.graceUntil,
+    latestVersion: gate.latestVersion,
+    recommendedVersion: gate.recommendedVersion,
+    minRequiredVersion: gate.minRequiredVersion,
+    graceMinVersion: gate.graceMinVersion,
+    graceUntil: gate.graceUntil,
   });
 
   if (
     enforceForClient
-    && platform === 'android'
-    && config.minAndroidVersionCode != null
+    && (platform === 'android' || platform === 'ios')
+    && gate.minBuildCode != null
     && input.versionCode != null
-    && input.versionCode < config.minAndroidVersionCode
+    && input.versionCode < gate.minBuildCode
     && status !== 'update_required'
   ) {
     status = 'update_required';
@@ -82,17 +80,17 @@ export function getVersionPolicy(input) {
         enabled: true,
         status,
         clientVersion: input.clientVersion,
-        latestVersion: config.latestVersion,
-        recommendedVersion: config.recommendedVersion,
-        minRequiredVersion: config.minRequiredVersion,
-        effectiveMinVersion: effectiveMinVersion,
-        graceMinVersion: config.graceMinVersion,
-        graceUntil: config.graceUntil,
-        enforceWeb: config.enforceWeb,
+        latestVersion: gate.latestVersion,
+        recommendedVersion: gate.recommendedVersion,
+        minRequiredVersion: gate.minRequiredVersion,
+        effectiveMinVersion,
+        graceMinVersion: gate.graceMinVersion,
+        graceUntil: gate.graceUntil,
+        enforceWeb: gate.enforceWeb,
         platform,
-        storeUrl: storeUrlForPlatform(platform, config),
+        storeUrl: gate.storeUrl,
         messages: {
-          required: config.forceUpdateMessage,
+          required: gate.forceUpdateMessage,
           recommended: softMessage,
         },
       },

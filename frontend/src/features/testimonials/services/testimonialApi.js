@@ -388,6 +388,19 @@ export async function revokeDisplayConsent(payload) {
 }
 
 /**
+ * Coach: toggle heart/like on a Team Testimony member card for their Digital Portfolio.
+ * @param {{ coachId: number, memberUserId: number, liked: boolean }} payload
+ */
+export async function togglePortfolioLike(payload) {
+  const res = await CapacitorHttp.post({
+    url: `${base()}/portfolio-like`,
+    headers: { 'Content-Type': 'application/json' },
+    data: payload,
+  });
+  return parseApiResponse(res, 'Failed to update portfolio like');
+}
+
+/**
  * Legacy coach health-issue update (API always rejects — members edit on Mine).
  * @param {{ coachId: number, userId: number, recoveredHealthIssues: string[] }} payload
  */

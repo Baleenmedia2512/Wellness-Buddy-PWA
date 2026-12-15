@@ -169,21 +169,28 @@ export async function maybeAutoSendDisplayConsentOtp(row) {
               'Your Transformation must be verified by your coach before website display consent.',
             );
           }
-          if (hasWebsiteDisplayConsent(row)) {
-            throw new ValidationError(409, 'Already consented — your Transformation can show on upline websites.');
-          }
-          if (!agreed) {
-            throw new ValidationError(
-              400,
-              'Tick the agreement checkbox to display on all your Upline websites.',
-            );
-          }
+          const isRevoke = String(rawBody.action || '').trim().toLowerCase() === 'revoke';
+          if (isRevoke) {
+            if (!hasWebsiteDisplayConsent(row)) {
+              throw new ValidationError(409, 'Consent is not currently active.');
+            }
+          } else {
+            if (hasWebsiteDisplayConsent(row)) {
+              throw new ValidationError(409, 'Already consented — your Transformation can show on upline websites.');
+            }
+            if (!agreed) {
+              throw new ValidationError(
+                400,
+                'Tick the agreement checkbox to display on all your Upline websites.',
+              );
+            }
 
-          if (!(row.website_display_agreed === true || row.website_display_agreed === 1)) {
-            await repo.updateTestimonial(row.id, {
-              websiteDisplayAgreed: true,
-              websiteDisplayConsentRevokedAt: null,
-            });
+            if (!(row.website_display_agreed === true || row.website_display_agreed === 1)) {
+              await repo.updateTestimonial(row.id, {
+                websiteDisplayAgreed: true,
+                websiteDisplayConsentRevokedAt: null,
+              });
+            }
           }
 
             const user = await findByUserId(userId, '"UserId", "UserName", "PhoneNumber"');
@@ -228,7 +235,8 @@ export async function verifyWebsiteDisplayConsentOtp(rawBody = {}) {
                 if (!canRequestDisplayConsent(row)) {
                   throw new ValidationError(422, 'Coach verification is required before website consent.');
                 }
-                if (hasWebsiteDisplayConsent(row)) {
+                const isRevoke = String(rawBody.action || '').trim().toLowerCase() === 'revoke';
+                if (!isRevoke && hasWebsiteDisplayConsent(row)) {
                   return {
                     httpStatus: 200,
                     body: {
@@ -236,6 +244,16 @@ export async function verifyWebsiteDisplayConsentOtp(rawBody = {}) {
                       alreadyConsented: true,
                       websiteDisplayConsentAt: row.website_display_consent_at,
                       message: 'Already consented.',
+                    },
+                  };
+                }
+                if (isRevoke && !hasWebsiteDisplayConsent(row)) {
+                  return {
+                    httpStatus: 200,
+                    body: {
+                      success: true,
+                      revoked: true,
+                      message: 'Consent already removed.',
                     },
                   };
                 }
@@ -257,6 +275,30 @@ export async function verifyWebsiteDisplayConsentOtp(rawBody = {}) {
                 const valid = await bcrypt.compare(code, otpData.OTPHash);
                 if (!valid) throw new ValidationError(422, 'Invalid OTP. Check the SMS sent to your mobile and try again.');
                 await authRepo.markOtpVerified(otpData.ID);
+
+                if (isRevoke) {
+                  const revokedAt = nowUtc();
+                  await repo.updateTestimonial(row.id, {
+                    websiteDisplayAgreed: false,
+                    websiteDisplayConsentAt: null,
+                    websiteDisplayConsentRevokedAt: revokedAt,
+                  });
+                  await bustUplinePortfolioCaches(userId, row.coach_id);
+                  logger.info('[testimonials.display-consent] revoked via otp', {
+                    userId,
+                    testimonialId: row.id,
+                  });
+                  return {
+                    httpStatus: 200,
+                    body: {
+                      success: true,
+                      revoked: true,
+                      websiteDisplayConsentAt: null,
+                      websiteDisplayConsentRevokedAt: revokedAt,
+                      message: 'Consent removed.',
+                    },
+                  };
+                }
 
                 const consentAt = nowUtc();
                 await repo.updateTestimonial(row.id, {
