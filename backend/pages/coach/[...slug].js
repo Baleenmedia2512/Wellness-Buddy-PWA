@@ -47,12 +47,18 @@ import * as publicRatingRepo from '../../features/coach-portfolio/data/public-ra
 import * as entitlementsRepo from '../../features/coach-portfolio/data/site-entitlements.repo.js';
 import { getProfileIntro } from '../../features/user/user.repository.js';
 import { fetchCityVillage } from '../../shared/lib/reverseGeocode.js';
+import { mileswebRedirectUrl } from '../../shared/lib/milesweb/objectKey.js';
 
 function absoluteUrl(baseUrl, maybeUrl) {
   if (!maybeUrl) return null;
   if (/^https?:\/\//i.test(maybeUrl) || maybeUrl.startsWith('data:')) return maybeUrl;
-  if (maybeUrl.startsWith('/')) return `${baseUrl}${maybeUrl}`;
-  return maybeUrl;
+  // Bare object keys (nutrition-centres/…) must become /uploads/… before absolutizing.
+  let path = maybeUrl;
+  if (!path.startsWith('/')) {
+    path = mileswebRedirectUrl(path) || path;
+  }
+  if (path.startsWith('/')) return `${baseUrl}${path}`;
+  return path;
 }
 
 function whatsappHref(digits) {

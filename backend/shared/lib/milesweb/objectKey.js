@@ -30,14 +30,21 @@ export function mileswebRedirectUrl(key, env = process.env) {
   if (!isAllowedUploadKey(key)) return null;
   const base = String(env.MILESWEB_PUBLIC_UPLOAD_BASE || '').trim().replace(/\/+$/, '');
   const encoded = key.split('/').map(encodeURIComponent).join('/');
+  // MilesWeb Apache serves wellnessvalley/uploads as /uploads. Prefer that over
+  // /api/media (Node stream) so coach pages keep working when Passenger cannot
+  // see the same disk path.
   if (base) return `${base}/${encoded}`;
-  return `/api/media/${encoded}`;
+  return `/uploads/${encoded}`;
 }
 
-/** Key inside a same-API `/api/media/...` URL. Null for https or other paths. */
+/** Key inside a same-origin `/uploads/...` or `/api/media/...` URL. */
 export function mediaKeyFromServedUrl(url) {
-  if (typeof url !== 'string' || !url.startsWith('/api/media/')) return null;
-  const raw = url.slice('/api/media/'.length).split('?')[0];
+  if (typeof url !== 'string') return null;
+  let raw = null;
+  if (url.startsWith('/api/media/')) raw = url.slice('/api/media/'.length);
+  else if (url.startsWith('/uploads/')) raw = url.slice('/uploads/'.length);
+  else return null;
+  raw = raw.split('?')[0];
   if (!raw) return null;
   let key;
   try {
@@ -50,7 +57,7 @@ export function mediaKeyFromServedUrl(url) {
 
 export function isMileswebServedUrl(url, env = process.env) {
   if (typeof url !== 'string' || !url) return false;
-  if (url.startsWith('/api/media/')) return true;
+  if (url.startsWith('/api/media/') || url.startsWith('/uploads/')) return true;
   const base = String(env.MILESWEB_PUBLIC_UPLOAD_BASE || '').trim().replace(/\/+$/, '');
   return Boolean(base && (url === base || url.startsWith(`${base}/`)));
 }

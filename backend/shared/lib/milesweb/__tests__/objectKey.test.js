@@ -21,19 +21,23 @@ describe('MilesWeb upload keys', () => {
     assert.equal(isAllowedUploadKey('other/1/a.jpg'), false);
   });
 
-  it('reads the file key back from a same-API media URL', () => {
+  it('reads the file key back from /api/media and /uploads URLs', () => {
     assert.equal(
       mediaKeyFromServedUrl('/api/media/avatars/339/ca9babca1dff5bdc.jpg'),
       'avatars/339/ca9babca1dff5bdc.jpg',
+    );
+    assert.equal(
+      mediaKeyFromServedUrl('/uploads/nutrition-centres/15/entrance/abcd1234abcd1234.jpg'),
+      'nutrition-centres/15/entrance/abcd1234abcd1234.jpg',
     );
     assert.equal(mediaKeyFromServedUrl('https://cdn.example/avatars/1/a.jpg'), null);
     assert.equal(mediaKeyFromServedUrl('/api/media/../etc/passwd'), null);
   });
 
-  it('builds a same-API path when no public site URL is set', () => {
+  it('builds a public /uploads path when no public site URL is set', () => {
     const prev = process.env.MILESWEB_PUBLIC_UPLOAD_BASE;
     delete process.env.MILESWEB_PUBLIC_UPLOAD_BASE;
-    assert.equal(mileswebRedirectUrl('food/7/99/ab.jpg'), '/api/media/food/7/99/ab.jpg');
+    assert.equal(mileswebRedirectUrl('food/7/99/ab.jpg'), '/uploads/food/7/99/ab.jpg');
     if (prev === undefined) delete process.env.MILESWEB_PUBLIC_UPLOAD_BASE;
     else process.env.MILESWEB_PUBLIC_UPLOAD_BASE = prev;
   });

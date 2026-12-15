@@ -2,18 +2,27 @@
  * Overlay live club fields onto the public portfolio view-model.
  * Club-linked pages: name/photos/hours/phone/maps come from the centre, not FormJson.
  */
+import { mileswebRedirectUrl } from '../../../shared/lib/milesweb/objectKey.js';
 import { formatClockTimeLabel } from './submission.rules.js';
 import { clubHoursToPublicTimings } from './clubHoursToPublicTimings.js';
 
+/** Bare MilesWeb keys → /uploads/... so <img> is not relative to /coach/... */
+function toPublicMediaUrl(value) {
+  const s = String(value || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) || s.startsWith('/') || s.startsWith('data:')) return s;
+  return mileswebRedirectUrl(s) || s;
+}
+
 function firstUrl(list) {
   if (!Array.isArray(list)) return null;
-  const hit = list.map((u) => String(u || '').trim()).find(Boolean);
+  const hit = list.map((u) => toPublicMediaUrl(u)).find(Boolean);
   return hit || null;
 }
 
 function allUrls(list) {
   if (!Array.isArray(list)) return [];
-  return list.map((u) => String(u || '').trim()).filter(Boolean);
+  return list.map((u) => toPublicMediaUrl(u)).filter(Boolean);
 }
 
 function whatsappDigits(phone) {

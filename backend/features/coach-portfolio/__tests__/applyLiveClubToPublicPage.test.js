@@ -96,4 +96,27 @@ describe('applyLiveClubToPublicPage', () => {
     assert.equal(page.openingTime, '');
     assert.equal(page.closingTime, '');
   });
+
+  it('turns bare MilesWeb keys into /uploads paths', () => {
+    const page = basePage();
+    applyLiveClubToPublicPage(page, {
+      hasClub: true,
+      photos: {
+        entrance: ['nutrition-centres/43/entrance/9ed373868ddc2603.jpg'],
+        interior: ['nutrition-centres/43/interior/e890b775e5d3f862.jpg'],
+        name_board: [],
+        wellness_activity: ['nutrition-centres/43/wellness_activity/7c9202485ce1149d.jpg'],
+      },
+    });
+    assert.equal(
+      page.entrancePhoto,
+      '/uploads/nutrition-centres/43/entrance/9ed373868ddc2603.jpg',
+    );
+    assert.deepEqual(page.interiorPhotos, [
+      '/uploads/nutrition-centres/43/interior/e890b775e5d3f862.jpg',
+    ]);
+    assert.deepEqual(page.activityPhotos, [
+      '/uploads/nutrition-centres/43/wellness_activity/7c9202485ce1149d.jpg',
+    ]);
+  });
 });

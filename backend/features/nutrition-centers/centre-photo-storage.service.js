@@ -7,6 +7,7 @@ import { uploadStoredImageToR2 } from '../../shared/lib/r2/putCompressedJpeg.js'
 import { deleteObject } from '../../shared/lib/r2/s3.js';
 import { R2_FOLDERS, buildNutritionCentreObjectKey } from '../../shared/lib/r2/objectKeys.js';
 import { resolveStoredImageUrl } from '../../shared/lib/milesweb/storedImage.js';
+import { mileswebRedirectUrl } from '../../shared/lib/milesweb/objectKey.js';
 import { CENTRE_PHOTO_SLOTS, centrePhotoRows, groupCentrePhotos } from './domain/centreProfile.rules.js';
 import * as repo from './centers.repository.js';
 
@@ -77,7 +78,8 @@ export async function centrePhotoUrls(rows) {
     urls[slot] = [];
     for (const key of grouped[slot]) {
       const url = await resolveStoredImageUrl(key);
-      urls[slot].push(url || key);
+      // Never emit a bare object key — browsers resolve it relative to /coach/...
+      urls[slot].push(url || mileswebRedirectUrl(key) || key);
     }
   }
   return urls;
