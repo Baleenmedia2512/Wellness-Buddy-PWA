@@ -49,16 +49,38 @@ import { getProfileIntro } from '../../features/user/user.repository.js';
 import { fetchCityVillage } from '../../shared/lib/reverseGeocode.js';
 import { mileswebRedirectUrl } from '../../shared/lib/milesweb/objectKey.js';
 
+/** Bare or embedded nutrition-centres keys → /uploads/... (MilesWeb Apache static). */
+function centrePhotoPublicPath(value) {
+  const s = String(value || '').trim();
+  if (!s) return s;
+  if (/^https?:\/\//i.test(s) || s.startsWith('data:')) return s;
+  if (s.startsWith('/uploads/')) return s;
+  if (s.startsWith('nutrition-centres/')) return `/uploads/${s}`;
+  const at = s.indexOf('nutrition-centres/');
+  if (at >= 0) return `/uploads/${s.slice(at).split('?')[0]}`;
+  return mileswebRedirectUrl(s) || s;
+}
+
 function absoluteUrl(baseUrl, maybeUrl) {
   if (!maybeUrl) return null;
   if (/^https?:\/\//i.test(maybeUrl) || maybeUrl.startsWith('data:')) return maybeUrl;
-  // Bare object keys (nutrition-centres/…) must become /uploads/… before absolutizing.
-  let path = maybeUrl;
-  if (!path.startsWith('/')) {
-    path = mileswebRedirectUrl(path) || path;
-  }
+  let path = centrePhotoPublicPath(maybeUrl);
   if (path.startsWith('/')) return `${baseUrl}${path}`;
   return path;
+}
+
+/** Last-chance: fix centre photo fields on the public page props before SSR. */
+function sanitizeCentrePhotosOnPage(page) {
+  if (!page || typeof page !== 'object') return page;
+  if (page.entrancePhoto) page.entrancePhoto = centrePhotoPublicPath(page.entrancePhoto);
+  if (page.nameBoardPhoto) page.nameBoardPhoto = centrePhotoPublicPath(page.nameBoardPhoto);
+  if (Array.isArray(page.interiorPhotos)) {
+    page.interiorPhotos = page.interiorPhotos.map(centrePhotoPublicPath).filter(Boolean);
+  }
+  if (Array.isArray(page.activityPhotos)) {
+    page.activityPhotos = page.activityPhotos.map(centrePhotoPublicPath).filter(Boolean);
+  }
+  return page;
 }
 
 function whatsappHref(digits) {
@@ -177,9 +199,26 @@ function RateCoachStars({
 }
 
 export async function getServerSideProps({ params, req }) {
-  const parts = Array.isArray(params?.slug)
-    ? params.slug.map((p) => String(p || '').trim().toLowerCase()).filter(Boolean)
-    : String(params?.slug || '').trim().toLowerCase().split('/').filter(Boolean);
+  const rawParts = Array.isArray(params?.slug)
+    ? params.slug.map((p) => String(p || '').trim()).filter(Boolean)
+    : String(params?.slug || '').trim().split('/').filter(Boolean);
+  const parts = rawParts.map((p) => p.toLowerCase());
+
+  // Old HTML used relative src="nutrition-centres/...". Browsers request
+  // /coach/city/area/nutrition-centres/... which Passenger sends to Node.
+  // .htaccess cannot override Passenger — redirect here to Apache /uploads.
+  const nutritionIdx = parts.indexOf('nutrition-centres');
+  if (nutritionIdx >= 0) {
+    const key = rawParts.slice(nutritionIdx).join('/');
+    if (/^nutrition-centres\/\d+\//i.test(key)) {
+      return {
+        redirect: {
+          destination: `/uploads/${key}`,
+          permanent: false,
+        },
+      };
+    }
+  }
 
   const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted ? 'https' : 'http');
   const host = req.headers['x-forwarded-host'] || req.headers.host || '';
@@ -375,6 +414,8 @@ export async function getServerSideProps({ params, req }) {
   } catch {
     publicRating = null;
   }
+
+  sanitizeCentrePhotosOnPage(page);
 
   return {
     props: {
@@ -1580,7 +1621,7 @@ export default function CoachPortfolioPage({
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
-                              src={src}
+                              src={centrePhotoPublicPath(src) || src}
                               alt={`${page.centerName || page.displayName || 'Wellness'} centre photo${placeAlt ? ` in ${placeAlt}` : ''}`}
                               loading="lazy"
                             />

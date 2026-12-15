@@ -20,6 +20,12 @@ const nextConfig = {
     return [
       // Legacy body-params onboarding link — /app was never deployed to some envs.
       { source: '/app', destination: '/share', permanent: false },
+      // Old coach HTML relative centre photos → Apache /uploads (Passenger ignores .htaccess).
+      {
+        source: '/coach/:path*/nutrition-centres/:rest*',
+        destination: '/uploads/nutrition-centres/:rest*',
+        permanent: false,
+      },
     ];
   },
   async headers() {

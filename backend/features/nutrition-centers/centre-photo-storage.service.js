@@ -77,8 +77,13 @@ export async function centrePhotoUrls(rows) {
   for (const slot of Object.keys(grouped)) {
     urls[slot] = [];
     for (const key of grouped[slot]) {
+      // MilesWeb: centre JPEGs are always under Apache /uploads. Never emit a bare
+      // object key — browsers resolve that relative to /coach/... → Next 404.
+      if (typeof key === 'string' && key.startsWith('nutrition-centres/')) {
+        urls[slot].push(`/uploads/${key}`);
+        continue;
+      }
       const url = await resolveStoredImageUrl(key);
-      // Never emit a bare object key — browsers resolve it relative to /coach/...
       urls[slot].push(url || mileswebRedirectUrl(key) || key);
     }
   }

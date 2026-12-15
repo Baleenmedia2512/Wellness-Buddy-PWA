@@ -10,13 +10,18 @@ import { clubHoursToPublicTimings } from './clubHoursToPublicTimings.js';
 function toPublicMediaUrl(value) {
   const s = String(value || '').trim();
   if (!s) return '';
-  if (/^https?:\/\//i.test(s) || s.startsWith('/') || s.startsWith('data:')) return s;
+  if (/^https?:\/\//i.test(s) || s.startsWith('data:')) return s;
+  if (s.startsWith('/uploads/')) return s;
+  if (s.startsWith('/')) return s;
+  if (s.startsWith('nutrition-centres/')) return `/uploads/${s}`;
+  const at = s.indexOf('nutrition-centres/');
+  if (at >= 0) return `/uploads/${s.slice(at).split('?')[0]}`;
   return mileswebRedirectUrl(s) || s;
 }
 
 function firstUrl(list) {
   if (!Array.isArray(list)) return null;
-  const hit = list.map((u) => toPublicMediaUrl(u)).find(Boolean);
+  const hit = allUrls(list)[0];
   return hit || null;
 }
 

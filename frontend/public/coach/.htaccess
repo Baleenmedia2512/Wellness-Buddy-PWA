@@ -1,8 +1,10 @@
-# Bare MilesWeb keys under /coach/.../nutrition-centres/... must hit Apache
-# /uploads before Passenger/Node (which returns Next 404 for those paths).
+# =============================================================================
+# External 302 BEFORE Passenger — img tags follow redirect to /uploads/
+# (Internal rewrite + PassengerEnabled off both failed on this host.)
+# =============================================================================
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteRule ^(?:.+/)?nutrition-centres/(.+)$ /uploads/nutrition-centres/$1 [L]
+  RewriteRule (?:^|.*/)nutrition-centres/(.+)$ /uploads/nutrition-centres/$1 [R=302,L]
 </IfModule>
 
 # DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION BEGIN

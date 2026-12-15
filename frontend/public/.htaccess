@@ -3,6 +3,12 @@
 # Requires Apache mod_proxy + mod_proxy_http enabled on the host.
 # Do NOT rewrite those paths to index.html.
 
+# mod_alias runs early — bounce bare centre photo paths to Apache /uploads
+# before Passenger/Node can 404 them under /coach/...
+<IfModule mod_alias.c>
+  RedirectMatch 302 (?i)^/coach/.+/nutrition-centres/(.+)$ /uploads/nutrition-centres/$1
+</IfModule>
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
@@ -20,11 +26,13 @@
   RewriteRule ^share/?$ /share/index.html [L]
 
   # Old coach HTML emitted bare MilesWeb keys (nutrition-centres/…). Browsers resolve
-  # those under /coach/city/area/… → 404 via Node. Map to Apache /uploads/ first.
-  # Use (?:[^/]+/)+ — greedy .+ eats "nutrition-centres" and the rule never matches.
-  RewriteRule ^coach/(?:[^/]+/)+nutrition-centres/(.+)$ /uploads/nutrition-centres/$1 [L]
+  # those under /coach/city/area/… → Node 404. Passenger owns /coach, so an *external*
+  # redirect is more reliable than an internal rewrite (img tags follow 302).
+  RewriteRule ^coach/(?:[^/]+/)+nutrition-centres/(.+)$ /uploads/nutrition-centres/$1 [R=302,L]
 
-  # Node paths: proxy to wellness-api (no SPA fallback); _next/static is served from disk
+  # Node paths: proxy to wellness-api (no SPA fallback); _next/static is served from disk.
+  # Skip centre photo paths — they must not hit Passenger/Node.
+  RewriteCond %{REQUEST_URI} !nutrition-centres/
   RewriteRule ^(api|coach)(/.*)?$ http://127.0.0.1:3000/$1$2 [P,L]
   RewriteRule ^auth/verify-pin-reset/?$ http://127.0.0.1:3000/auth/verify-pin-reset [P,L]
   RewriteRule ^share/(.+)$ http://127.0.0.1:3000/share/$1 [P,L]
