@@ -6,6 +6,7 @@ import { getUserContext } from '../../../shared/services/userIdentity';
 import useProfileForm from '../hooks/useProfileForm';
 import { fetchProfile, saveProfile } from '../services/profileService';
 import { communityPositionFromProfile } from '../domain/communityPosition';
+import { resolveDisplayedHerbalifeJoinedOn } from '../domain/profileIntro';
 import { overlayProfileOtpConfirmation } from '../domain/profileOtpHold';
 import { syncMarathonWeightComparisonFromProfile } from '../../marathon/marathonWeightComparisonCache';
 import { loadProfileMarathonWeightComparison } from '../../marathon';
@@ -71,7 +72,7 @@ const UserProfileModal = ({ isOpen, onClose, user, userRole = 'user', onProfileU
           instagram: data.instagram || '',
           youtube: data.youtube || '',
           linkedin: data.linkedin || '',
-          herbalifeJoinedOn: data.herbalifeJoinedOn || '',
+          herbalifeJoinedOn: resolveDisplayedHerbalifeJoinedOn(data),
           aboutMe: data.aboutMe || '',
           qualification: data.qualification || '',
           languages: Array.isArray(data.languages) ? data.languages : [],
