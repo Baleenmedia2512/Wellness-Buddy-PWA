@@ -280,17 +280,22 @@ export function classifyProfileGatedChanges({
   existing = {},
   incoming = {},
   requireOtpForFirstFill = false,
+  suggestedJoinDate = '',
 } = {}) {
   const firstFills = {};
   const changes = {};
   const changedKeys = [];
+  const suggested = String(suggestedJoinDate || '').trim();
 
   for (const key of PROFILE_CHANGE_GATED_KEYS) {
     if (!(key in incoming)) continue;
     const kind = classifyGatedField(key, existing[key], incoming[key]);
     if (kind === 'first_fill') {
       firstFills[key] = incoming[key];
-      if (requireOtpForFirstFill) {
+      const suggestedJoinFill = key === 'herbalifeJoinedOn'
+        && suggested
+        && String(incoming[key] || '').trim() === suggested;
+      if (requireOtpForFirstFill && !suggestedJoinFill) {
         changes[key] = incoming[key];
         changedKeys.push(key);
       }
