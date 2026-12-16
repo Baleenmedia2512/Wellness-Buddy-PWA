@@ -29,7 +29,7 @@ export function videoOnlyPlaceholderPath(userId) {
 export function isVideoOnlyPlaceholder(path) {
   return typeof path === 'string' && path.endsWith('_video_only_placeholder.jpg');
 }
-const SIGNED_URL_EXPIRY_SECONDS = 1800;       // 30 min — in-app display
+const SIGNED_URL_EXPIRY_SECONDS = 12 * 60 * 60; // 12 h — in-app display. A kept-open screen reuses the link.
 const EMAIL_SIGNED_URL_EXPIRY_SECONDS = 604800; // 7 days — coach email
 
 /** Stable path for the Transformation share card embedded in coach OTP emails. */

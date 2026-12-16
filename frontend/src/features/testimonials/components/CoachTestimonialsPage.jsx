@@ -796,6 +796,37 @@ function MemberCard({
     return promise;
   }, [detailTestimonial, editable, row, coachId]);
 
+  // An expired signed URL 404s and used to hide the photo for good.
+  // Ask once for a fresh link before treating the file as missing.
+  const mediaRefreshStateRef = useRef('idle');
+  const handleCollageImageError = useCallback(() => {
+    if (mediaRefreshStateRef.current === 'refreshing') return;
+    if (mediaRefreshStateRef.current === 'tried') {
+      setCollageImageBroken(true);
+      return;
+    }
+    mediaRefreshStateRef.current = 'refreshing';
+    void (async () => {
+      try {
+        if (editable) {
+          await onMineRefresh?.();
+        } else {
+          const memberId = row.user?.userId;
+          if (!memberId) throw new Error('Missing member');
+          const data = await getTestimonialDetail(memberId, coachId);
+          const full = data?.testimonial || null;
+          if (!full?.beforeImageUrl && !full?.afterImageUrl) throw new Error('No photo');
+          setDetailTestimonial(full);
+          setCollageImageBroken(false);
+        }
+        mediaRefreshStateRef.current = 'tried';
+      } catch {
+        mediaRefreshStateRef.current = 'tried';
+        setCollageImageBroken(true);
+      }
+    })();
+  }, [editable, onMineRefresh, row, coachId]);
+
   // Video URLs are loaded on demand via onNeedUrl (loadHealthVideoUrl / loadBusinessVideoUrl)
   // and Share actions instead of eagerly calling getTestimonialDetail on every card mount.
 
@@ -2212,7 +2243,7 @@ function MemberCard({
                     src={beforeImageSrc || afterImageSrc}
                     alt=""
                     className={`${COLLAGE_IMAGE_CLASS} w-full max-h-44 cursor-zoom-in`}
-                    onError={() => setCollageImageBroken(true)}
+                    onError={handleCollageImageError}
                     onLoad={() => setCollageImageBroken(false)}
                   />
                 </button>
