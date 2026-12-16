@@ -18,10 +18,10 @@ import {
   formatCalorieTarget,
   formatMetricValue,
   healthIssueLabels,
-  mediaImageSrc,
   transformationPhotoSrc,
   workingCentreName,
 } from './memberProfileDisplay.js';
+import { buildUserAvatarUrl, getAvatarDisplayVersion } from '../../../features/user/services/avatarDisplayVersion.js';
 
 const DIET_LABELS = {
   veg: '🥦 Vegetarian',
@@ -95,6 +95,13 @@ const TeamMemberProfileModal = ({
   if (!isOpen) return null;
 
   const phone = profile?.phoneNumber;
+  const avatarUserId = profile?.userId ?? memberUserId;
+  // Same URL the ranking photo viewer already loads. Profile JSON often has no
+  // profileImage (Centre photo is only on /api/user/avatar), so the circle
+  // fell back to a letter after View profile.
+  const avatarSrc = avatarBroken
+    ? ''
+    : (buildUserAvatarUrl(apiBaseUrl, avatarUserId, getAvatarDisplayVersion()) || '');
   const callable = isCallablePhone(phone);
   const photos = profile?.transformationPhotos || {};
   const metrics = profile?.bodyMetrics || {};
@@ -138,7 +145,7 @@ const TeamMemberProfileModal = ({
         </div>
 
         <div className="flex justify-center -mt-12 mb-4 relative z-10">
-          {mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl) && !avatarBroken ? (
+          {avatarSrc ? (
             <button
               type="button"
               onClick={() => setShowProfilePhoto(true)}
@@ -146,7 +153,7 @@ const TeamMemberProfileModal = ({
               aria-label={`View ${profile?.userName || 'team member'}'s profile photo`}
             >
               <img
-                src={mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl)}
+                src={avatarSrc}
                 alt={profile?.userName || 'Team member'}
                 className="w-24 h-24 rounded-full object-cover border-4 border-white shadow-lg bg-white"
                 onError={() => setAvatarBroken(true)}
@@ -342,7 +349,7 @@ const TeamMemberProfileModal = ({
       />
       <FullscreenProfilePhotoViewer
         isOpen={showProfilePhoto}
-        src={mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl)}
+        src={avatarSrc}
         alt={profile?.userName || 'Team member'}
         title={`${profile?.userName || 'Team member'}'s profile photo`}
         onClose={() => setShowProfilePhoto(false)}

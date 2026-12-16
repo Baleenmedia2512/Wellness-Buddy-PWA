@@ -24,8 +24,13 @@ const COLORS = [
 ];
 
 /**
- * Leaderboard strip avatar — always loads /api/user/avatar?userId=
+ * Leaderboard strip avatar — loads /api/user/avatar?userId=
  * (same order as My Profile / Home: ProfileImage / R2, then Centre fallback).
+ * The on-screen circle must NOT set crossOrigin. The hidden share card does,
+ * and a 302 to R2/Google has no CORS header, so that image errors. That error
+ * used to mark the user failed and the ranking showed a letter even though
+ * tapping the circle (no crossOrigin) still showed the photo.
+ * Share capture uses inline=1 so html2canvas can read same-app bytes.
  * Falls back to letter when the endpoint 404s.
  *
  * For share cards (interactive === false), renders the fallback initial circle
@@ -41,6 +46,7 @@ export default function LeaderboardAvatar({
   profileImage: _profileImage,
   onViewProfile,
   interactive = true,
+  capture = false,
   sizeClass = 'w-8 h-8 sm:w-10 sm:h-10',
 }) {
   const [failed, setFailed] = useState(() => isAvatarFailed(userId));
@@ -61,11 +67,19 @@ export default function LeaderboardAvatar({
       ? email.charAt(0).toUpperCase()
       : '?';
   const colorIndex = (userName || email || '').length % COLORS.length;
-  const remoteSrc = buildUserAvatarUrl(apiBaseUrl, userId, avatarVersion);
+  const remoteSrc = buildUserAvatarUrl(
+    apiBaseUrl,
+    userId,
+    avatarVersion,
+    capture ? { inline: true, capture: true } : {},
+  );
   const src = !failed ? remoteSrc : null;
 
   const handleImageError = () => {
-    markAvatarFailed(userId);
+    // Share-card copies must not hide the on-screen circle. A CORS miss on the
+    // off-screen poster used to mark every user failed, so the ranking showed
+    // letters even when the photo itself loaded.
+    if (!capture) markAvatarFailed(userId);
     setFailed(true);
   };
 
@@ -141,7 +155,7 @@ export default function LeaderboardAvatar({
             }}
             loading="eager"
             decoding="async"
-            crossOrigin="anonymous"
+            {...(capture ? { crossOrigin: 'anonymous' } : {})}
             referrerPolicy="no-referrer"
             onError={handleImageError}
           />

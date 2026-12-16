@@ -696,6 +696,7 @@ const WellnessScoreLeaderboard = forwardRef(({
             userName={shownName}
             profileImage={user.profileImage}
             interactive={false}
+            capture
             sizeClass="w-12 h-12"
           />
         </div>

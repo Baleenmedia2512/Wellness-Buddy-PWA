@@ -711,6 +711,7 @@ const WeightLossLeaderboard = forwardRef(({
             userName={user.userName || user.UserName}
             profileImage={user.profileImage}
             interactive={false}
+            capture
             sizeClass="w-12 h-12"
           />
         </div>

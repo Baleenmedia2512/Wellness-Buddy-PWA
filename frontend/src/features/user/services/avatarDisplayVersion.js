@@ -58,6 +58,9 @@ export function buildUserAvatarUrl(apiBaseUrl, userId, version = generation, opt
   if (Number(version) > 0) params.set('_v', String(version));
   if (options.inline) params.set('inline', '1');
   if (options.profileOnly) params.set('profileOnly', '1');
+  // Distinct URL so the off-screen share card (crossOrigin) does not reuse
+  // the ranking circle's no-CORS cache entry and fail.
+  if (options.capture) params.set('capture', '1');
   return `${apiBaseUrl}/api/user/avatar?${params.toString()}`;
 }
 

@@ -73,6 +73,13 @@ describe('avatarDisplayVersion', () => {
     );
   });
 
+  it('buildUserAvatarUrl appends capture=1 so share-card images do not share the list cache', () => {
+    assert.equal(
+      buildUserAvatarUrl('https://api.example', 42, 0, { inline: true, capture: true }),
+      'https://api.example/api/user/avatar?userId=42&inline=1&capture=1',
+    );
+  });
+
   it('buildUserAvatarUrl returns null without base or userId', () => {
     assert.equal(buildUserAvatarUrl('', 1, 1), null);
     assert.equal(buildUserAvatarUrl('https://api.example', null, 1), null);
