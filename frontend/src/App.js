@@ -652,6 +652,7 @@ function WellnessValleyApp() {
   const [imageTimestamp, setImageTimestamp] = useState(null); // EXIF timestamp from image
   // Education time window fetched from DB (e.g. 07:15 - 08:45) ? no hardcoding
   const [educationWindow, setEducationWindow] = useState(null);
+  const [halaWindow, setHalaWindow] = useState(null);
 
   // Weight Goal Mode setup prompt (forced for new/existing users who never set it)
 
@@ -4418,6 +4419,9 @@ function WellnessValleyApp() {
         } else {
           console.warn("?? Education window not found in response:", data);
         }
+        if (data.success && data.windows?.hala) {
+          setHalaWindow(data.windows.hala);
+        }
         if (data.success && data.windows?.weight) {
           setWeightWindow(data.windows.weight);
         }
@@ -5504,7 +5508,7 @@ function WellnessValleyApp() {
       fetchLastWeight();
       setCurrentWeightImage(null);
       setShowManualWeightModal(true);
-    } else if (inWindow(educationWindow)) {
+    } else if (inWindow(educationWindow) || inWindow(halaWindow)) {
       setShowManualEducationModal(true);
     } else {
       // Default ? food
@@ -9957,6 +9961,7 @@ function WellnessValleyApp() {
                   ref={fileInputRef}
                   onHelpClick={() => setShowHowToUse(!showHowToUse)}
                   educationWindow={educationWindow}
+                  halaWindow={halaWindow}
                   onCameraStateChange={handleCameraStateChange}
                   onCameraPermissionNeeded={(kind = "camera") => {
                     if (kind === "photos") setMediaPermissionNeeded("photos");

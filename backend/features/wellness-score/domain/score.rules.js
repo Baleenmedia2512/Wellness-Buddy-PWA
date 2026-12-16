@@ -1,7 +1,11 @@
 import { countsAsMealNutrition, isNonMealNutritionOnly } from '../../../utils/foodTypeDetection.js';
 import { IANA_IST } from '../../../shared/lib/datetime/index.js';
 import { isOnTime, isLate, filterFoodByMealWindow } from './window.helpers.js';
-import { filterEducationLogsOnly } from './education-log.helpers.js';
+import {
+  filterEducationLogsOnly,
+  isHalaEducationTopic,
+} from './education-log.helpers.js';
+import { DEFAULT_ACTIVITY_TIME_WINDOWS } from '../../../shared/lib/activity-time-windows.js';
 import { WELLNESS_PARAMETERS } from './parameter-registry.js';
 import { GI_HIGH_MIN } from './nutrition-targets.js';
 
@@ -315,19 +319,70 @@ export function calculateWeightPost({
   return { ...base, key: 'weight_post', label: 'Weight Post' };
 }
 
+function educationWindowForLog(log, educationWindow, halaWindow) {
+  if (isHalaEducationTopic(log?.Topic)) {
+    return halaWindow?.start && halaWindow?.end
+      ? halaWindow
+      : DEFAULT_ACTIVITY_TIME_WINDOWS.hala;
+  }
+  return educationWindow;
+}
+
 export function calculateEducationPost({
-  maxPoints, educationLogs, window, timezoneIana = IANA_IST,
+  maxPoints, educationLogs, window, halaWindow, timezoneIana = IANA_IST,
 }) {
   const logs = filterEducationLogsOnly(educationLogs);
-  const base = calculateBinaryLogScore({
+  if (!logs.length) {
+    return {
+      ...buildParameterScore({
+        key: 'Education Post',
+        label: 'Education Post',
+        section: 'logging',
+        scoringMode: 'binary',
+        maxPoints,
+        earnedPoints: 0,
+        calculationReason: 'Not completed',
+      }),
+      key: 'edu_post',
+      label: 'Education Post',
+    };
+  }
+
+  const onTime = logs.some((row) =>
+    isOnTime(
+      row.CreatedAt,
+      educationWindowForLog(row, window, halaWindow),
+      timezoneIana,
+      'activity',
+    ));
+  if (onTime) {
+    return buildParameterScore({
+      key: 'edu_post',
+      label: 'Education Post',
+      section: 'logging',
+      scoringMode: 'binary',
+      maxPoints,
+      earnedPoints: maxPoints,
+      calculationReason: 'Done within allowed time',
+    });
+  }
+
+  const late = logs.some((row) =>
+    isLate(
+      row.CreatedAt,
+      educationWindowForLog(row, window, halaWindow),
+      timezoneIana,
+      'activity',
+    ));
+  return buildParameterScore({
+    key: 'edu_post',
+    label: 'Education Post',
+    section: 'logging',
+    scoringMode: 'binary',
     maxPoints,
-    records: logs,
-    window,
-    activityLabel: 'Education Post',
-    timezoneIana,
-    timestampKind: 'activity',
+    earnedPoints: 0,
+    calculationReason: late ? 'Late entry' : 'Not completed within window',
   });
-  return { ...base, key: 'edu_post', label: 'Education Post' };
 }
 
 /** Any non-deleted habit on the score date earns full points — no time window. */
@@ -826,6 +881,7 @@ const CALCULATOR_BY_KEY = {
       maxPoints: cfg.maxPoints,
       educationLogs: ctx.educationLogs,
       window: ctx.timeWindows.education,
+      halaWindow: ctx.timeWindows.hala,
       timezoneIana: ctx.timezoneIana,
     }),
   good_habit_post: (cfg, ctx) =>
