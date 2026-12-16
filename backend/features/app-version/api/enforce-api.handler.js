@@ -6,38 +6,19 @@
  *
  * Returns true when a 426 response was already sent.
  */
-import { getClientAppVersion } from '../../../shared/lib/client-app-version.js';
-import { loadVersionPolicyConfig } from '../domain/version-policy.config.js';
+import {
+  getClientAppPlatform,
+  getClientAppVersion,
+  getClientAppVersionCode,
+} from '../../../shared/lib/client-app-version.js';
+import {
+  loadVersionPolicyConfig,
+  resolvePolicyForPlatform,
+} from '../domain/version-policy.config.js';
 import { evaluateApiVersionEnforcement } from '../domain/enforce-api.rules.js';
 
 export const APP_UPDATE_REQUIRED_CODE = 'APP_UPDATE_REQUIRED';
 export const APP_UPDATE_HTTP_STATUS = 426;
-
-function storeUrlForRequest(req, config) {
-  const headers = req?.headers || {};
-  const platformRaw =
-    headers['x-app-platform']
-    ?? headers['X-App-Platform']
-    ?? req?.query?.platform
-    ?? req?.body?.platform
-    ?? '';
-  const platform = String(platformRaw || '').trim().toLowerCase();
-  if (platform === 'ios') return config.storeUrlIos;
-  return config.storeUrlAndroid;
-}
-
-function readVersionCode(req) {
-  const headers = req?.headers || {};
-  const raw =
-    headers['x-app-version-code']
-    ?? headers['X-App-Version-Code']
-    ?? req?.query?.versionCode
-    ?? req?.body?.versionCode
-    ?? null;
-  if (raw == null || String(raw).trim() === '') return null;
-  const n = Number.parseInt(String(raw), 10);
-  return Number.isFinite(n) ? n : null;
-}
 
 /**
  * @param {import('http').IncomingMessage} req
@@ -46,36 +27,39 @@ function readVersionCode(req) {
  */
 export function rejectIfAppVersionTooOld(req, res) {
   const config = loadVersionPolicyConfig();
+  const platform = getClientAppPlatform(req);
+  const gate = resolvePolicyForPlatform(config, platform);
   const clientVersion = getClientAppVersion(req);
-  const clientVersionCode = readVersionCode(req);
+  const clientVersionCode = getClientAppVersionCode(req);
 
   const verdict = evaluateApiVersionEnforcement({
-    enforceApi: config.enforceApi,
-    policyEnabled: config.enabled,
+    enforceApi: gate.enforceApi,
+    policyEnabled: gate.enabled,
+    platform,
     clientVersion,
-    minRequiredVersion: config.minRequiredVersion,
-    graceMinVersion: config.graceMinVersion,
-    graceUntil: config.graceUntil,
-    minAndroidVersionCode: config.minAndroidVersionCode,
+    minRequiredVersion: gate.minRequiredVersion,
+    graceMinVersion: gate.graceMinVersion,
+    graceUntil: gate.graceUntil,
+    minBuildCode: gate.minBuildCode,
     clientVersionCode,
   });
 
   if (!verdict.blocked) return false;
 
-  const storeUrl = storeUrlForRequest(req, config);
   res.status(APP_UPDATE_HTTP_STATUS).json({
     success: false,
     code: APP_UPDATE_REQUIRED_CODE,
-    message: config.forceUpdateMessage,
+    message: gate.forceUpdateMessage,
     data: {
       status: 'update_required',
+      platform: platform || 'shared',
       clientVersion: clientVersion || null,
-      minRequiredVersion: config.minRequiredVersion,
+      minRequiredVersion: gate.minRequiredVersion,
       effectiveMinVersion: verdict.effectiveMinVersion,
       reason: verdict.reason,
-      storeUrl,
+      storeUrl: gate.storeUrl,
       messages: {
-        required: config.forceUpdateMessage,
+        required: gate.forceUpdateMessage,
       },
     },
   });

@@ -1353,7 +1353,12 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                     >
                       Level {sortColumn === 'level' && (sortDirection === 'asc' ? '↑' : '↓')}
                     </th>
-                    <th className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Club</th>
+                    <th
+                      className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
+                      onClick={() => handleSort('clubName')}
+                    >
+                      Club {sortColumn === 'clubName' && (sortDirection === 'asc' ? '↑' : '↓')}
+                    </th>
                     <th
                       className="bg-gray-50 px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap cursor-pointer hover:bg-gray-100"
                       onClick={() => handleSort('sponsorName')}

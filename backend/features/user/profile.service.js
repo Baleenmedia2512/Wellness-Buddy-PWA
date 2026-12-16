@@ -73,6 +73,7 @@ import {
 import { getWorkingPhysicalCentre } from '../nutrition-centers/workingPhysicalCentre.service.js';
 import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js';
 import {
+  defaultHerbalifeJoinedOn,
   herbalifeDateToSql,
   normalizeProfileIntroPatch,
 } from './domain/profileIntro.rules.js';
@@ -397,6 +398,23 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
     });
   }
 
+  let entryDateTime = user.EntryDateTime || null;
+  if (!entryDateTime) {
+    try {
+      const entryRow = await repo.findByUserId(user.UserId, '"EntryDateTime"');
+      entryDateTime = entryRow?.EntryDateTime || null;
+    } catch (err) {
+      logger.warn('[profile] EntryDateTime lookup failed', {
+        userId: user.UserId,
+        message: err?.message,
+      });
+    }
+  }
+  const herbalifeJoinedOnDefault = defaultHerbalifeJoinedOn({
+    stored: profileIntro?.herbalifeJoinedOn,
+    entryDateTime,
+  });
+
   const effectiveInitial = await loadEffectiveInitialWeight(
     user.UserId,
     profileIntro?.herbalifeJoinedOn,
@@ -482,6 +500,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         eventYourCity: eventProfilePrefs.eventYourCity,
         eventLevel: (eventProfilePrefs.eventLevel && String(eventProfilePrefs.eventLevel).trim()) || 'GUEST',
         ...profileIntro,
+        herbalifeJoinedOnDefault,
         communityPosition,
         communityPositionRequest,
         communityIdRequest: communityIdRequest || null,
@@ -579,6 +598,30 @@ function buildProfileUpdate({
   // transformation_photos handled separately (R2 keys + orphan slots) — not in updateData.
   void existingTransformationPhotos;
   return { updateData, cleanedPhoneNumber, avatarDataUri };
+}
+
+async function persistAvatarWithFallback(
+  userId,
+  avatarSource,
+  { skipProfileImageBase64 = false, hasProfileImageColumnWrite = false } = {},
+) {
+  const savedKey = await persistAvatarKey(userId, avatarSource, {
+    clearProfileImage: skipProfileImageBase64,
+  });
+  if (!savedKey && skipProfileImageBase64 && !hasProfileImageColumnWrite) {
+    try {
+      await repo.updateUserById(userId, { ProfileImage: avatarSource });
+      logger.warn('[profile/update] avatar key persist skipped; saved ProfileImage fallback', { userId });
+    } catch (fallbackErr) {
+      logger.warn('[profile/update] ProfileImage fallback write failed', {
+        userId,
+        message: fallbackErr?.message || String(fallbackErr),
+      });
+    }
+  }
+  try {
+    cache.delete(cacheKeys.userAvatar(userId));
+  } catch { /* non-fatal */ }
 }
 
 function verifySaved(verifyRow, { cleanedPhoneNumber, height, dietType, gender, updateData, communityId, timezoneIana }) {
@@ -931,8 +974,10 @@ export async function updateProfile(input) {
     });
     const avatarSource = updateData.ProfileImage || avatarDataUri;
     if (avatarSource) {
-      await persistAvatarKey(userId, avatarSource, { clearProfileImage: skipProfileImageBase64 });
-      try { cache.delete(cacheKeys.userAvatar(userId)); } catch { /* non-fatal */ }
+      await persistAvatarWithFallback(userId, avatarSource, {
+        skipProfileImageBase64,
+        hasProfileImageColumnWrite: Boolean(updateData.ProfileImage),
+      });
     }
     try { await repo.updateUserById(userId, { LastActiveAt: nowUtc() }); } catch { /* non-fatal */ }
     const verifyRow = await repo.verifyProfile(userId);
@@ -943,8 +988,10 @@ export async function updateProfile(input) {
     });
     if (appliedCommunityId !== undefined) savedCommunityId = appliedCommunityId;
   } else if (avatarDataUri) {
-    await persistAvatarKey(userId, avatarDataUri, { clearProfileImage: skipProfileImageBase64 });
-    try { cache.delete(cacheKeys.userAvatar(userId)); } catch { /* non-fatal */ }
+    await persistAvatarWithFallback(userId, avatarDataUri, {
+      skipProfileImageBase64,
+      hasProfileImageColumnWrite: false,
+    });
   }
 
   // Optional Working Physical Centre preference — old clients omit → leave unchanged.

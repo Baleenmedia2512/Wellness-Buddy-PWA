@@ -25,7 +25,7 @@ import { canAccessNavPage } from '../../features/nav-page-access/domain/navAcces
 /** Survives Header remount when switching pages (Home → Reports, etc.). */
 let savedNavScrollLeft = 0;
 
-export default function AppNavTabs({
+const AppNavTabs = React.memo(function AppNavTabs({
   activePage,
   onShowHome,
   onShowEvents,
@@ -52,15 +52,28 @@ export default function AppNavTabs({
   const repositoryEnabled = isFlagEnabled('ff.repository');
   const upcomingEventsEnabled = isFlagEnabled('ff.events');
   const scrollerRef = useRef(null);
+  /** True while the user is dragging the strip — do not fight them with scrollIntoView. */
+  const userScrollingRef = useRef(false);
+  const userScrollIdleTimerRef = useRef(null);
 
   useEffect(() => {
     const root = scrollerRef.current;
     if (!root) return undefined;
-    const onScroll = () => {
+    const markUserScroll = () => {
+      userScrollingRef.current = true;
+      if (userScrollIdleTimerRef.current) clearTimeout(userScrollIdleTimerRef.current);
+      userScrollIdleTimerRef.current = setTimeout(() => {
+        userScrollingRef.current = false;
+      }, 150);
       savedNavScrollLeft = root.scrollLeft;
     };
-    root.addEventListener('scroll', onScroll, { passive: true });
-    return () => root.removeEventListener('scroll', onScroll);
+    root.addEventListener('scroll', markUserScroll, { passive: true });
+    root.addEventListener('touchstart', markUserScroll, { passive: true });
+    return () => {
+      root.removeEventListener('scroll', markUserScroll);
+      root.removeEventListener('touchstart', markUserScroll);
+      if (userScrollIdleTimerRef.current) clearTimeout(userScrollIdleTimerRef.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -72,8 +85,9 @@ export default function AppNavTabs({
 
     const activeEl = root.querySelector('[aria-current="page"]');
     if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-      // Only scroll into view if the active tab is actually clipped outside the strip.
+      // Only scroll into view if the active tab is clipped — never during a drag.
       requestAnimationFrame(() => {
+        if (userScrollingRef.current) return;
         const left = activeEl.offsetLeft;
         const right = left + activeEl.offsetWidth;
         const viewLeft = root.scrollLeft;
@@ -90,8 +104,13 @@ export default function AppNavTabs({
   return (
     <div
       ref={scrollerRef}
-      className="max-w-lg mx-auto px-0.5 xxs:px-1 xs:px-2 flex items-center justify-around overflow-x-auto scrollbar-hide w-full"
-      style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', touchAction: 'pan-x' }}
+      className="max-w-lg mx-auto px-1 xs:px-2 flex items-center justify-start gap-0.5 xs:gap-1 overflow-x-auto scrollbar-hide w-full"
+      style={{
+        scrollbarWidth: 'none',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-x',
+        overscrollBehaviorX: 'contain',
+      }}
     >
       {allow('home') && (
         <NavTabButton
@@ -232,8 +251,8 @@ export default function AppNavTabs({
           iconClass="text-teal-700"
           labelActiveClass="text-teal-900"
           labelClass="text-teal-800"
-          label="Repository"
-          ariaLabel="Repository"
+          label="Library"
+          ariaLabel="Library"
         />
       )}
       {createEventEnabled && allow('event-check-in') && (
@@ -251,4 +270,6 @@ export default function AppNavTabs({
       )}
     </div>
   );
-}
+});
+
+export default AppNavTabs;

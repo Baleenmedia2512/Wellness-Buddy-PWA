@@ -374,7 +374,7 @@ export default function ActivityReportLabelManagerModal({
     <CustomAlertModal
       isOpen={deleteConfirmOpen}
       onClose={() => setDeleteConfirmOpen(false)}
-      title="Delete label?"
+      title={name.trim() ? `Delete label "${name.trim()}"?` : 'Delete label?'}
       message="Coaches sharing this seat will lose it too."
       type="warning"
       confirmText="Delete"

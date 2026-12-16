@@ -47,13 +47,15 @@ export function buildOnboardingShareUrl(apiBaseUrl) {
  */
 export function buildShareCaptionForImage(userName, venue, coachName) {
   const member = String(userName || '').trim() || 'there';
-  const coach = String(coachName || '').trim().split(/\s+/).filter(Boolean)[0] || 'your coach';
+  // Use the full profile name (e.g. "BALAJI SEKAR"), not first token only.
+  const coach = String(coachName || '').trim();
+  const coachLabel = coach ? `Wellness Coach ${coach}` : 'your coach';
   const place = String(venue || '').trim();
   const meetLine = place
     ? `It was good to meet you at the fat camp in ${place}. I'm enclosing your body composition metrics herewith.`
     : `It was good to meet you at the fat camp. I'm enclosing your body composition metrics herewith.`;
   return [
-    `Hi ${member}, This is ${coach}.`,
+    `Hi ${member}, This is ${coachLabel}.`,
     '',
     meetLine,
   ].join('\n');

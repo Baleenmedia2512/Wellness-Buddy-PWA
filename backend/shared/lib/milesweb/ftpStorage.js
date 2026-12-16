@@ -12,17 +12,18 @@ import fsSync from 'fs';
 import fs from 'fs/promises';
 import path from 'path';
 import { Readable, Writable } from 'stream';
-import { isMileswebStorageEnabled, readMileswebConfig } from './config.js';
+import {
+  hasMileswebFtpCredentials,
+  isMileswebStorageEnabled,
+  localUploadDirForKey,
+  readMileswebConfig,
+} from './config.js';
 import { isAllowedUploadKey } from './objectKey.js';
 
-function localRootDir(config = readMileswebConfig()) {
-  const root = String(config.localUploadDir || '').trim();
-  return root || null;
-}
-
 function localPathForKey(key, config = readMileswebConfig()) {
-  const root = localRootDir(config);
-  if (!root || !isAllowedUploadKey(key)) return null;
+  if (!isAllowedUploadKey(key)) return null;
+  const root = String(localUploadDirForKey(key, config) || '').trim();
+  if (!root) return null;
   const absRoot = path.resolve(root);
   const absFile = path.resolve(absRoot, ...key.split('/'));
   if (!absFile.startsWith(absRoot + path.sep) && absFile !== absRoot) return null;
@@ -96,10 +97,10 @@ function isMissingFileError(err) {
 }
 
 async function withClient(fn, opts = {}) {
-  if (!isMileswebStorageEnabled()) {
-    throw new Error('MilesWeb image storage is not configured');
-  }
   const config = readMileswebConfig();
+  if (!hasMileswebFtpCredentials(config)) {
+    throw new Error('MilesWeb FTP storage is not configured');
+  }
   const clientFactory = opts.clientFactory;
   const retryDelayMs = opts.retryDelayMs ?? RETRY_DELAY_MS;
   const maxAttempts = opts.maxAttempts ?? 2;
@@ -200,7 +201,7 @@ export function openMileswebReadStream(key, opts = {}) {
 export function getNginxAccelRedirectPath(key, env = process.env) {
   if (!isAllowedUploadKey(key)) return null;
   const config = readMileswebConfig(env);
-  if (!config.localUploadDir || !config.nginxAccelPrefix) return null;
+  if (!localUploadDirForKey(key, config) || !config.nginxAccelPrefix) return null;
   const encoded = key.split('/').map(encodeURIComponent).join('/');
   return `${config.nginxAccelPrefix}/${encoded}`;
 }
@@ -315,7 +316,7 @@ export async function putMileswebObjectFromFile({ key, tempFilePath }) {
     } catch (err) {
       if (err?.code === 'EXDEV') {
         await fs.copyFile(tempFilePath, localFile);
-        await fs.unlink(tempFilePath).catch(() => {});
+        await fs.unlink(tempFilePath).catch(() => { });
       } else {
         throw err;
       }
@@ -341,7 +342,7 @@ export async function putMileswebObjectFromFile({ key, tempFilePath }) {
       throw new Error('MilesWeb upload did not store the file');
     }
   });
-  await fs.unlink(tempFilePath).catch(() => {});
+  await fs.unlink(tempFilePath).catch(() => { });
   rememberMileswebObject(key);
   return { key };
 }

@@ -149,6 +149,7 @@ export async function computeDailyScoreForDate({ userId, date, timezoneIana }) {
     lunch: timeWindowsRaw?.lunch,
     dinner: timeWindowsRaw?.dinner,
     education: timeWindowsRaw?.education,
+    hala: timeWindowsRaw?.hala,
   };
 
   const latestWeightKg = parseWeightKg(latestWeightRow);
@@ -226,11 +227,39 @@ export async function getDailyScore({ userId, date }) {
   const timezoneIana = await getUserTimezoneIana(userId);
   const resolvedDate = resolveRequestedDateYmd(date, timezoneIana);
   assertNotFutureDateYmd(resolvedDate, timezoneIana);
-  const data = await computeDailyScoreForDate({ userId, date: resolvedDate, timezoneIana });  return {
+  const data = await computeDailyScoreForDate({ userId, date: resolvedDate, timezoneIana });
+  const shareBaseline = await repo.getDailyShareBaseline(userId, resolvedDate).catch(() => null);
+  return {
     httpStatus: 200,
     body: {
       ok: true,
-      data,
+      data: {
+        ...data,
+        shareBaseline: shareBaseline ?? null,
+      },
+    },
+  };
+}
+
+/**
+ * POST /api/wellness-score/share-baseline
+ */
+export async function recordShareBaseline({ userId, date, earned }) {
+  const timezoneIana = await getUserTimezoneIana(userId);
+  const resolvedDate = resolveRequestedDateYmd(date, timezoneIana);
+  assertNotFutureDateYmd(resolvedDate, timezoneIana);
+  const shareBaseline = await repo.recordDailyShareBaseline({
+    userId,
+    scoreDate: resolvedDate,
+    earned,
+  }).catch(() => null);
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        shareBaseline: shareBaseline ?? null,
+      },
     },
   };
 }

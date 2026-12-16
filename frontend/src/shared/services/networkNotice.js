@@ -117,11 +117,9 @@ export function createNetworkTracker({
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
 } = {}) {
-  let inflight = 0;
-  let notice = null;
-  let slowTimer = null;
+  let slowCount = 0;
   let failureTimer = null;
-  let slowDeadlineReached = false;
+  let probing = false;
   /** @type {'slow'|'ok'|'unknown'} */
   let connectionQuality = 'unknown';
   let qualityAt = 0;
@@ -140,6 +138,8 @@ export function createNetworkTracker({
     });
   }
 
+  let notice = null;
+
   function subscribe(fn) {
     listeners.add(fn);
     return () => listeners.delete(fn);
@@ -150,7 +150,7 @@ export function createNetworkTracker({
   }
 
   function applySlowNotice() {
-    if (!slowDeadlineReached || inflight === 0) return;
+    if (slowCount === 0) return;
     if (notice?.type === 'failure' || notice?.type === 'server') return;
     if (connectionQuality === 'slow') {
       publish({ type: 'degraded', message: NETWORK_SLOW_MESSAGE });
@@ -172,44 +172,51 @@ export function createNetworkTracker({
     probeConnection = typeof fn === 'function' ? fn : null;
   }
 
-  function onSlowDeadline() {
-    slowTimer = null;
-    if (inflight === 0 || notice?.type === 'failure' || notice?.type === 'server') return;
-    slowDeadlineReached = true;
-    if (!qualityIsFresh() && probeConnection) {
-      Promise.resolve()
-        .then(() => probeConnection())
-        .then((quality) => {
-          if (quality === 'ok' || quality === 'slow') setConnectionQuality(quality);
-        })
-        .catch(() => {
-          /* leave unknown — do not blame the network */
-        });
-      return;
-    }
-    applySlowNotice();
+  function maybeProbeConnection() {
+    if (probing || !probeConnection) return;
+    probing = true;
+    Promise.resolve()
+      .then(() => probeConnection())
+      .then((quality) => {
+        if (quality === 'ok' || quality === 'slow') setConnectionQuality(quality);
+      })
+      .catch(() => {
+        /* leave unknown — do not blame the network */
+      })
+      .finally(() => {
+        probing = false;
+      });
   }
 
   function trackApiRequest() {
-    inflight += 1;
-    if (inflight === 1) {
-      slowDeadlineReached = false;
-    }
-    if (slowTimer == null && !slowDeadlineReached) {
-      slowTimer = setTimer(onSlowDeadline, slowAfterMs);
-    }
     let settled = false;
+    let markedSlow = false;
+    let reqTimer = setTimer(() => {
+      reqTimer = null;
+      if (settled) return;
+      markedSlow = true;
+      slowCount += 1;
+      if (notice?.type === 'failure' || notice?.type === 'server') return;
+      if (!qualityIsFresh() && probeConnection) {
+        maybeProbeConnection();
+        return;
+      }
+      applySlowNotice();
+    }, slowAfterMs);
+
     return () => {
       if (settled) return;
       settled = true;
-      inflight = Math.max(0, inflight - 1);
-      if (inflight > 0) return;
-      if (slowTimer != null) {
-        clearTimer(slowTimer);
-        slowTimer = null;
+      if (reqTimer != null) {
+        clearTimer(reqTimer);
+        reqTimer = null;
       }
-      slowDeadlineReached = false;
-      if (notice?.type === 'degraded' || notice?.type === 'waiting') publish(null);
+      if (markedSlow) {
+        slowCount = Math.max(0, slowCount - 1);
+      }
+      if (slowCount === 0 && (notice?.type === 'degraded' || notice?.type === 'waiting')) {
+        publish(null);
+      }
     };
   }
 
@@ -277,6 +284,11 @@ function requestUrl(input) {
   if (typeof input === 'string') return input;
   if (input && typeof input.url === 'string') return input.url;
   return '';
+}
+
+function isBlobOrBufferHttp(options) {
+  const type = String(options?.responseType || '').toLowerCase();
+  return type === 'blob' || type === 'arraybuffer';
 }
 
 let monitoringInstalled = false;
@@ -349,11 +361,13 @@ export function installNetworkMonitoring({
     const original = originalHttp[method];
     if (typeof original !== 'function') return;
     http[method] = async function networkAwareHttp(options, ...rest) {
-      const done = trackApiRequest();
+      const tracked = isApiRequest(requestUrl(options?.url ?? options)) === true
+        && !isBlobOrBufferHttp(options);
+      const done = tracked ? trackApiRequest() : () => {};
       try {
         let response = await original.call(http, options, ...rest);
         let status = Number(response?.status) || 0;
-        if (isServerErrorStatus(status)) {
+        if (tracked && isServerErrorStatus(status)) {
           await delay(1000);
           try {
             response = await original.call(http, options, ...rest);
@@ -362,11 +376,11 @@ export function installNetworkMonitoring({
             // Keep first response if retry throws
           }
         }
-        if (status === 0) reportNetworkFailure();
-        else if (isServerErrorStatus(status)) reportServerFailure();
+        if (tracked && status === 0) reportNetworkFailure();
+        else if (tracked && isServerErrorStatus(status)) reportServerFailure();
         return response;
       } catch (err) {
-        if (isLikelyNetworkError(err)) reportNetworkFailure();
+        if (tracked && isLikelyNetworkError(err)) reportNetworkFailure();
         throw err;
       } finally {
         done();

@@ -189,7 +189,7 @@ export async function deleteBodyParamsCard({ id, coachId }) {
  */
 export async function listBodyParamsCards(coachId, opts = {}) {
   const page = opts.page ?? 1;
-  const limit = opts.limit ?? 20;
+  const limit = opts.limit ?? 10;
   const search = opts.search ? String(opts.search).trim() : '';
   const params = new URLSearchParams({
     coachId: String(coachId),

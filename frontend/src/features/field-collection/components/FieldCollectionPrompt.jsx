@@ -3,9 +3,9 @@
  * - Skippable fields show one field per page with "Skip for now" and "Skip all".
  * - Overdue / skip-exhausted blocking fields are grouped together on one single page.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { isFlagEnabled } from '../../../config/featureFlags';
-import { saveProfile } from '../../user/services/profileService';
+import { fetchProfile, saveProfile } from '../../user/services/profileService';
 import { saveWeight } from '../../weight/services/weight.api';
 import DiseaseMultiSelect from '../../testimonials/components/DiseaseMultiSelect';
 import { EVENT_LEVEL_OPTIONS } from '../../user/domain/eventProfilePrefs';
@@ -24,7 +24,13 @@ import {
 import { recordFieldCollectionAction } from '../services/fieldCollection.api';
 import { deferFieldForSession, deferFieldsForSession } from '../domain/sessionDefer';
 import ProfileIntroFields from '../../user/components/profile/ProfileIntroFields';
-import { PROFILE_INTRO_KEYS, introPayload, validateProfileIntro } from '../../user/domain/profileIntro';
+import {
+  PROFILE_INTRO_KEYS,
+  introPayload,
+  resolveDisplayedHerbalifeJoinedOn,
+  todayHerbalifeDate,
+  validateProfileIntro,
+} from '../../user/domain/profileIntro';
 import DietIcon from '../../../shared/components/icons/DietIcon';
 import {
   CHOICE_FIELD_SPECS,
@@ -70,6 +76,29 @@ export default function FieldCollectionPrompt({
   const blocking = promptList.some((item) => item?.mode === 'ask_blocking');
   const isMulti = promptList.length > 1;
   const { email, userId } = accountIds(user);
+  const asksJoinDate = promptList.some((item) => item?.key === 'herbalifeJoinedOn');
+
+  useEffect(() => {
+    if (!asksJoinDate || (!userId && !email)) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await fetchProfile(userId ? { userId, email } : email);
+        if (cancelled) return;
+        const next = resolveDisplayedHerbalifeJoinedOn(data || {});
+        setValuesByKey((prev) => (
+          prev.herbalifeJoinedOn ? prev : { ...prev, herbalifeJoinedOn: next }
+        ));
+      } catch {
+        if (cancelled) return;
+        const next = todayHerbalifeDate();
+        setValuesByKey((prev) => (
+          prev.herbalifeJoinedOn ? prev : { ...prev, herbalifeJoinedOn: next }
+        ));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [asksJoinDate, email, userId]);
 
   if (!primaryPrompt) return null;
 

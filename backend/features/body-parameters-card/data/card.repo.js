@@ -1135,8 +1135,25 @@ const BPC_LIST_CACHE_TTL_MS = 20 * 1000;
 const bpcListCache = new Map();
 const bpcListInflight = new Map();
 
-function bpcListCacheKey(coachId) {
-  return `bpc:list:v3:${coachId}`;
+function bpcListCacheKey(coachId, page, limit, search) {
+  return `bpc:list:v4:${coachId}:${page}:${limit}:${search || ''}`;
+}
+
+function clearBpcListCacheForCoach(coachId) {
+  const prefix = `bpc:list:v4:${coachId}:`;
+  for (const key of bpcListCache.keys()) {
+    if (key.startsWith(prefix) || key === `bpc:list:v3:${coachId}`) {
+      bpcListCache.delete(key);
+    }
+  }
+  for (const key of bpcListInflight.keys()) {
+    if (key.startsWith(prefix)) bpcListInflight.delete(key);
+  }
+}
+
+/** Escape LIKE wildcards in user search text. */
+function escapeLikePattern(value) {
+  return String(value || '').replace(/[\\%_]/g, '\\$&');
 }
 
 function mapRecoveredHealthIssues(raw) {
@@ -1357,94 +1374,153 @@ export async function softDeleteCard({ id, coachId }) {
  */
 export function invalidateBpcListCache(coachId) {
   if (coachId == null) return;
-  bpcListCache.delete(bpcListCacheKey(coachId));
+  clearBpcListCacheForCoach(coachId);
 }
 
 /**
- * Load all slim summary cards for a coach (cached ~20s). Used for search + pagination.
- * @param {number|string} coachId
- * @returns {Promise<Array>}
- */
-async function loadSlimCardsForCoach(coachId) {
-  const key = bpcListCacheKey(coachId);
-  const cached = bpcListCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.rows;
-  }
-
-  if (bpcListInflight.has(key)) {
-    return bpcListInflight.get(key);
-  }
-
-  const promise = (async () => {
-    logger.info('[listCardsForCoach] querying slim columns', { coachId });
-    const cards = await mysql().body_parameters_cards.findMany({
-      where: { created_by: Number(coachId), is_deleted: false },
-      orderBy: { created_at: 'desc' },
-      select: {
-        id: true,
-        user_id: true,
-        name: true,
-        age: true,
-        gender: true,
-        height_cm: true,
-        weight_kg: true,
-        bmi: true,
-        recorded_date: true,
-        location_name: true,
-        created_at: true,
-        updated_at: true,
-        created_by: true,
-      },
-    });
-    const rows = cards.map(asCard);
-    const userIds = [...new Set(rows.map((c) => c.user_id).filter(Boolean))];
-    // Only hide activated members from the list. Hard-delete happens on OTP approve /
-    // create reject — never purge here (non-activated BCM history must stay visible).
-    const activatedIds = await findActivatedUserIdsAmong(userIds);
-
-    const visibleRows = rows.filter((c) => {
-      const uid = parseInt(c.user_id, 10);
-      return !(Number.isFinite(uid) && activatedIds.has(uid));
-    });
-
-    const visibleUserIds = [...new Set(visibleRows.map((c) => c.user_id).filter(Boolean))];
-    const teamMembersMap = await fetchTeamMemberMetaByUserIds(visibleUserIds);
-
-    const mapped = visibleRows.map((card) => {
-      const member = teamMembersMap[String(card.user_id)] || null;
-      return mapCardSummary(card, member);
-    });
-
-    bpcListCache.set(key, { rows: mapped, expiresAt: Date.now() + BPC_LIST_CACHE_TTL_MS });
-    return mapped;
-  })().finally(() => {
-    bpcListInflight.delete(key);
-  });
-
-  bpcListInflight.set(key, promise);
-  return promise;
-}
-
-/**
- * List body-parameter cards for a coach with server-side search + pagination.
- * Returns only summary fields for the grid.
+ * Count + page BCM cards in SQL so coaches with large history do not load every row.
+ * Excludes activated members (approved OTP) the same way the old in-memory filter did.
  *
  * @param {number|string} coachId
  * @param {{ page?: number, limit?: number, search?: string }} [opts]
  * @returns {Promise<{ cards: Array, pagination: object }>}
  */
 export async function listCardsForCoach(coachId, opts = {}) {
-  const { paginateBpcListRecords } = await import('../domain/list.pagination.js');
-  const allCards = await loadSlimCardsForCoach(coachId);
-  const { records, pagination } = paginateBpcListRecords(allCards, opts);
-  logger.info('[listCardsForCoach] page ready', {
-    coachId,
-    total: pagination.totalRecords,
-    page: pagination.currentPage,
-    returned: records.length,
+  const {
+    normalizeBpcListPagination,
+    buildBpcListPaginationMeta,
+  } = await import('../domain/list.pagination.js');
+  const { page, limit, search } = normalizeBpcListPagination(opts);
+  const coach = Number(coachId);
+  const cacheKey = bpcListCacheKey(coach, page, limit, search);
+
+  const cached = bpcListCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.payload;
+  }
+  if (bpcListInflight.has(cacheKey)) {
+    return bpcListInflight.get(cacheKey);
+  }
+
+  const promise = (async () => {
+    const offset = (page - 1) * limit;
+    const like = search ? `%${escapeLikePattern(search)}%` : null;
+    const db = mysql();
+
+    let total = 0;
+    let rows = [];
+
+    if (like) {
+      const countRows = await db.$queryRaw`
+        SELECT COUNT(*) AS total
+        FROM body_parameters_cards c
+        LEFT JOIN team_table t ON t.UserId = c.user_id
+        WHERE c.created_by = ${coach}
+          AND c.is_deleted = false
+          AND (
+            c.user_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1 FROM approval_requests_table a
+              WHERE a.RequesterId = c.user_id AND a.Status = 'approved'
+            )
+          )
+          AND (
+            LOWER(c.name) LIKE ${like}
+            OR LOWER(COALESCE(c.location_name, '')) LIKE ${like}
+            OR LOWER(COALESCE(t.PhoneNumber, '')) LIKE ${like}
+            OR LOWER(COALESCE(t.Email, '')) LIKE ${like}
+            OR LOWER(COALESCE(t.CommunityId, '')) LIKE ${like}
+          )
+      `;
+      total = Number(countRows?.[0]?.total) || 0;
+
+      rows = await db.$queryRaw`
+        SELECT
+          c.id, c.user_id, c.name, c.age, c.gender,
+          c.height_cm, c.weight_kg, c.bmi, c.recorded_date,
+          c.location_name, c.appointment_date, c.created_at, c.updated_at, c.created_by
+        FROM body_parameters_cards c
+        LEFT JOIN team_table t ON t.UserId = c.user_id
+        WHERE c.created_by = ${coach}
+          AND c.is_deleted = false
+          AND (
+            c.user_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1 FROM approval_requests_table a
+              WHERE a.RequesterId = c.user_id AND a.Status = 'approved'
+            )
+          )
+          AND (
+            LOWER(c.name) LIKE ${like}
+            OR LOWER(COALESCE(c.location_name, '')) LIKE ${like}
+            OR LOWER(COALESCE(t.PhoneNumber, '')) LIKE ${like}
+            OR LOWER(COALESCE(t.Email, '')) LIKE ${like}
+            OR LOWER(COALESCE(t.CommunityId, '')) LIKE ${like}
+          )
+        ORDER BY c.created_at DESC
+        LIMIT ${limit} OFFSET ${offset}
+      `;
+    } else {
+      const countRows = await db.$queryRaw`
+        SELECT COUNT(*) AS total
+        FROM body_parameters_cards c
+        WHERE c.created_by = ${coach}
+          AND c.is_deleted = false
+          AND (
+            c.user_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1 FROM approval_requests_table a
+              WHERE a.RequesterId = c.user_id AND a.Status = 'approved'
+            )
+          )
+      `;
+      total = Number(countRows?.[0]?.total) || 0;
+
+      rows = await db.$queryRaw`
+        SELECT
+          c.id, c.user_id, c.name, c.age, c.gender,
+          c.height_cm, c.weight_kg, c.bmi, c.recorded_date,
+          c.location_name, c.appointment_date, c.created_at, c.updated_at, c.created_by
+        FROM body_parameters_cards c
+        WHERE c.created_by = ${coach}
+          AND c.is_deleted = false
+          AND (
+            c.user_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1 FROM approval_requests_table a
+              WHERE a.RequesterId = c.user_id AND a.Status = 'approved'
+            )
+          )
+        ORDER BY c.created_at DESC
+        LIMIT ${limit} OFFSET ${offset}
+      `;
+    }
+
+    const cards = (Array.isArray(rows) ? rows : []).map(asCard);
+    const userIds = [...new Set(cards.map((c) => c.user_id).filter(Boolean))];
+    const teamMembersMap = await fetchTeamMemberMetaByUserIds(userIds);
+    const mapped = cards.map((card) => {
+      const member = teamMembersMap[String(card.user_id)] || null;
+      return mapCardSummary(card, member);
+    });
+
+    const pagination = buildBpcListPaginationMeta(total, page, limit);
+    const payload = { cards: mapped, pagination };
+    bpcListCache.set(cacheKey, { payload, expiresAt: Date.now() + BPC_LIST_CACHE_TTL_MS });
+    logger.info('[listCardsForCoach] page ready', {
+      coachId: coach,
+      total: pagination.totalRecords,
+      page: pagination.currentPage,
+      returned: mapped.length,
+      search: Boolean(search),
+    });
+    return payload;
+  })().finally(() => {
+    bpcListInflight.delete(cacheKey);
   });
-  return { cards: records, pagination };
+
+  bpcListInflight.set(cacheKey, promise);
+  return promise;
 }
 
 /**

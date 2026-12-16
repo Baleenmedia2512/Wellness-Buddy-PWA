@@ -37,6 +37,8 @@ describe('isEnabledForAppVersion', () => {
   afterEach(() => {
     delete process.env[ENV_KEY];
     delete process.env[ENV_MIN];
+    delete process.env.FF_TEST_VERSION_GATE_MIN_ANDROID_VERSION;
+    delete process.env.FF_TEST_VERSION_GATE_MIN_IOS_VERSION;
   });
 
   it('returns false when flag is OFF', () => {
@@ -80,5 +82,14 @@ describe('isEnabledForAppVersion', () => {
 
   it('returns false for unknown flag', () => {
     assert.equal(isEnabledForAppVersion('ff.does-not-exist', '3.4.3'), false);
+  });
+
+  it('supports platform-specific min version overrides when stores roll out separately', () => {
+    registerOn(true, '3.6.0');
+    process.env.FF_TEST_VERSION_GATE_MIN_ANDROID_VERSION = '3.6.1';
+    process.env.FF_TEST_VERSION_GATE_MIN_IOS_VERSION = '3.6.0';
+    assert.equal(isEnabledForAppVersion(FLAG, '3.6.0', 'android'), false);
+    assert.equal(isEnabledForAppVersion(FLAG, '3.6.1', 'android'), true);
+    assert.equal(isEnabledForAppVersion(FLAG, '3.6.0', 'ios'), true);
   });
 });

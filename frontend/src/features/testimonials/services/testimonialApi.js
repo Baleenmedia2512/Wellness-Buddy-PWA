@@ -139,16 +139,30 @@ export async function listForCoach(coachId, opts = {}) {
   const res = await CapacitorHttp.get({
     url: `${base()}/list-for-coach?${params.toString()}`,
   });
-  const result = res.data;
+  const result = parseCapacitorHttpJson(res?.data);
   if (!result?.success) throw new Error(result?.message || 'Failed to fetch team testimonials');
 
   // Backward-compatible: older callers expected a bare array — still expose .data
+  const rows = Array.isArray(result.data) ? result.data : [];
+  const normalizeLiked = (value) => (
+    value === true || value === 1 || value === '1' || value === 'true'
+  );
+  const likedMemberIds = [...new Set(
+    (Array.isArray(result.likedMemberIds) ? result.likedMemberIds : [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0),
+  )];
   return {
-    data: Array.isArray(result.data) ? result.data : [],
+    data: rows.map((row) => {
+      const uid = Number(row?.user?.userId);
+      const liked = normalizeLiked(row?.portfolioLiked)
+        || (Number.isFinite(uid) && likedMemberIds.includes(uid));
+      return { ...row, portfolioLiked: liked };
+    }),
     pagination: result.pagination || {
       page: 1,
       limit,
-      total: Array.isArray(result.data) ? result.data.length : 0,
+      total: rows.length,
       totalPages: 1,
       hasMore: false,
     },
@@ -157,7 +171,15 @@ export async function listForCoach(coachId, opts = {}) {
       partial_upload: 0,
       not_uploaded: 0,
     },
-    coCoach: result.coCoach || null,
+    likedMemberIds,
+    coCoach: result.coCoach
+      ? (() => {
+        const uid = Number(result.coCoach?.user?.userId);
+        const liked = normalizeLiked(result.coCoach.portfolioLiked)
+          || (Number.isFinite(uid) && likedMemberIds.includes(uid));
+        return { ...result.coCoach, portfolioLiked: liked };
+      })()
+      : null,
   };
 }
 
