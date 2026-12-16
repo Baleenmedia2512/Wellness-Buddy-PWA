@@ -23,7 +23,20 @@ function renderButton(props = {}) {
 }
 
 describe('GoPremiumButton', () => {
-  it('shows a Go Premium chip for the profile header', () => {
+  afterEach(() => {
+    window.localStorage.removeItem('ff.go-premium');
+  });
+
+  it('hides by default while Cashfree checkout is disabled', () => {
+    window.localStorage.removeItem('ff.go-premium');
+    const view = renderButton();
+    expect(view.container.querySelector('button[aria-label="Go Premium"]')).toBeNull();
+    expect(view.container.querySelector('button[aria-label="Recharge Premium"]')).toBeNull();
+    view.unmount();
+  });
+
+  it('shows a Go Premium chip for the profile header when enabled', () => {
+    window.localStorage.setItem('ff.go-premium', 'true');
     const view = renderButton();
     const button = view.container.querySelector('button[aria-label="Go Premium"]');
     expect(button).not.toBeNull();
@@ -33,12 +46,14 @@ describe('GoPremiumButton', () => {
   });
 
   it('hides when Page Access denies go-premium', () => {
+    window.localStorage.setItem('ff.go-premium', 'true');
     const view = renderButton({ allowedPages: { 'go-premium': false } });
     expect(view.container.querySelector('button[aria-label="Go Premium"]')).toBeNull();
     view.unmount();
   });
 
-  it('shows when Page Access allows go-premium', () => {
+  it('shows when Page Access allows go-premium and flag is enabled', () => {
+    window.localStorage.setItem('ff.go-premium', 'true');
     const view = renderButton({ allowedPages: { 'go-premium': true } });
     expect(view.container.querySelector('button[aria-label="Go Premium"]')).not.toBeNull();
     view.unmount();

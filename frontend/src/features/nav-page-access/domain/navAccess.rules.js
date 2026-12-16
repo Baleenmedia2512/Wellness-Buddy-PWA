@@ -37,7 +37,7 @@ export const NAV_PAGE_LABELS = Object.freeze({
   'event-check-in': 'Check-in',
   'paid-features': 'Paid Feature',
   'map-business': 'Google Map Business',
-  repository: 'Repository',
+  repository: 'Library',
   'go-premium': 'Go Premium',
 });
 

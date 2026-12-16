@@ -235,16 +235,9 @@ function buildCompactTransformationPreview({
   const border = isPrev ? '#fecdd3' : '#bbf7d0';
   const bg = isPrev ? '#fff1f2' : '#f0fdf4';
   const titleColor = isPrev ? '#9f1239' : '#047857';
-  const beforeKg = formatWeight(beforeWeight);
-  const afterKg = formatWeight(afterWeight);
   const safeLabel = escapeHtml(label);
-  const thumbCaption = shareAsCollage
-    ? ((previewHref && /^https?:\/\//i.test(String(previewHref)))
-      ? 'Tap for full Transformation Card'
-      : 'Transformation collage')
-    : ((previewHref && /^https?:\/\//i.test(String(previewHref)))
-      ? 'Tap for full Transformation Card'
-      : 'Before &amp; After preview');
+  // beforeWeight / afterWeight kept on the call signature for callers; captions
+  // under the thumbs were removed from the coach approval email.
 
   const photosBlock = hasPair
     ? `
@@ -272,20 +265,8 @@ function buildCompactTransformationPreview({
         </td>
       </tr>
       <tr>
-        <td align="center" style="padding:0 8px 4px 8px;">
+        <td align="center" style="padding:0 8px 8px 8px;">
           ${photosBlock}
-        </td>
-      </tr>
-      <tr>
-        <td align="center" style="padding:0 6px 4px 6px;">
-          <p style="margin:0;color:#6b7280;font-size:10px;font-weight:600;font-family:Arial,Helvetica,sans-serif;line-height:1.35;">
-            ${beforeKg} kg &#8594; ${afterKg} kg
-          </p>
-        </td>
-      </tr>
-      <tr>
-        <td align="center" style="padding:0 6px 8px 6px;">
-          <p style="margin:0;color:#9ca3af;font-size:9px;font-family:Arial,Helvetica,sans-serif;">${thumbCaption}</p>
         </td>
       </tr>
     </table>`;
@@ -303,7 +284,7 @@ function buildCompactTransformationPreview({
 
 /**
  * Previous + New side by side — collage = single Transformation; else Before | After.
- * Tap opens the full Transformation Card preview.
+ * Cards remain tappable when a preview URL is present (no caption text under thumbs).
  */
 export function buildTransformationCardCompareRow({
   previousBeforeUrl,
@@ -364,7 +345,6 @@ export function buildTransformationCardCompareRow({
       <tr>
         <td align="center" style="padding:0 0 8px 0;">
           <p style="margin:0;color:#6b7280;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;font-family:Arial,Helvetica,sans-serif;">Transformation</p>
-          <p style="margin:4px 0 0;color:#9ca3af;font-size:11px;font-family:Arial,Helvetica,sans-serif;">Previous (before change) &#8594; New (after change) — tap to open full card</p>
         </td>
       </tr>
       <tr>

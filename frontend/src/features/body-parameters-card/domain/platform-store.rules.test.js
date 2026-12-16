@@ -31,7 +31,7 @@ describe('platform-store.rules', () => {
       assert.equal(
         text,
         [
-          'Hi ALI, This is YASHEER.',
+          'Hi ALI, This is Wellness Coach YASHEER.',
           '',
           "It was good to meet you at the fat camp in Chromepet. I'm enclosing your body composition metrics herewith.",
         ].join('\n'),
@@ -40,9 +40,15 @@ describe('platform-store.rules', () => {
       assert.equal(text.includes('http'), false);
     });
 
+    it('keeps the coach full profile name after Wellness Coach', () => {
+      const text = buildShareCaptionForImage('RANJITHA', 'Dhegaalayam', 'BALAJI SEKAR');
+      assert.ok(text.startsWith('Hi RANJITHA, This is Wellness Coach BALAJI SEKAR.'));
+      assert.equal(text.includes('This is BALAJI.'), false);
+    });
+
     it('omits venue phrase when venue is empty', () => {
       const text = buildShareCaptionForImage('ALI', '', 'YASHEER');
-      assert.ok(text.startsWith('Hi ALI, This is YASHEER.'));
+      assert.ok(text.startsWith('Hi ALI, This is Wellness Coach YASHEER.'));
       assert.ok(text.includes('at the fat camp.'));
       assert.equal(text.includes('fat camp in '), false);
     });

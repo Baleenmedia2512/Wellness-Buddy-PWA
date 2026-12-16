@@ -3,7 +3,7 @@
  */
 import { getApiBaseUrl } from '../../config/api.config.js';
 import { Capacitor } from '@capacitor/core';
-import APP_VERSION from '../../config/version.js';
+import { getAppVersionForPlatform } from '../../config/version.js';
 
 export function getClientPlatform() {
   try {
@@ -14,11 +14,13 @@ export function getClientPlatform() {
   }
 }
 
-export function getClientVersionPayload() {
+export function getClientVersionPayload(platformOverride = null) {
+  const platform = platformOverride || getClientPlatform();
+  const { version, versionCode } = getAppVersionForPlatform(platform);
   return {
-    version: APP_VERSION.VERSION,
-    versionCode: APP_VERSION.VERSION_CODE,
-    platform: getClientPlatform(),
+    version,
+    versionCode,
+    platform,
   };
 }
 

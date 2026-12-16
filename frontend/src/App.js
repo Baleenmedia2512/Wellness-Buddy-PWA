@@ -218,6 +218,8 @@ import { DuplicateFoodModal } from "./features/nutrition";
 import { UserProfileModal } from "./features/user";
 import { UserProfilePage, ProfilePageErrorBoundary } from "./features/user";
 import PremiumSuccessHost from "./features/payments/components/PremiumSuccessHost";
+import PremiumExpiryBanner from "./features/payments/components/PremiumExpiryBanner";
+import usePremiumStatus from "./features/payments/hooks/usePremiumStatus";
 import { handlePremiumDeepLinkReturn } from "./features/payments/services/premiumStatus";
 import { CompleteProfilePage } from "./features/user";
 import { FieldCollectionHost } from "./features/field-collection";
@@ -412,16 +414,25 @@ const prefetchNavPage = (pageKey) => {
 };
 
 const prefetchPrimaryNavPages = () => {
-  prefetchNavPage("dashboard");
-  prefetchNavPage("testimonials");
+  // Last-strip tabs first — users drag there immediately after open.
+  prefetchNavPage("testimonials"); // Transformation
+  prefetchNavPage("repository"); // Library
+  prefetchNavPage("paid-features");
+  prefetchNavPage("reports");
+  // Next wave: common mid-strip tabs (BCM chunk is heavy).
   setTimeout(() => {
+    prefetchNavPage("dashboard");
+    prefetchNavPage("counselling");
     prefetchNavPage("activity-report");
-    prefetchNavPage("repository");
-  }, 350);
+    prefetchNavPage("enrollment");
+    prefetchNavPage("events");
+  }, 50);
   setTimeout(() => {
     void import("./features/nutrition/components/NutritionDashboard");
-    prefetchNavPage("reports");
-  }, 700);
+    prefetchNavPage("physical-club");
+    prefetchNavPage("map-business");
+    prefetchNavPage("event-check-in");
+  }, 400);
 };
 function createCaptureShareToken() {
   if (
@@ -1184,6 +1195,14 @@ function WellnessValleyApp() {
   // DB nav page matrix for current user (null = fail-open / not loaded)
   const [navAccessPages, setNavAccessPages] = useState(null);
   const navAccessPagesRef = useRef(null);
+  const homePremiumUserId =
+    user?.id || user?.UserId || user?.userId || Session.getDbUserId() || null;
+  const {
+    daysLeft: homePremiumDaysLeft,
+    expiresAtDisplay: homePremiumExpiresAtDisplay,
+    showExpiryWarning: showHomePremiumExpiryWarning,
+    refresh: refreshHomePremiumStatus,
+  } = usePremiumStatus(homePremiumUserId);
 
   // Nutrition centers map state (for all users)
   const [showNutritionCentersMap, setShowNutritionCentersMap] = useState(false);
@@ -1490,7 +1509,7 @@ function WellnessValleyApp() {
         setActiveOverlayPage("dashboard");
         startTransition(() => setShowDashboard(true));
         setShowProfilePage(false);
-        Session.setCurrentPage("dashboard");
+        Session.setCurrentPage("main");
       } else if (page === "counselling") {
         setActiveOverlayPage("counselling");
         startTransition(() => setShowWellnessCounselling(true));
@@ -2674,6 +2693,7 @@ function WellnessValleyApp() {
   // Also push a history entry so the browser back button can return to Home
   // from a cold-start-restored Dashboard (without this the forward button is
   // immediately disabled and no popstate fires on the first back press).
+  // Always start on Home after a full app close (clear any legacy Diary currentPage).
   useEffect(() => {
     const page = Session.getCurrentPage();
     if (
@@ -2682,14 +2702,7 @@ function WellnessValleyApp() {
       page === "weight-tracking" ||
       page === "weight-insights"
     ) {
-      startTransition(() => {
-        setShowDashboard(true);
-        setActiveOverlayPage("dashboard");
-      });
-      // The popstate effect's replaceState('main') runs first (declared earlier),
-      // so history is [main] at this point. Push 'dashboard' on top so the
-      // browser back button pops to 'main' and fires the popstate handler.
-      window.history.pushState({ wvPage: "dashboard" }, "");
+      Session.setCurrentPage("main");
     }
   }, []);
 
@@ -3029,7 +3042,7 @@ function WellnessValleyApp() {
         // No tabVisitKey bump: remounts reset scroll/search; keep-alive preserves state.
         setShowDashboard(true);
         setActiveOverlayPage("dashboard");
-        Session.setCurrentPage("dashboard");
+        Session.setCurrentPage("main");
         navHistoryGuardRef.current.beginOpenPage("dashboard");
         // Push a browser history entry so the native back button can return to home.
         window.history.pushState({ wvPage: "dashboard" }, "");
@@ -3130,62 +3143,9 @@ function WellnessValleyApp() {
       const currentWvPage = window.history.state?.wvPage;
       const isOnSubPage = currentWvPage && currentWvPage !== "main";
 
-        if (targetPage === "home") {
-          // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
-          setActiveOverlayPage(null);
-          setShowActivityTimeReport(false);
-          setShowAdminConfigSetup(false);
-          setShowManualEntry(false);
-          setManualEntryPayload(null);
-          setShowWellnessScore(false);
-          setShowProfilePage(false);
-          enrollmentHistoryPushedRef.current = false;
-          Session.setCurrentPage("main");
-          if (isOnSubPage) {
-            refreshOnTabFocus();
-            popHistoryToMain();
-          }
-          return;
-        }
-
-        // Already on this exact tab (avoid redundant history entries / state churn on double-tap).
-        if (
-          activeOverlayPageRef.current === targetPage &&
-          targetPage !== "create-event"
-        ) {
-          return;
-        }
-
-        if (targetPage === "dashboard") {
-          // Clear any pending AI error / photo preview so they don't linger
-          // when the user switches to the Diary tab, causing layout glitches.
-          setError(null);
-          setImagePreview(null);
-          lastImageFileRef.current = null;
-          // Close exclusive overlays only — do not unmount other keep-alive tabs.
-          setShowActivityTimeReport(false);
-          setShowAdminConfigSetup(false);
-          setShowManualEntry(false);
-          setManualEntryPayload(null);
-          setShowWellnessScore(false);
-          setShowProfilePage(false);
-          enrollmentHistoryPushedRef.current = false;
-          if (isOnSubPage) {
-            // Replace history so back still → Home. No tabVisitKey bump (preserves scroll).
-            navHistoryGuardRef.current.beginOpenPage("dashboard");
-            window.history.replaceState({ wvPage: "dashboard" }, "");
-            Session.setCurrentPage("dashboard");
-            setShowDashboard(true);
-            setActiveOverlayPage("dashboard");
-          } else {
-            showDashboardPage();
-          }
-          return;
-        }
-
-        // For counselling / enrollment / physical-club / activity-report / etc:
-        // Close exclusive overlays only. Keep-alive tabs stay mounted so switching back is instant.
-        // Replace history when switching tabs; push when opening from Home.
+      if (targetPage === "home") {
+        // Hide overlays; keep-alive nav modules stay mounted (scroll/filters survive).
+        setActiveOverlayPage(null);
         setShowActivityTimeReport(false);
         setShowAdminConfigSetup(false);
         setShowManualEntry(false);
@@ -3193,163 +3153,223 @@ function WellnessValleyApp() {
         setShowWellnessScore(false);
         setShowProfilePage(false);
         enrollmentHistoryPushedRef.current = false;
-
-        const historyPage =
-          targetPage === "wellness-score-report"
-            ? "reports"
-            : targetPage === "wellness-score-setup" ||
-              targetPage === "ai-credits-setup" ||
-              targetPage === "page-access-setup"
-              ? "admin-config-setup"
-              : targetPage;
-        // Soft refetch keys are for intentional remounts / pull-refresh — not tab switches.
-        // Bumping here remounted list state and wiped scroll/search on every tab return.
-
-        navHistoryGuardRef.current.beginOpenPage(historyPage);
+        Session.setCurrentPage("main");
         if (isOnSubPage) {
-          window.history.replaceState({ wvPage: historyPage }, "");
-        } else {
-          window.history.pushState({ wvPage: historyPage }, "");
+          refreshOnTabFocus();
+          popHistoryToMain();
         }
+        return;
+      }
 
-        switch (targetPage) {
-          case "counselling":
-            setShowWellnessCounselling(true);
-            setActiveOverlayPage("counselling");
-            break;
-          case "enrollment":
-            enrollmentHistoryPushedRef.current = true;
-            setShowUniversityEnrollment(true);
-            setActiveOverlayPage("enrollment");
-            break;
-          case "physical-club":
-            setShowNutritionCentersMap(true);
-            setActiveOverlayPage("physical-club");
-            break;
-          case "activity-report":
-            // Merged Attendance Report (ActivityReport): education attendance default tab.
-            setShowActivityReport(true);
-            setActiveOverlayPage("activity-report");
-            break;
-          case "activity-time-report":
-            setShowActivityTimeReport(true);
-            setActiveOverlayPage("activity-time-report");
-            break;
-          case "testimonials":
-            setShowTestimonials(true);
-            setActiveOverlayPage("testimonials");
-            break;
-          case "events":
-            if (isFlagEnabled("ff.events")) {
-              setShowEvents(true);
-              setActiveOverlayPage("events");
-            }
-            break;
-          case "broadcast":
-            if (isFlagEnabled("ff.broadcast")) {
-              setShowBroadcast(true);
-              setActiveOverlayPage("broadcast");
-            }
-            break;
-          case "create-event":
-            if (isFlagEnabled("ff.create-event")) {
-              const canCreate = canAccessNavPage(
-                navAccessPagesRef.current,
-                "create-event",
-              );
-              setEventsInitialTab(canCreate ? "create" : "events");
-              setShowEvents(true);
-              setActiveOverlayPage("events");
-            }
-            break;
-          case "event-check-in":
-            if (isFlagEnabled("ff.create-event")) {
-              setCreateEventTab("checkin");
-              setShowCreateEvent(true);
-              setActiveOverlayPage("event-check-in");
-            }
-            break;
-          case "paid-features":
-            if (isFlagEnabled("ff.coach-portfolio")) {
-              setShowPaidFeatures(true);
-              setActiveOverlayPage("paid-features");
-            }
-            break;
-          case "map-business":
-            if (isFlagEnabled("ff.gbp-listing")) {
-              setShowMapBusiness(true);
-              setActiveOverlayPage("map-business");
-            }
-            break;
-          case "repository":
-            if (isFlagEnabled("ff.repository")) {
-              setShowRepository(true);
-              setActiveOverlayPage("repository");
-            }
-            break;
-          case "reports":
-            if (
-              isFlagEnabled("ff.reports-module") &&
-              canAccessReportsModule(userRole)
-            ) {
-              setReportsDashboardTab(REPORT_DASHBOARD_TABS.IDEAL_WEIGHT);
-              setShowReports(true);
-              setActiveOverlayPage("reports");
-            }
-            break;
-          case "wellness-score-report":
-            // Legacy history key → Reports Dashboard / Wellness Score tab
-            if (
-              isFlagEnabled("ff.reports-module") &&
-              canAccessReportsModule(userRole)
-            ) {
-              setReportsDashboardTab(REPORT_DASHBOARD_TABS.WELLNESS_SCORE);
-              setShowReports(true);
-              setActiveOverlayPage("reports");
-            }
-            break;
-          case "profile":
-            setShowProfilePage(true);
-            setActiveOverlayPage("profile");
-            break;
-          case "wellness-score":
-            setWellnessScoreSession((n) => n + 1);
-            setShowWellnessScore(true);
-            setActiveOverlayPage("wellness-score");
-            break;
-          case "wellness-score-setup":
-          case "admin-config-setup":
-            if (isAdminLikeRole(userRole)) {
-              setAdminConfigTab(ADMIN_CONFIG_TABS.WELLNESS_SCORE);
-              setShowAdminConfigSetup(true);
-              setActiveOverlayPage("admin-config-setup");
-            }
-            break;
-          case "ai-credits-setup":
-            if (isAdminLikeRole(userRole)) {
-              setAdminConfigTab(ADMIN_CONFIG_TABS.AI_CONFIG);
-              setShowAdminConfigSetup(true);
-              setActiveOverlayPage("admin-config-setup");
-            }
-            break;
-          case "page-access-setup":
-            if (isAdminLikeRole(userRole)) {
-              setAdminConfigTab(ADMIN_CONFIG_TABS.PAGE_ACCESS);
-              setShowAdminConfigSetup(true);
-              setActiveOverlayPage("admin-config-setup");
-            }
-            break;
-          case "manual-entry":
-            setShowManualEntry(true);
-            setActiveOverlayPage("manual-entry");
-            break;
-          default:
-            break;
+      // Already on this exact tab (avoid redundant history entries / state churn on double-tap).
+      if (
+        activeOverlayPageRef.current === targetPage &&
+        targetPage !== "create-event"
+      ) {
+        return;
+      }
+
+      if (targetPage === "dashboard") {
+        // Clear any pending AI error / photo preview so they don't linger
+        // when the user switches to the Diary tab, causing layout glitches.
+        setError(null);
+        setImagePreview(null);
+        lastImageFileRef.current = null;
+        // Close exclusive overlays only — do not unmount other keep-alive tabs.
+        setShowActivityTimeReport(false);
+        setShowAdminConfigSetup(false);
+        setShowManualEntry(false);
+        setManualEntryPayload(null);
+        setShowWellnessScore(false);
+        setShowProfilePage(false);
+        enrollmentHistoryPushedRef.current = false;
+        if (isOnSubPage) {
+          // Replace history so back still → Home. No tabVisitKey bump (preserves scroll).
+          navHistoryGuardRef.current.beginOpenPage("dashboard");
+          window.history.replaceState({ wvPage: "dashboard" }, "");
+          Session.setCurrentPage("main");
+          setShowDashboard(true);
+          setActiveOverlayPage("dashboard");
+        } else {
+          showDashboardPage();
         }
+        return;
+      }
+
+      // For counselling / enrollment / physical-club / activity-report / etc:
+      // Close exclusive overlays only. Keep-alive tabs stay mounted so switching back is instant.
+      // Replace history when switching tabs; push when opening from Home.
+      setShowActivityTimeReport(false);
+      setShowAdminConfigSetup(false);
+      setShowManualEntry(false);
+      setManualEntryPayload(null);
+      setShowWellnessScore(false);
+      setShowProfilePage(false);
+      enrollmentHistoryPushedRef.current = false;
+
+      const historyPage =
+        targetPage === "wellness-score-report"
+          ? "reports"
+          : targetPage === "wellness-score-setup" ||
+            targetPage === "ai-credits-setup" ||
+            targetPage === "page-access-setup"
+            ? "admin-config-setup"
+            : targetPage;
+      // Soft refetch keys are for intentional remounts / pull-refresh — not tab switches.
+      // Bumping here remounted list state and wiped scroll/search on every tab return.
+
+      navHistoryGuardRef.current.beginOpenPage(historyPage);
+      if (isOnSubPage) {
+        window.history.replaceState({ wvPage: historyPage }, "");
+      } else {
+        window.history.pushState({ wvPage: historyPage }, "");
+      }
+
+      // Keep nav strip scroll/drag responsive: mark the tab active sync, mount
+      // heavy page trees as transitions so Home load work does not block touch.
+      switch (targetPage) {
+        case "counselling":
+          setActiveOverlayPage("counselling");
+          startTransition(() => setShowWellnessCounselling(true));
+          break;
+        case "enrollment":
+          enrollmentHistoryPushedRef.current = true;
+          setActiveOverlayPage("enrollment");
+          startTransition(() => setShowUniversityEnrollment(true));
+          break;
+        case "physical-club":
+          setActiveOverlayPage("physical-club");
+          startTransition(() => setShowNutritionCentersMap(true));
+          break;
+        case "activity-report":
+          // Merged Attendance Report (ActivityReport): education attendance default tab.
+          setActiveOverlayPage("activity-report");
+          startTransition(() => setShowActivityReport(true));
+          break;
+        case "activity-time-report":
+          setActiveOverlayPage("activity-time-report");
+          startTransition(() => setShowActivityTimeReport(true));
+          break;
+        case "testimonials":
+          setActiveOverlayPage("testimonials");
+          startTransition(() => setShowTestimonials(true));
+          break;
+        case "events":
+          if (isFlagEnabled("ff.events")) {
+            setActiveOverlayPage("events");
+            startTransition(() => setShowEvents(true));
+          }
+          break;
+        case "broadcast":
+          if (isFlagEnabled("ff.broadcast")) {
+            setActiveOverlayPage("broadcast");
+            startTransition(() => setShowBroadcast(true));
+          }
+          break;
+        case "create-event":
+          if (isFlagEnabled("ff.create-event")) {
+            const canCreate = canAccessNavPage(
+              navAccessPagesRef.current,
+              "create-event",
+            );
+            setEventsInitialTab(canCreate ? "create" : "events");
+            setActiveOverlayPage("events");
+            startTransition(() => setShowEvents(true));
+          }
+          break;
+        case "event-check-in":
+          if (isFlagEnabled("ff.create-event")) {
+            setCreateEventTab("checkin");
+            setActiveOverlayPage("event-check-in");
+            startTransition(() => setShowCreateEvent(true));
+          }
+          break;
+        case "paid-features":
+          if (isFlagEnabled("ff.coach-portfolio")) {
+            setActiveOverlayPage("paid-features");
+            startTransition(() => setShowPaidFeatures(true));
+          }
+          break;
+        case "map-business":
+          if (isFlagEnabled("ff.gbp-listing")) {
+            setActiveOverlayPage("map-business");
+            startTransition(() => setShowMapBusiness(true));
+          }
+          break;
+        case "repository":
+          if (isFlagEnabled("ff.repository")) {
+            setActiveOverlayPage("repository");
+            startTransition(() => setShowRepository(true));
+          }
+          break;
+        case "reports":
+          if (
+            isFlagEnabled("ff.reports-module") &&
+            canAccessReportsModule(userRole)
+          ) {
+            setReportsDashboardTab(REPORT_DASHBOARD_TABS.IDEAL_WEIGHT);
+            setActiveOverlayPage("reports");
+            startTransition(() => setShowReports(true));
+          }
+          break;
+        case "wellness-score-report":
+          // Legacy history key → Reports Dashboard / Wellness Score tab
+          if (
+            isFlagEnabled("ff.reports-module") &&
+            canAccessReportsModule(userRole)
+          ) {
+            setReportsDashboardTab(REPORT_DASHBOARD_TABS.WELLNESS_SCORE);
+            setShowReports(true);
+            setActiveOverlayPage("reports");
+          }
+          break;
+        case "profile":
+          setShowProfilePage(true);
+          setActiveOverlayPage("profile");
+          break;
+        case "wellness-score":
+          setWellnessScoreSession((n) => n + 1);
+          setShowWellnessScore(true);
+          setActiveOverlayPage("wellness-score");
+          break;
+        case "wellness-score-setup":
+        case "admin-config-setup":
+          if (isAdminLikeRole(userRole)) {
+            setAdminConfigTab(ADMIN_CONFIG_TABS.WELLNESS_SCORE);
+            setShowAdminConfigSetup(true);
+            setActiveOverlayPage("admin-config-setup");
+          }
+          break;
+        case "ai-credits-setup":
+          if (isAdminLikeRole(userRole)) {
+            setAdminConfigTab(ADMIN_CONFIG_TABS.AI_CONFIG);
+            setShowAdminConfigSetup(true);
+            setActiveOverlayPage("admin-config-setup");
+          }
+          break;
+        case "page-access-setup":
+          if (isAdminLikeRole(userRole)) {
+            setAdminConfigTab(ADMIN_CONFIG_TABS.PAGE_ACCESS);
+            setShowAdminConfigSetup(true);
+            setActiveOverlayPage("admin-config-setup");
+          }
+          break;
+        case "manual-entry":
+          setShowManualEntry(true);
+          setActiveOverlayPage("manual-entry");
+          break;
+        default:
+          break;
+      }
       // eslint-disable-next-line react-hooks/exhaustive-deps -- setters/refs stable; showDashboardPage stable
     },
     [showDashboardPage, userRole, bumpTabVisitKey, refreshOnTabFocus, popHistoryToMain],
   );
+
+  const handleBcmCardSaved = useCallback(() => {
+    setHeaderProfileKey((k) => k + 1);
+    setBmrUpdateKey((k) => k + 1);
+  }, []);
 
   const headerNavCallbacks = useMemo(() => ({
     onShowHome: () => navigateTo("home"),
@@ -3370,8 +3390,8 @@ function WellnessValleyApp() {
     onOpenProfile: () => navigateTo("profile"),
   }), [navigateTo]);
 
-  // Warm primary nav chunks (Diary, Activity, Nutrition) during idle time once signed in
-  // so first tab taps open immediately without waiting on a blank Suspense fallback.
+  // Warm nav chunks ASAP once signed in. Do NOT wait for idle — Home data load
+  // steals the main thread and makes late-tab drag/tap feel delayed.
   const primaryNavPrefetchedRef = useRef(false);
   useEffect(() => {
     if (primaryNavPrefetchedRef.current) return undefined;
@@ -3379,13 +3399,7 @@ function WellnessValleyApp() {
       return undefined;
     }
     primaryNavPrefetchedRef.current = true;
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(() => prefetchPrimaryNavPages(), {
-        timeout: 2500,
-      });
-      return () => window.cancelIdleCallback?.(id);
-    }
-    const timer = setTimeout(prefetchPrimaryNavPages, 1200);
+    const timer = setTimeout(prefetchPrimaryNavPages, 0);
     return () => clearTimeout(timer);
   }, [user, isOtpVerified, isUserActive, onboardingHardBlocking]);
 
@@ -5048,21 +5062,14 @@ function WellnessValleyApp() {
     return cancel;
   }, [user?.photoURL, user?.id, user?.UserId, user?.userId, apiBaseUrl]);
 
-  // Keep Manual Entry JS chunk warm while user is on Home (photo → classify stays instant).
+  // Keep Manual Entry JS chunk warm on Home so fast photo → classify does not hit Suspense.
+  // Prefer immediate warm (power users tap Take Photo before idleCallback ~2.5s).
   useEffect(() => {
     if (!user?.id && !user?.email) return undefined;
-    let idleId = null;
     let timeoutId = null;
-    const warm = () => prefetchManualEntryPage();
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(warm, { timeout: 2500 });
-    } else {
-      timeoutId = setTimeout(warm, 400);
-    }
+    prefetchManualEntryPage();
+    timeoutId = setTimeout(() => prefetchManualEntryPage(), 0);
     return () => {
-      if (idleId != null && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
       if (timeoutId != null) clearTimeout(timeoutId);
     };
   }, [user?.id, user?.email]);
@@ -8875,11 +8882,8 @@ function WellnessValleyApp() {
               user={user}
               tabVisitKey={tabVisitKeys.counselling ?? 0}
               refreshKey={bodyParamsRefreshKey}
-              onCardSaved={() => {
-                setHeaderProfileKey((k) => k + 1);
-                setBmrUpdateKey((k) => k + 1);
-              }}
-              onBack={() => navigateTo("home")}
+              onCardSaved={handleBcmCardSaved}
+              onBack={headerNavCallbacks.onShowHome}
             />
           </Suspense>
         </div>
@@ -9049,7 +9053,7 @@ function WellnessValleyApp() {
               }}
               userRole={userRole}
               tabVisitKey={tabVisitKeys.testimonials ?? 0}
-              onBack={() => navigateTo("home")}
+              onBack={headerNavCallbacks.onShowHome}
             />
           </Suspense>
         </div>
@@ -9182,10 +9186,11 @@ function WellnessValleyApp() {
         <Header {...sharedHeaderNavProps} activePage="repository" />
         <div className="ios-scroll-body">
           <Suspense
-            fallback={<LoadingSpinner message="Loading Repository..." />}
+            fallback={<LoadingSpinner message="Loading Library..." />}
           >
             <RepositoryNavPage
               userId={user?.id || user?.UserId || user?.userId || null}
+              allowedPages={navAccessPages}
             />
           </Suspense>
         </div>
@@ -9834,11 +9839,14 @@ function WellnessValleyApp() {
                       {/* Camera — primary CTA opens camera directly; gallery icon for choosing existing photo */}
                       <div className="mt-1.5 flex gap-3">
                         <button
-                          onClick={() =>
+                          onClick={() => {
+                            // Fast path: drop launch cover + warm classify chunk before camera.
+                            setShowLaunchOverlay(false);
+                            prefetchManualEntryPage();
                             fileInputRef.current?.openCamera?.({
                               userInitiated: true,
-                            })
-                          }
+                            });
+                          }}
                           disabled={loading}
                           className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
                           aria-label="Open camera"
@@ -9896,6 +9904,15 @@ function WellnessValleyApp() {
                           navigateTo("events");
                         }}
                       />
+                      {showHomePremiumExpiryWarning ? (
+                        <PremiumExpiryBanner
+                          daysLeft={homePremiumDaysLeft}
+                          expiresAtDisplay={homePremiumExpiresAtDisplay}
+                          userId={homePremiumUserId}
+                          onPremiumCheck={refreshHomePremiumStatus}
+                          allowedPages={navAccessPages}
+                        />
+                      ) : null}
                       <DetoxDayReminder user={user} />
                     </div>
                   </div>

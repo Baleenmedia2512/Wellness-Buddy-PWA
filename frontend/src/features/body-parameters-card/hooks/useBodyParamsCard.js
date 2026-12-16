@@ -595,8 +595,9 @@ export function useBodyParamsCard({
   }, [isOpen, isEditMode, externalVenue]);
 
   // Always resolve numeric team_table UserId via email (user.id may be wrong/non-DB).
+  // Defer until the form is actually opened so BCM tab mount does not contend with nav switches.
   useEffect(() => {
-    if (!user?.email) return undefined;
+    if (!isOpen || !user?.email) return undefined;
 
     let cancelled = false;
     CapacitorHttp.get({
@@ -614,11 +615,11 @@ export function useBodyParamsCard({
       });
 
     return () => { cancelled = true; };
-  }, [user?.email]);
+  }, [isOpen, user?.email]);
 
   // ── Load team members once coachUserId resolves, then fire any pending search ──
   useEffect(() => {
-    if (!coachUserId) return;
+    if (!isOpen || !coachUserId) return undefined;
     let cancelled = false;
     teamHierarchyService.getFlatTeamList(coachUserId)
       .then((members) => {
@@ -648,7 +649,7 @@ export function useBodyParamsCard({
         dismissNetworkFailure();
       });
     return () => { cancelled = true; };
-  }, [coachUserId]);
+  }, [isOpen, coachUserId]);
 
   // ── Derived calculations ──────────────────────────────────────────────────
 

@@ -34,11 +34,11 @@ import {
   buildRepositoryPaginationMeta,
   buildRepositoryStorageKey,
   buildRepositoryUplineDeleteEmail,
-  canUploadRepository,
   evaluateRepositoryDeleteAccess,
   extensionFromFileName,
   isAllowedRepositoryExtension,
   isRepositoryLinkRow,
+  isRepositoryOrgUploader,
   listAllowedExtensions,
   mimeForExtension,
   normalizeAccessRule,
@@ -46,6 +46,7 @@ import {
   normalizeExternalUrl,
   normalizeLinkTitle,
   normalizeRepositoryPagination,
+  normalizeRepositorySuggestQuery,
   positionAllowsAccess,
   toPublicRepositoryFile,
 } from '../domain/repository.rules.js';
@@ -53,8 +54,10 @@ import {
   assertCanDelete,
   assertCanUpload,
   assertCanViewFile,
+  filterOwnerIdsWithVisibleLibrary,
   getUplineUserIdsForOwner,
   loadRepositoryHierarchyContext,
+  resolveRepositoryUploadAccess,
   resolveVisibleOwnerIds,
 } from '../domain/permissions/repository.policy.js';
 
@@ -90,12 +93,14 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
   const userId = validateUserId(rawUserId);
   const person = await loadPerson(userId);
   const usedBytes = await repo.sumBytesForOwner(userId);
+  const uploadAccess = await resolveRepositoryUploadAccess(person.Role, userId);
   return {
     httpStatus: 200,
     body: {
       ok: true,
       data: {
-        canUpload: canUploadRepository(person.Role),
+        canUpload: uploadAccess.canUpload,
+        uploadEligible: uploadAccess.uploadEligible,
         quotaBytes: REPOSITORY_QUOTA_BYTES,
         usedBytes,
         remainingBytes: Math.max(0, REPOSITORY_QUOTA_BYTES - usedBytes),
@@ -103,6 +108,111 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
         accessPresets: ACCESS_PRESETS,
         allowedExtensions: listAllowedExtensions(),
         defaultAccess: { mode: 'min', positionCode: 'ASSOCIATE' },
+      },
+    },
+  };
+}
+
+/**
+ * Autocomplete document names (id + name only). Does not return full list rows.
+ */
+export async function suggestRepositoryFiles({
+  userId: rawUserId,
+  q: rawQ,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const normalized = normalizeRepositorySuggestQuery(rawQ);
+  if (!normalized) {
+    return {
+      httpStatus: 200,
+      body: { ok: true, data: { suggestions: [] } },
+    };
+  }
+
+  const person = await loadPerson(userId);
+  const { ownerIds, seeAll } = await resolveVisibleOwnerIds(userId, {
+    role: person.Role,
+  });
+  const isOrgUploader = isRepositoryOrgUploader(person.Role);
+  const access = {
+    viewerUserId: userId,
+    viewerPositionCode: viewerPosition(person),
+    skipPositionFilter: isOrgUploader,
+  };
+
+  const candidateOwnerIds = seeAll
+    ? await filterOwnerIdsWithVisibleLibrary(await repo.listDistinctOwnerIds())
+    : await filterOwnerIdsWithVisibleLibrary(ownerIds);
+  if (!candidateOwnerIds.length) {
+    return {
+      httpStatus: 200,
+      body: { ok: true, data: { suggestions: [] } },
+    };
+  }
+
+  const rawSuggestions = await repo.suggestNames(candidateOwnerIds, {
+    q: normalized.q,
+    limit: normalized.limit,
+    access,
+  });
+  const suggestions = rawSuggestions.map((row) => ({
+    id: row.id,
+    originalFileName: row.originalFileName,
+  }));
+
+  return {
+    httpStatus: 200,
+    body: { ok: true, data: { suggestions } },
+  };
+}
+
+/**
+ * Load one Library item for open/preview after autocomplete select.
+ */
+export async function getRepositoryFile({
+  userId: rawUserId,
+  fileId: rawFileId,
+}) {
+  assertFeature();
+  const userId = validateUserId(rawUserId);
+  const fileId = Number(rawFileId);
+  if (!Number.isFinite(fileId) || fileId <= 0) {
+    throw new ValidationError(400, 'fileId is required');
+  }
+  const person = await loadPerson(userId);
+  const file = await repo.findById(fileId);
+  await assertCanViewFile({
+    viewerUserId: userId,
+    viewerRole: person.Role,
+    viewerPositionCode: viewerPosition(person),
+    file,
+  });
+
+  let canDelete = false;
+  if (isRepositoryOrgUploader(person.Role)) {
+    canDelete = true;
+  } else {
+    const isOwner = Number(file.ownerUserId) === userId;
+    let uplineUserIds = [];
+    if (!isOwner) {
+      const ctx = await loadRepositoryHierarchyContext(file.ownerUserId);
+      uplineUserIds = getUplineUserIdsForOwner(file.ownerUserId, ctx);
+    }
+    canDelete = evaluateRepositoryDeleteAccess({
+      viewerUserId: userId,
+      ownerUserId: file.ownerUserId,
+      uplineUserIds,
+      viewerRole: person.Role,
+    }).allowed;
+  }
+
+  return {
+    httpStatus: 200,
+    body: {
+      ok: true,
+      data: {
+        file: toPublicRepositoryFile(file, { canDelete }),
       },
     },
   };
@@ -127,11 +237,11 @@ export async function listRepositoryFiles({
 
   const paging = normalizeRepositoryPagination({ page, pageSize, limit, offset });
   const position = viewerPosition(person);
-  const isUploaderRole = canUploadRepository(person.Role);
+  const isOrgUploader = isRepositoryOrgUploader(person.Role);
   const access = {
     viewerUserId: userId,
     viewerPositionCode: position,
-    skipPositionFilter: isUploaderRole,
+    skipPositionFilter: isOrgUploader,
   };
   const listOpts = {
     search,
@@ -142,10 +252,17 @@ export async function listRepositoryFiles({
     access,
   };
 
-  const [rows, total] = await Promise.all([
-    seeAll ? repo.listAll(listOpts) : repo.listByOwnerIds(ownerIds, listOpts),
-    seeAll ? repo.countAll({ search, extension, access }) : repo.countByOwnerIds(ownerIds, { search, extension, access }),
-  ]);
+  // Hide uploads from coaches/uplines who are not Premium/trial today.
+  const visibleOwnerIds = seeAll
+    ? await filterOwnerIdsWithVisibleLibrary(await repo.listDistinctOwnerIds())
+    : await filterOwnerIdsWithVisibleLibrary(ownerIds);
+
+  const [rows, total] = visibleOwnerIds.length === 0
+    ? [[], 0]
+    : await Promise.all([
+      repo.listByOwnerIds(visibleOwnerIds, listOpts),
+      repo.countByOwnerIds(visibleOwnerIds, { search, extension, access }),
+    ]);
 
   const needsUplineLookup = rows.some((row) => Number(row.ownerUserId) !== userId);
   const hierarchyCtx = needsUplineLookup
@@ -155,8 +272,8 @@ export async function listRepositoryFiles({
   const files = [];
   for (const row of rows) {
     const isOwner = Number(row.ownerUserId) === userId;
-    // Defense-in-depth: SQL already applies access for non-uploaders.
-    if (!isOwner && !isUploaderRole) {
+    // Defense-in-depth: SQL already applies access for non-org uploaders.
+    if (!isOwner && !isOrgUploader) {
       if (!positionAllowsAccess(position, {
         accessMode: row.accessMode,
         accessPositionCode: row.accessPositionCode,
@@ -164,13 +281,14 @@ export async function listRepositoryFiles({
         continue;
       }
     }
-    const uplineUserIds = isOwner
+    const uplineUserIds = isOwner || isOrgUploader
       ? []
       : getUplineUserIdsForOwner(row.ownerUserId, hierarchyCtx);
     const { allowed: canDelete } = evaluateRepositoryDeleteAccess({
       viewerUserId: userId,
       ownerUserId: row.ownerUserId,
       uplineUserIds,
+      viewerRole: person.Role,
     });
     files.push(
       toPublicRepositoryFile(row, {
@@ -185,6 +303,7 @@ export async function listRepositoryFiles({
     total,
   });
 
+  const uploadAccess = await resolveRepositoryUploadAccess(person.Role, userId);
   return {
     httpStatus: 200,
     body: {
@@ -192,7 +311,8 @@ export async function listRepositoryFiles({
       data: {
         files,
         pagination,
-        canUpload: isUploaderRole,
+        canUpload: uploadAccess.canUpload,
+        uploadEligible: uploadAccess.uploadEligible,
         usedBytes: await repo.sumBytesForOwner(userId),
         quotaBytes: REPOSITORY_QUOTA_BYTES,
       },
@@ -216,7 +336,7 @@ export async function addRepositoryLink({
   assertFeature();
   const userId = validateUserId(rawUserId);
   const person = await loadPerson(userId);
-  assertCanUpload(person.Role);
+  await assertCanUpload(person.Role, userId);
 
   const normalizedUrl = normalizeExternalUrl(url);
   if (!normalizedUrl.ok) throw new ValidationError(400, normalizedUrl.message);
@@ -282,7 +402,7 @@ export async function uploadRepositoryFile({
       }
       const userId = validateUserId(rawUserId);
       const person = await loadPerson(userId);
-      assertCanUpload(person.Role);
+      await assertCanUpload(person.Role, userId);
 
       if (!file?.filepath) throw new ValidationError(400, 'A file is required');
       const originalName = String(file.originalFilename || file.newFilename || 'file').trim() || 'file';
@@ -402,6 +522,7 @@ export async function uploadRepositoryFile({
     const existing = await repo.findById(fileId);
       const deleteAccess = await assertCanDelete({
         viewerUserId: userId,
+        viewerRole: person.Role,
         file: existing,
       });
 

@@ -25,7 +25,8 @@ import {
 import { dismissNetworkFailure } from '../shared/services/networkNotice.js';
 import { isBcmDeviceContactSaved } from '../features/body-parameters-card/utils/bcmDeviceContact.js';
 
-const PAGE_SIZE = 20;
+/** Keep first BCM paint light — scroll loads the next pages. */
+const PAGE_SIZE = 10;
 
 /** Skeleton placeholder matching the card grid tile. */
 function CardSkeleton() {
@@ -233,14 +234,11 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
   /** Keys currently fetching — prevents duplicate load-more, not remount. */
   const inFlightPagesRef = useRef(new Set());
 
+  // Defer share-image warm until the form/share flow — do not contend with BCM nav open.
   useEffect(() => {
+    if (!isBodyParamsFormOpen && !bodyParamsShareData && !bodyParamsPreCapCard) return;
     preloadBodyParamsShareAssets();
-  }, []);
-
-  useEffect(() => {
-    if (!isBodyParamsFormOpen) return;
-    preloadBodyParamsShareAssets();
-  }, [isBodyParamsFormOpen]);
+  }, [isBodyParamsFormOpen, bodyParamsShareData, bodyParamsPreCapCard]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
@@ -497,7 +495,7 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
       (entries) => {
         if (entries[0]?.isIntersecting) loadMore();
       },
-      { root, rootMargin: '200px', threshold: 0 },
+      { root, rootMargin: '80px', threshold: 0 },
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
@@ -636,7 +634,7 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
 
   if (loading && bodyParamsCards.length === 0 && !error) {
     return (
-      <div className="h-screen bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
+      <div className="absolute inset-0 bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
         <div className="flex-shrink-0 bg-white shadow-sm px-4 py-3">
           <h1 className="text-lg font-bold text-gray-900">Body Composition Metrics</h1>
           <p className="text-xs text-gray-500">Loading...</p>
@@ -653,7 +651,7 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
   }
 
   return (
-    <div className="h-screen bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
+    <div className="absolute inset-0 bg-gradient-to-br from-green-50 to-blue-50 overflow-hidden flex flex-col">
       <div className="flex-shrink-0 bg-white shadow-sm">
         <div className="px-4 py-3">
           <div className="flex items-center justify-between gap-3">
@@ -885,4 +883,4 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
   );
 };
 
-export default WellnessCounsellingCards;
+export default memo(WellnessCounsellingCards);

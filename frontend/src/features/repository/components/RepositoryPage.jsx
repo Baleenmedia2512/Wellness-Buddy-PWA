@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   RefreshCw,
-  Search,
   Trash2,
   Download,
   Eye,
@@ -17,15 +16,19 @@ import FileAttachmentPreview from '../../../shared/components/FileAttachmentPrev
 import FullscreenProfilePhotoViewer from '../../../shared/components/FullscreenProfilePhotoViewer';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import { setVisibilityAwareInterval } from '../../../shared/utils/visibilityAwareInterval';
+import ReportAccessBanner from '../../reports/components/ReportAccessBanner';
+import useReportAccess from '../../reports/hooks/useReportAccess';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
   REPOSITORY_FLAG,
+  REPOSITORY_SUGGEST_DEBOUNCE_MS,
   SORT_OPTIONS,
   formatBytes,
   formatShortDate,
   hasRepositoryListChanged,
   isRepositoryLink,
+  matchRepositoryNameSuggestions,
   mergeUploadedRepositoryFile,
   previewKindForExtension,
   removeDeletedRepositoryFile,
@@ -35,20 +38,22 @@ import {
   addRepositoryLink,
   deleteRepositoryFile,
   downloadRepositoryFile,
+  fetchRepositoryItem,
   fetchRepositoryList,
   fetchRepositoryMeta,
   fetchRepositoryPreview,
+  fetchRepositorySuggestions,
   openRepositoryExternalUrl,
   repositoryStreamUrl,
   uploadRepositoryFile,
 } from '../services/repositoryApi';
+import RepositorySearchAutocomplete from './RepositorySearchAutocomplete';
 import RepositoryUploadSheet from './RepositoryUploadSheet';
 import RepositoryPreviewModal from './RepositoryPreviewModal';
 
 const REPO_SYNC_CHANNEL = 'wv-repository-sync';
 /** Slower poll under multi-user load; still refreshes on focus / BroadcastChannel. */
 const REPO_REALTIME_POLL_MS = 20000;
-const SEARCH_DEBOUNCE_MS = 300;
 
 function notifyRepositoryChanged() {
   if (typeof BroadcastChannel === 'undefined') return;
@@ -61,14 +66,17 @@ function notifyRepositoryChanged() {
   }
 }
 
-export default function RepositoryPage({ userId }) {
+export default function RepositoryPage({ userId, allowedPages = null }) {
   const [files, setFiles] = useState([]);
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [extension, setExtension] = useState('');
   const [sort, setSort] = useState('newest');
   const [page, setPage] = useState(1);
@@ -82,6 +90,7 @@ export default function RepositoryPage({ userId }) {
     hasPreviousPage: false,
   });
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [uploadGateOpen, setUploadGateOpen] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [previewFile, setPreviewFile] = useState(null);
@@ -89,6 +98,9 @@ export default function RepositoryPage({ userId }) {
   const [downloadingId, setDownloadingId] = useState(null);
   const [downloadNotice, setDownloadNotice] = useState(null);
   const [syncNotice, setSyncNotice] = useState('');
+  const [focusedFileId, setFocusedFileId] = useState(null);
+  /** After autocomplete select: list shows only this file until search is cleared. */
+  const [selectedOnlyFile, setSelectedOnlyFile] = useState(null);
 
   const filesRef = useRef([]);
   filesRef.current = files;
@@ -97,16 +109,78 @@ export default function RepositoryPage({ userId }) {
   const hasLoadedOnceRef = useRef(false);
   const requestSeqRef = useRef(0);
   const syncInFlightRef = useRef(false);
+  const suggestRequestIdRef = useRef(0);
+  const suppressSuggestRef = useRef(false);
+  const searchInputRef = useRef(null);
+  const fileCardRefs = useRef(new Map());
 
   const canUpload = Boolean(meta?.canUpload);
+  const uploadEligible = Boolean(meta?.uploadEligible ?? meta?.canUpload);
+  const trialEnabled = isFlagEnabled('ff.report-trial');
+  const needsUploadEntitlement = trialEnabled && uploadEligible && !canUpload;
+  const reportAccess = useReportAccess(
+    needsUploadEntitlement || uploadGateOpen ? userId : null,
+  );
 
+  const visibleFiles = selectedOnlyFile ? [selectedOnlyFile] : files;
+  const selectionActive = Boolean(selectedOnlyFile);
+
+  // Debounced name-only autocomplete — does not reload the document list.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+    const q = searchInput.trim();
+    if (suppressSuggestRef.current) {
+      suppressSuggestRef.current = false;
+      setSuggestLoading(false);
+      return undefined;
+    }
+    // While a single selected document is pinned, do not keep suggesting.
+    if (selectedOnlyFile) {
+      setSuggestions([]);
+      setSuggestLoading(false);
+      setHighlightedIndex(-1);
+      setSuggestOpen(false);
+      return undefined;
+    }
+    if (userId == null || !q) {
+      setSuggestions([]);
+      setSuggestLoading(false);
+      setHighlightedIndex(-1);
+      return undefined;
+    }
+
+    // Instant matches from the already-loaded page (e.g. CLEANSING for "CL").
+    const localRows = matchRepositoryNameSuggestions(filesRef.current, q);
+    setSuggestions(localRows);
+    setHighlightedIndex(localRows.length > 0 ? 0 : -1);
+    setSuggestOpen(true);
+    setSuggestLoading(true);
+
+    const requestId = ++suggestRequestIdRef.current;
+    const timer = setTimeout(async () => {
+      try {
+        const rows = await fetchRepositorySuggestions(userId, q);
+        if (requestId !== suggestRequestIdRef.current) return;
+        // Prefer server rows; keep local matches if the API returned nothing
+        // but we already see name hits on the current page.
+        const next = rows.length > 0 ? rows : localRows;
+        setSuggestions(next);
+        setHighlightedIndex(next.length > 0 ? 0 : -1);
+        setSuggestOpen(true);
+      } catch {
+        if (requestId !== suggestRequestIdRef.current) return;
+        setSuggestions(localRows);
+        setHighlightedIndex(localRows.length > 0 ? 0 : -1);
+      } finally {
+        if (requestId === suggestRequestIdRef.current) {
+          setSuggestLoading(false);
+        }
+      }
+    }, REPOSITORY_SUGGEST_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [userId, searchInput, selectedOnlyFile]);
 
   const load = useCallback(async ({ silent = false, manual = false } = {}) => {
     if (userId == null) return;
@@ -125,7 +199,6 @@ export default function RepositoryPage({ userId }) {
 
     try {
       const listPromise = fetchRepositoryList(userId, {
-        search,
         extension,
         sort,
         page,
@@ -150,6 +223,7 @@ export default function RepositoryPage({ userId }) {
           || nextMeta?.usedBytes !== metaRef.current?.usedBytes
           || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
           || nextMeta?.canUpload !== metaRef.current?.canUpload
+          || nextMeta?.uploadEligible !== metaRef.current?.uploadEligible
         ) {
           setMeta(nextMeta);
         }
@@ -160,6 +234,7 @@ export default function RepositoryPage({ userId }) {
             usedBytes: listRes.data.usedBytes,
             quotaBytes: listRes.data.quotaBytes ?? prev.quotaBytes,
             canUpload: listRes.data.canUpload ?? prev.canUpload,
+            uploadEligible: listRes.data.uploadEligible ?? prev.uploadEligible,
           }
           : prev));
       }
@@ -185,7 +260,7 @@ export default function RepositoryPage({ userId }) {
     } catch (err) {
       if (seq !== requestSeqRef.current) return;
       if (!silent) {
-        setError(err?.message || 'Could not load Repository');
+        setError(err?.message || 'Could not load Library');
         setFiles([]);
       }
     } finally {
@@ -195,7 +270,7 @@ export default function RepositoryPage({ userId }) {
         if (!silent) setLoading(false);
       }
     }
-  }, [userId, search, extension, sort, page, pageSize]);
+  }, [userId, extension, sort, page, pageSize]);
 
   useEffect(() => {
     hasLoadedOnceRef.current = false;
@@ -254,10 +329,67 @@ export default function RepositoryPage({ userId }) {
     return () => clearTimeout(timer);
   }, [syncNotice]);
 
+  const openUploadSheet = useCallback(() => {
+    setUploadError('');
+    setUploadGateOpen(false);
+    setSheetOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!uploadGateOpen) return undefined;
+    if (canUpload) {
+      openUploadSheet();
+      return undefined;
+    }
+    if (!reportAccess.loaded) return undefined;
+    if (reportAccess.access !== 'trial' && reportAccess.access !== 'premium') return undefined;
+    let cancelled = false;
+    (async () => {
+      await load({ silent: true });
+      if (!cancelled) openUploadSheet();
+    })();
+    return () => { cancelled = true; };
+  }, [
+    uploadGateOpen,
+    canUpload,
+    reportAccess.loaded,
+    reportAccess.access,
+    openUploadSheet,
+    load,
+  ]);
+
   const handleRefresh = () => {
     if (loading || refreshing) return;
     setSyncNotice('');
     void load({ manual: true });
+  };
+
+  const handleAddPress = () => {
+    if (canUpload) {
+      openUploadSheet();
+      return;
+    }
+    if (uploadEligible) {
+      setUploadGateOpen(true);
+    }
+  };
+
+  const handleStartUploadTrial = async () => {
+    const access = await reportAccess.startTrial();
+    if (access?.access === 'trial' || access?.access === 'premium') {
+      await load({ silent: true });
+      openUploadSheet();
+    }
+  };
+
+  const handleUploadPremiumCheck = async () => {
+    const next = await reportAccess.refresh();
+    const premium = next?.access === 'premium';
+    if (premium || next?.access === 'trial') {
+      await load({ silent: true });
+      openUploadSheet();
+    }
+    return premium;
   };
 
   const availableTypes = useMemo(() => {
@@ -298,7 +430,7 @@ export default function RepositoryPage({ userId }) {
       if (uploadedFile && page === 1 && sort === 'newest') {
         setFiles((prev) => mergeUploadedRepositoryFile(prev, uploadedFile, {
           sort,
-          search,
+          search: '',
           extension,
         }).slice(0, pageSize));
       }
@@ -332,6 +464,21 @@ export default function RepositoryPage({ userId }) {
     }
   };
 
+  const clearSuggestUi = useCallback(() => {
+    setSuggestOpen(false);
+    setHighlightedIndex(-1);
+    setSuggestions([]);
+  }, []);
+
+  const clearDocumentSelection = useCallback(() => {
+    setSelectedOnlyFile(null);
+    setFocusedFileId(null);
+    setSearchInput('');
+    setSuggestOpen(false);
+    setHighlightedIndex(-1);
+    setSuggestions([]);
+  }, []);
+
   const handleDelete = async (file) => {
     if (!file?.canDelete) return;
     const ok = window.confirm(`Delete "${file.originalFileName}"? This cannot be undone.`);
@@ -340,6 +487,9 @@ export default function RepositoryPage({ userId }) {
       const res = await deleteRepositoryFile({ userId, fileId: file.id });
       const remaining = removeDeletedRepositoryFile(files, file.id);
       setFiles(remaining);
+      if (selectedOnlyFile && Number(selectedOnlyFile.id) === Number(file.id)) {
+        clearDocumentSelection();
+      }
       if (res?.data?.usedBytes != null) {
         setMeta((prev) => (prev ? { ...prev, usedBytes: res.data.usedBytes } : prev));
       }
@@ -380,11 +530,135 @@ export default function RepositoryPage({ userId }) {
     }
   };
 
+  const blurSearchInput = useCallback(() => {
+    try {
+      searchInputRef.current?.blur();
+      if (typeof document !== 'undefined' && document.activeElement?.blur) {
+        document.activeElement.blur();
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const scrollFileIntoView = useCallback((fileId) => {
+    const id = Number(fileId);
+    if (!Number.isFinite(id)) return;
+    const node = fileCardRefs.current.get(id);
+    if (!node?.scrollIntoView) return;
+    window.setTimeout(() => {
+      try {
+        node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch {
+        node.scrollIntoView();
+      }
+    }, 50);
+  }, []);
+
+  const openSelectedFile = async (file) => {
+    if (!file) return;
+    blurSearchInput();
+    setFocusedFileId(Number(file.id) || null);
+    scrollFileIntoView(file.id);
+    if (isRepositoryLink(file)) {
+      await handleOpenLink(file);
+      return;
+    }
+    const kind = previewKindForExtension(file.extension, file.mimeType);
+    const streamUrl = repositoryStreamUrl({ userId, fileId: file.id, inline: true });
+    if (kind === 'image') {
+      setLightboxImage({ file, src: streamUrl });
+      return;
+    }
+    if (kind) {
+      setPreviewFile(file);
+      return;
+    }
+    await handleDownload(file);
+  };
+
+  const handleSelectSuggestion = async (suggestion) => {
+    if (!suggestion?.id || userId == null) return;
+    suggestRequestIdRef.current += 1;
+    suppressSuggestRef.current = true;
+    clearSuggestUi();
+    blurSearchInput();
+    setSuggestLoading(true);
+    setError('');
+    try {
+      const fromList = filesRef.current.find((f) => Number(f.id) === Number(suggestion.id));
+      const file = fromList || await fetchRepositoryItem(userId, suggestion.id);
+      if (!file) {
+        setSearchInput(suggestion.originalFileName || '');
+        setError('Document not found');
+        return;
+      }
+      // Pin only this document in the list; open preview.
+      setSelectedOnlyFile(file);
+      setSearchInput(file.originalFileName || suggestion.originalFileName || '');
+      await openSelectedFile(file);
+    } catch (err) {
+      setSearchInput(suggestion.originalFileName || '');
+      setError(err?.message || 'Could not open document');
+    } finally {
+      setSuggestLoading(false);
+    }
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (selectionActive) {
+        clearDocumentSelection();
+        return;
+      }
+      clearSuggestUi();
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (suggestOpen && suggestions.length > 0) {
+        const selected = suggestions[highlightedIndex] || suggestions[0];
+        if (selected) void handleSelectSuggestion(selected);
+        return;
+      }
+      // Keyboard "search" with dropdown closed: open exact / best name match from loaded files.
+      const q = searchInput.trim().toLowerCase();
+      if (!q) return;
+      const exact = filesRef.current.find(
+        (f) => String(f.originalFileName || '').trim().toLowerCase() === q,
+      );
+      const partial = exact || filesRef.current.find(
+        (f) => String(f.originalFileName || '').toLowerCase().includes(q),
+      );
+      if (partial) {
+        setSelectedOnlyFile(partial);
+        setSearchInput(partial.originalFileName || '');
+        clearSuggestUi();
+        void openSelectedFile(partial);
+      }
+      return;
+    }
+
+    if (!suggestOpen || suggestions.length === 0) return;
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setHighlightedIndex((prev) => (prev + 1) % suggestions.length);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setHighlightedIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    }
+  };
+
   if (!isFlagEnabled(REPOSITORY_FLAG)) {
     return (
       <div className="mx-auto max-w-lg px-4 py-6">
         <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Repository is not available right now.
+          Library is not available right now.
         </p>
       </div>
     );
@@ -394,7 +668,7 @@ export default function RepositoryPage({ userId }) {
     return (
       <div className="mx-auto max-w-lg px-4 py-6">
         <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Sign in to open Repository.
+          Sign in to open Library.
         </p>
       </div>
     );
@@ -404,7 +678,7 @@ export default function RepositoryPage({ userId }) {
     <div className="mx-auto max-w-2xl px-3 pb-24 pt-3">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Repository</h1>
+          <h1 className="text-xl font-semibold text-slate-900">Library</h1>
           {meta ? (
             <p className="mt-1 text-xs text-teal-800">
               Your space: {formatBytes(meta.usedBytes)} / {formatBytes(meta.quotaBytes)}
@@ -421,13 +695,10 @@ export default function RepositoryPage({ userId }) {
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </TouchFeedbackButton>
-          {canUpload ? (
+          {uploadEligible ? (
             <button
               type="button"
-              onClick={() => {
-                setUploadError('');
-                setSheetOpen(true);
-              }}
+              onClick={handleAddPress}
               className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-teal-700 text-white shadow-md"
               aria-label="Add file or link"
             >
@@ -444,15 +715,41 @@ export default function RepositoryPage({ userId }) {
       ) : null}
 
       <div className="mb-3 space-y-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search name, description, person"
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-teal-400"
-          />
-        </div>
+        <RepositorySearchAutocomplete
+          inputRef={searchInputRef}
+          value={searchInput}
+          onChange={(next) => {
+            setSearchInput(next);
+            setFocusedFileId(null);
+            // Typing again leaves single-document mode and restores full list.
+            if (selectedOnlyFile) {
+              setSelectedOnlyFile(null);
+            }
+            setSuggestOpen(true);
+          }}
+          suggestions={suggestions}
+          loading={suggestLoading}
+          isOpen={suggestOpen && !selectionActive}
+          onOpenChange={setSuggestOpen}
+          highlightedIndex={highlightedIndex}
+          onHighlightChange={setHighlightedIndex}
+          onSelectSuggestion={handleSelectSuggestion}
+          onKeyDown={handleSearchKeyDown}
+        />
+        {selectionActive ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-100 bg-teal-50 px-3 py-2">
+            <p className="min-w-0 truncate text-xs font-medium text-teal-900">
+              Showing selected document only
+            </p>
+            <button
+              type="button"
+              onClick={clearDocumentSelection}
+              className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 shadow-sm ring-1 ring-teal-200"
+            >
+              Show all
+            </button>
+          </div>
+        ) : null}
         <div className="flex gap-2">
           <select
             value={extension}
@@ -508,22 +805,33 @@ export default function RepositoryPage({ userId }) {
         </p>
       ) : null}
 
-      {loading ? (
+      {loading && !selectionActive ? (
         <p className="py-10 text-center text-sm text-slate-500">Loading files…</p>
-      ) : files.length === 0 ? (
+      ) : visibleFiles.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center text-sm text-slate-500">
           No files or links yet.
         </p>
       ) : (
         <div className="space-y-3">
-          {files.map((file) => {
+          {visibleFiles.map((file) => {
             const subtitle = `${formatShortDate(file.createdAt)} · ${file.ownerName || `User ${file.ownerUserId}`}`;
+            const isFocused = Number(focusedFileId) === Number(file.id);
+            const focusClass = isFocused
+              ? 'ring-2 ring-teal-500 border-teal-400'
+              : 'border-slate-200';
+            const setCardRef = (node) => {
+              const id = Number(file.id);
+              if (!Number.isFinite(id)) return;
+              if (node) fileCardRefs.current.set(id, node);
+              else fileCardRefs.current.delete(id);
+            };
 
             if (isRepositoryLink(file)) {
               const host = repositoryLinkHost(file.externalUrl);
               return (
                 <article
                   key={file.id}
+                  ref={setCardRef}
                   role="button"
                   tabIndex={0}
                   onClick={() => handleOpenLink(file)}
@@ -533,7 +841,7 @@ export default function RepositoryPage({ userId }) {
                       handleOpenLink(file);
                     }
                   }}
-                  className="cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-colors hover:border-teal-200 hover:bg-teal-50/30 active:bg-teal-50/50"
+                  className={`cursor-pointer overflow-hidden rounded-2xl border bg-white shadow-sm transition-colors hover:border-teal-200 hover:bg-teal-50/30 active:bg-teal-50/50 ${focusClass}`}
                   aria-label={`Open link ${file.originalFileName || host || ''}`.trim()}
                 >
                   <div className="flex items-start gap-3 px-4 pt-4">
@@ -604,71 +912,76 @@ export default function RepositoryPage({ userId }) {
             };
 
             return (
-              <FileAttachmentPreview
+              <div
                 key={file.id}
-                file={file}
-                cacheKey={`repo-${userId}-${file.id}-${file.fileSizeBytes || 0}`}
-                streamUrl={streamUrl}
-                metaSubtitle={subtitle}
-                fetchPreviewBytes={(meta) =>
-                  fetchRepositoryPreview({
-                    userId,
-                    fileId: file.id,
-                    kind: meta.category === 'spreadsheet' ? 'sheet' : meta.category,
-                    extension: meta.extension,
-                  })
-                }
-                onOpen={handleOpenAttachment}
-                onDownload={handleDownload}
-                actions={
-                  <>
-                    {canPreview ? (
+                ref={setCardRef}
+                className={`rounded-2xl ${isFocused ? 'ring-2 ring-teal-500' : ''}`}
+              >
+                <FileAttachmentPreview
+                  file={file}
+                  cacheKey={`repo-${userId}-${file.id}-${file.fileSizeBytes || 0}`}
+                  streamUrl={streamUrl}
+                  metaSubtitle={subtitle}
+                  fetchPreviewBytes={(meta) =>
+                    fetchRepositoryPreview({
+                      userId,
+                      fileId: file.id,
+                      kind: meta.category === 'spreadsheet' ? 'sheet' : meta.category,
+                      extension: meta.extension,
+                    })
+                  }
+                  onOpen={handleOpenAttachment}
+                  onDownload={handleDownload}
+                  actions={
+                    <>
+                      {canPreview ? (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAttachment(file, {
+                            category: previewKindForExtension(file.extension, file.mimeType),
+                          })}
+                          title="View"
+                          aria-label="View"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                        >
+                          <Eye className="h-5 w-5" strokeWidth={2.25} />
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        onClick={() => handleOpenAttachment(file, {
-                          category: previewKindForExtension(file.extension, file.mimeType),
-                        })}
-                        title="View"
-                        aria-label="View"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+                        disabled={downloadingId === file.id}
+                        onClick={() => handleDownload(file)}
+                        title={downloadingId === file.id ? 'Downloading…' : 'Download'}
+                        aria-label={downloadingId === file.id ? 'Downloading' : 'Download'}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 shadow-sm hover:bg-teal-100 disabled:opacity-60"
                       >
-                        <Eye className="h-5 w-5" strokeWidth={2.25} />
+                        {downloadingId === file.id ? (
+                          <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.25} />
+                        ) : (
+                          <Download className="h-5 w-5" strokeWidth={2.25} />
+                        )}
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={downloadingId === file.id}
-                      onClick={() => handleDownload(file)}
-                      title={downloadingId === file.id ? 'Downloading…' : 'Download'}
-                      aria-label={downloadingId === file.id ? 'Downloading' : 'Download'}
-                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-teal-200 bg-teal-50 text-teal-800 shadow-sm hover:bg-teal-100 disabled:opacity-60"
-                    >
-                      {downloadingId === file.id ? (
-                        <Loader2 className="h-5 w-5 animate-spin" strokeWidth={2.25} />
-                      ) : (
-                        <Download className="h-5 w-5" strokeWidth={2.25} />
-                      )}
-                    </button>
-                    {file.canDelete ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(file)}
-                        title="Delete"
-                        aria-label="Delete"
-                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 shadow-sm hover:bg-red-100"
-                      >
-                        <Trash2 className="h-5 w-5" strokeWidth={2.25} />
-                      </button>
-                    ) : null}
-                  </>
-                }
-              />
+                      {file.canDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(file)}
+                          title="Delete"
+                          aria-label="Delete"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-red-200 bg-red-50 text-red-700 shadow-sm hover:bg-red-100"
+                        >
+                          <Trash2 className="h-5 w-5" strokeWidth={2.25} />
+                        </button>
+                      ) : null}
+                    </>
+                  }
+                />
+              </div>
             );
           })}
         </div>
       )}
 
-      {!loading && pagination.total > 0 ? (
+      {!loading && !selectionActive && pagination.total > 0 ? (
         <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5">
           <p className="text-xs text-slate-600">
             {(() => {
@@ -736,6 +1049,33 @@ export default function RepositoryPage({ userId }) {
         onClose={() => !uploadBusy && setSheetOpen(false)}
         onSubmit={handleUpload}
       />
+
+      {uploadGateOpen && !canUpload ? (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-6">
+          <div className="w-full max-w-sm">
+            {reportAccess.loaded ? (
+              <ReportAccessBanner
+                centered
+                featureName="Library"
+                access={reportAccess.access}
+                daysLeft={reportAccess.daysLeft}
+                error={reportAccess.error}
+                starting={reportAccess.starting}
+                onStartTrial={handleStartUploadTrial}
+                onRetry={reportAccess.refresh}
+                userId={userId}
+                allowedPages={allowedPages}
+                onPremiumCheck={handleUploadPremiumCheck}
+                onLeave={() => setUploadGateOpen(false)}
+              />
+            ) : (
+              <p className="rounded-2xl bg-white px-4 py-6 text-center text-sm text-slate-600 shadow-xl">
+                Loading…
+              </p>
+            )}
+          </div>
+        </div>
+      ) : null}
 
       <RepositoryPreviewModal
         file={previewFile}

@@ -25,6 +25,7 @@ import {
   validateShareBlob,
   validateShareDataUrl,
 } from './shareCaptureGuards.js';
+import { isCallablePhone, whatsAppPhoneDigits } from '../domain/phoneContact.js';
 
 // Export local bindings (not `export { … } from`) so CRA/webpack harmony
 // export analysis always lists these names on this module.
@@ -566,13 +567,18 @@ export const precaptureShareImage = (element, options = {}) => {
  * WhatsApp surfaces as a normal close).
  *
  * @param {string} text  - The message to pre-fill in WhatsApp (typically just the share URL).
+ * @param {string} [phone] - Optional member phone; opens that chat when present.
  */
-export const shareTextViaWhatsApp = async (text) => {
-  const encoded = encodeURIComponent(text);
+export const shareTextViaWhatsApp = async (text, phone = null) => {
+  const encoded = encodeURIComponent(text || '');
+  const phoneDigits = isCallablePhone(phone) ? (whatsAppPhoneDigits(phone) || '') : '';
 
   if (Capacitor.isNativePlatform()) {
     try {
-      const { completed } = await App.openUrl({ url: `whatsapp://send?text=${encoded}` });
+      const nativeUrl = phoneDigits
+        ? `whatsapp://send?phone=${phoneDigits}&text=${encoded}`
+        : `whatsapp://send?text=${encoded}`;
+      const { completed } = await App.openUrl({ url: nativeUrl });
       if (completed) return true;
       // WhatsApp not installed — fall back to system share sheet.
     } catch {
@@ -588,8 +594,11 @@ export const shareTextViaWhatsApp = async (text) => {
     }
   }
 
-  // Web fallback
-  window.open(`https://wa.me/?text=${encoded}`, '_blank');
+  // Web fallback — open the member chat when we have a phone.
+  const webUrl = phoneDigits
+    ? `https://wa.me/${phoneDigits}?text=${encoded}`
+    : `https://wa.me/?text=${encoded}`;
+  window.open(webUrl, '_blank');
   return true;
 };
 
@@ -598,6 +607,7 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
     title = "Wellness Valley",
     text = "",
     fileName = `wellness-valley-${Date.now()}.jpg`,
+    phoneNumber = null,
   } = options;
 
   if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
@@ -621,13 +631,18 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
         await copyAndroidShareCaptionBackup(caption);
         if (typeof WhatsAppShare.shareToWhatsApp === "function") {
           try {
-            await WhatsAppShare.shareToWhatsApp({
+            const waPayload = {
               base64Data: dataUrl,
               fileName,
               text: caption,
               mimeType,
+            };
+            const phone = String(phoneNumber || "").trim();
+            if (phone) waPayload.phoneNumber = phone;
+            await WhatsAppShare.shareToWhatsApp(waPayload);
+            debugLog("✅ [CapacitorShare] WhatsApp direct share with caption", {
+              hasPhone: Boolean(phone),
             });
-            debugLog("✅ [CapacitorShare] WhatsApp direct share with caption");
             return { ok: true, dismissed: false };
           } catch (waErr) {
             if (isCanceled(waErr)) {
@@ -709,21 +724,28 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
     }
   }
 
-  // ── WEB (navigator.share with file) ──────────────────────────────────
+  // ── WEB (navigator.share with file, else download + WhatsApp fallback) ──
   // Manual Log / classify: attach the photo (same caption style as native WA).
   // Do not gate on canShare({ files }) — mobile Chrome often returns false
   // even when file share works, which used to drop the image and send text only.
   // Share the file FIRST (gesture-sensitive); clipboard caption is best-effort.
-  try {
-    if (!navigator.share) {
-      return { ok: false, error: new Error("Web Share API not available") };
-    }
+  const webShareDownloadFallback = async (blob, caption) => {
+    if (caption) void copyWebShareCaptionBackup(caption);
+    await downloadImage(blob, fileName);
+    openWhatsAppFallback();
+    return { ok: true, dismissed: false };
+  };
 
+  try {
     const file = dataUrlToShareFile(dataUrl, fileName);
     if (!file) {
       return { ok: false, error: new Error("could not build share file") };
     }
     const caption = String(text || "").trim();
+
+    if (!navigator.share) {
+      return await webShareDownloadFallback(file, caption);
+    }
 
     try {
       await navigator.share(
@@ -737,14 +759,33 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
       if (isCanceled(mixErr)) {
         return { ok: true, dismissed: true };
       }
-      // files+text is NotAllowed on some mobile browsers — retry image only.
-      debugLog(
-        "⚠️ [CapacitorShare] web files+text failed, retrying files only:",
-        mixErr?.name || mixErr?.message,
-      );
-      await navigator.share({ title, files: [file] });
-      if (caption) void copyWebShareCaptionBackup(caption);
-      return { ok: true, dismissed: false };
+      if (mixErr?.name === "NotAllowedError" || mixErr?.name === "TypeError" || mixErr?.name === "DataError") {
+        // files+text can be rejected by iOS/Android web browsers even inside gesture;
+        // try files-only once when caption was attached, otherwise fall back to download.
+        if (caption) {
+          try {
+            debugLog(
+              "⚠️ [CapacitorShare] web files+text failed, retrying files only:",
+              mixErr?.name || mixErr?.message,
+            );
+            await navigator.share({ title, files: [file] });
+            void copyWebShareCaptionBackup(caption);
+            return { ok: true, dismissed: false };
+          } catch (filesOnlyErr) {
+            if (isCanceled(filesOnlyErr)) {
+              return { ok: true, dismissed: true };
+            }
+            if (filesOnlyErr?.name === "NotAllowedError" || filesOnlyErr?.name === "TypeError" || filesOnlyErr?.name === "DataError") {
+              debugLog("⚠️ [CapacitorShare] web files-only blocked — falling back to download + WhatsApp");
+              return await webShareDownloadFallback(file, caption);
+            }
+            throw filesOnlyErr;
+          }
+        }
+        debugLog("⚠️ [CapacitorShare] web share blocked — falling back to download + WhatsApp");
+        return await webShareDownloadFallback(file, caption);
+      }
+      throw mixErr;
     }
   } catch (err) {
     if (isCanceled(err)) {
@@ -769,6 +810,7 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
     title = "Wellness Valley",
     text = "",
     fileName = "wellness-valley.jpg",
+    onWebGestureExpired = null,
   } = options;
 
   const dataUrlCheck = validateShareDataUrl(dataUrl);
@@ -869,6 +911,14 @@ export const shareCachedDataUrl = async (dataUrl, options = {}) => {
         webErr?.message?.toLowerCase().includes("cancel");
       if (isCanceled) {
         debugLog("ℹ️ User cancelled web share");
+        return true;
+      }
+      if (
+        webErr?.name === "NotAllowedError"
+        && typeof onWebGestureExpired === "function"
+      ) {
+        debugLog("⚠️ Web share user gesture expired — delegating to ready prompt");
+        onWebGestureExpired();
         return true;
       }
       console.warn("⚠️ Cached web share failed, falling back to blob pipeline:", webErr);
@@ -1441,6 +1491,17 @@ const shareNative = async (
   }
 };
 
+const openWhatsAppFallback = () => {
+  try {
+    const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(
+      typeof navigator !== "undefined" ? navigator.userAgent : "",
+    );
+    window.open(isMobile ? "whatsapp://send" : "https://web.whatsapp.com", "_blank");
+  } catch {
+    /* ignore blocked popup */
+  }
+};
+
 /**
  * Download image as a file
  * @param {Blob} blob - Image blob to download
@@ -1490,15 +1551,6 @@ const shareWithRetryAndFallback = async (blob, options) => {
   if (!blobCheck.ok) {
     throw new Error(`Cannot share invalid image (${blobCheck.reason})`);
   }
-
-  const openWhatsAppFallback = () => {
-    try {
-      const isMobile = /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(
-        typeof navigator !== "undefined" ? navigator.userAgent : ""
-      );
-      window.open(isMobile ? "whatsapp://send" : "https://web.whatsapp.com", "_blank");
-    } catch {}
-  };
 
   // Check if Web Share API exists at all
   if (!navigator.share) {

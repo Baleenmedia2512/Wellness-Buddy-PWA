@@ -74,33 +74,42 @@
 
 export const APP_VERSION = {
   // Current version number (displayed to users)
-  // App Store marketing for this iOS release is 3.5.8; X-App-Version matches.
-  VERSION: '3.6.0',
+  // App Store marketing for this iOS release is 3.6.1; X-App-Version matches.
+  VERSION: '3.6.1',
 
   // Version code (for Android builds - must match build.gradle)
   // Also used as CFBundleVersion for iOS builds - must match Info.plist
   // NOTE: versionCode must never decrease for Play Store compatibility.
-  VERSION_CODE: 91,
+  VERSION_CODE: 94,
 
   // iOS build number (CFBundleVersion in Info.plist) - must match Info.plist / pbxproj
-  // Must be > last App Store upload (3.5.8 build 94). 91/92 were prior local builds.
-  IOS_BUILD_NUMBER: 95,
+  // Must be > last App Store upload (3.6.1 build 97).
+  IOS_BUILD_NUMBER: 98,
 
   // Release name (for Play Store / App Store)
-  RELEASE_NAME: 'Version 3.6.0',
+  RELEASE_NAME: 'Version 3.6.1',
 
   // Build date
-  BUILD_DATE: '2026-12-07',
+  BUILD_DATE: '2026-12-14',
 
   // Platform release notes..
   PLATFORMS: {
-    ANDROID: { versionCode: 91, versionName: '3.6.0' },
-    IOS: { buildNumber: 94, versionName: '3.6.0' },
+    ANDROID: { versionCode: 94, versionName: '3.6.1' },
+    IOS: { buildNumber: 98, versionName: '3.6.1' },
   },
 };
 
 /**
  * 📋 CHANGE LOG
+ *
+ * Version 3.6.1 (Code 94 / iOS build 98) - 2026-12-14 [iOS]
+ *   🔢 iOS build bump 97 → 98 (marketing version stays 3.6.1)
+ *
+ * Version 3.6.1 (Code 94 / iOS build 97) - 2026-12-14 [ANDROID + iOS]
+ *   🔢 Patch version bump — Android + iOS marketing version 3.6.1
+ *
+ * Version 3.6.0 (iOS build 96) - 2026-12-13 [iOS]
+ *   🍎 App Store marketing version 3.6.0 build 96
  *
  * Version 3.5.9 (iOS build 95) - 2026-12-07 [iOS App Store Transporter]
  *   🍎 App Store release — version 3.5.9 build 95
@@ -548,6 +557,36 @@ export const APP_VERSION = {
 export const getVersionString = () => {
   return `v ${APP_VERSION.VERSION}`;
 };
+
+/**
+ * Resolve version & build number for `'android' | 'ios' | 'web'`.
+ * Falls back to `APP_VERSION.VERSION` / `VERSION_CODE` when a platform entry is unset.
+ *
+ * @param {string|null|undefined} platform
+ * @returns {{ version: string, versionCode: number }}
+ */
+export function getAppVersionForPlatform(platform) {
+  const p = String(platform || '').trim().toLowerCase();
+  if (p === 'android') {
+    return {
+      version: APP_VERSION.PLATFORMS?.ANDROID?.versionName || APP_VERSION.VERSION,
+      versionCode: APP_VERSION.PLATFORMS?.ANDROID?.versionCode ?? APP_VERSION.VERSION_CODE,
+    };
+  }
+  if (p === 'ios') {
+    return {
+      version: APP_VERSION.PLATFORMS?.IOS?.versionName || APP_VERSION.VERSION,
+      versionCode:
+        APP_VERSION.IOS_BUILD_NUMBER
+        ?? APP_VERSION.PLATFORMS?.IOS?.buildNumber
+        ?? APP_VERSION.VERSION_CODE,
+    };
+  }
+  return {
+    version: APP_VERSION.VERSION,
+    versionCode: APP_VERSION.VERSION_CODE,
+  };
+}
 
 // Helper function to get full version info
 export const getFullVersionInfo = () => {

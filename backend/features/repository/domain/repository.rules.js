@@ -90,22 +90,69 @@ const ALLOWED_EXTENSIONS = Object.freeze({
 });
 
 /**
- * Upload gate for now: admin / developer only (admin-config / premium later).
+ * Org-wide Library operators (always upload; see all files).
  * @param {string|null|undefined} role
  * @returns {boolean}
  */
-export function canUploadRepository(role) {
+export function isRepositoryOrgUploader(role) {
   const r = String(role || '').trim().toLowerCase();
   return r === 'admin' || r === 'developer';
 }
 
 /**
+ * Roles that may upload when Premium or the shared free trial is active.
+ * @param {string|null|undefined} role
+ * @returns {boolean}
+ */
+export function isRepositoryPremiumUploadRole(role) {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'coach' || r === 'upline';
+}
+
+/**
+ * Whether this role may attempt upload (org free, or premium-gated coach).
+ * @param {string|null|undefined} role
+ * @returns {boolean}
+ */
+export function isRepositoryUploadEligible(role) {
+  return isRepositoryOrgUploader(role) || isRepositoryPremiumUploadRole(role);
+}
+
+/**
+ * May upload right now.
+ * Admin/developer always. Coach/upline only with Premium or active trial.
+ * @param {string|null|undefined} role
+ * @param {{ entitled?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function canUploadRepository(role, { entitled = false } = {}) {
+  if (isRepositoryOrgUploader(role)) return true;
+  if (isRepositoryPremiumUploadRole(role)) return entitled === true;
+  return false;
+}
+
+/**
+ * Whether Library docs uploaded by this owner stay visible today.
+ * Admin/developer uploads always show. Coach/upline uploads show only while
+ * Premium or free trial is active (`entitled`); otherwise they are hidden.
+ * @param {string|null|undefined} ownerRole
+ * @param {{ entitled?: boolean }} [opts]
+ * @returns {boolean}
+ */
+export function isRepositoryOwnerLibraryVisible(ownerRole, { entitled = false } = {}) {
+  if (isRepositoryOrgUploader(ownerRole)) return true;
+  if (isRepositoryPremiumUploadRole(ownerRole)) return entitled === true;
+  return false;
+}
+
+/**
  * Admin/developer uploads are org-wide (position filter only).
+ * Premium coach uploads stay hierarchy-scoped.
  * @param {string|null|undefined} role
  * @returns {boolean}
  */
 export function skipsHierarchyVisibility(role) {
-  return canUploadRepository(role);
+  return isRepositoryOrgUploader(role);
 }
 
 export function extensionFromFileName(fileName) {
@@ -409,7 +456,7 @@ export function assertQuotaAllows(usedBytes, incomingBytes, quotaBytes = REPOSIT
   if (used + incoming > quota) {
     return {
       ok: false,
-      message: `Only ${formatMb(remaining)} MB left of your ${formatMb(quota)} MB Repository space. Delete files to free space.`,
+      message: `Only ${formatMb(remaining)} MB left of your ${formatMb(quota)} MB Library space. Delete files to free space.`,
       remainingBytes: remaining,
     };
   }
@@ -467,19 +514,45 @@ export function listAllowedExtensions() {
   return Object.keys(ALLOWED_EXTENSIONS);
 }
 
+/** Autocomplete name lookup — names + ids only, never full list rows. */
+export const REPOSITORY_SUGGEST_LIMIT = 10;
+export const REPOSITORY_SUGGEST_MIN_CHARS = 1;
+export const REPOSITORY_SUGGEST_MAX_QUERY = 100;
+
+/**
+ * Normalize Library autocomplete query.
+ * @param {unknown} raw
+ * @returns {{ q: string, limit: number }|null} null when too short / empty
+ */
+export function normalizeRepositorySuggestQuery(raw) {
+  const q = String(raw ?? '').trim().slice(0, REPOSITORY_SUGGEST_MAX_QUERY);
+  if (q.length < REPOSITORY_SUGGEST_MIN_CHARS) return null;
+  return { q, limit: REPOSITORY_SUGGEST_LIMIT };
+}
+
 /**
  * Evaluate whether `viewerUserId` may delete a Repository file owned by `ownerUserId`.
- * Only the uploader (`owner`) or an upline ancestor on the uploader's CoachId chain
- * (`upline`) can delete; downlines and sidelines are always denied.
+ * Admin/developer may delete any file. Otherwise only the uploader (`owner`) or an
+ * upline ancestor on the uploader's CoachId chain (`upline`) can delete; downlines
+ * and sidelines are always denied.
  *
- * @param {{ viewerUserId: number, ownerUserId: number, uplineUserIds?: Iterable<number> }} args
- * @returns {{ allowed: boolean, reason: 'owner'|'upline'|'forbidden', notifyOwner: boolean }}
+ * @param {{
+ *   viewerUserId: number,
+ *   ownerUserId: number,
+ *   uplineUserIds?: Iterable<number>,
+ *   viewerRole?: string|null,
+ * }} args
+ * @returns {{ allowed: boolean, reason: 'owner'|'upline'|'admin'|'forbidden', notifyOwner: boolean }}
  */
 export function evaluateRepositoryDeleteAccess({
   viewerUserId,
   ownerUserId,
   uplineUserIds = [],
+  viewerRole = null,
 } = {}) {
+  if (isRepositoryOrgUploader(viewerRole)) {
+    return { allowed: true, reason: 'admin', notifyOwner: false };
+  }
   const viewerId = Number(viewerUserId);
   const ownerId = Number(ownerUserId);
   if (!Number.isFinite(viewerId) || viewerId <= 0 || !Number.isFinite(ownerId) || ownerId <= 0) {
@@ -523,11 +596,11 @@ export function buildRepositoryUplineDeleteEmail({
   const safeFile = String(fileName || 'your document').trim() || 'your document';
   const contactLine = safeEmail ? `${safeActor} (${safeEmail})` : safeActor;
 
-  const subject = `Repository file deleted: ${safeFile}`;
+  const subject = `Library file deleted: ${safeFile}`;
   const textLines = [
     `Hi ${safeOwner},`,
     '',
-    `Your uploaded repository document "${safeFile}" was deleted by your upline coach ${contactLine}.`,
+    `Your uploaded library document "${safeFile}" was deleted by your upline coach ${contactLine}.`,
     `Please contact ${safeActor} directly to know their reason for removing this file.`,
   ];
   if (deletedAtLabel) {
@@ -539,12 +612,12 @@ export function buildRepositoryUplineDeleteEmail({
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1e293b;line-height:1.5;">
       <div style="background:#0f766e;color:#ffffff;padding:14px 20px;border-radius:10px 10px 0 0;">
-        <h2 style="margin:0;font-size:17px;">Repository File Deleted</h2>
+        <h2 style="margin:0;font-size:17px;">Library File Deleted</h2>
       </div>
       <div style="border:1px solid #e2e8f0;border-top:none;padding:20px;border-radius:0 0 10px 10px;background:#ffffff;">
         <p style="margin:0 0 12px;">Hi ${escapeHtml(safeOwner)},</p>
         <p style="margin:0 0 14px;">
-          Your uploaded repository file <strong>${escapeHtml(safeFile)}</strong> was deleted by your upline coach
+          Your uploaded library file <strong>${escapeHtml(safeFile)}</strong> was deleted by your upline coach
           <strong>${escapeHtml(contactLine)}</strong>.
         </p>
         <p style="margin:0 0 16px;">

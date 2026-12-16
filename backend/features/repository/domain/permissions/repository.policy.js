@@ -9,12 +9,18 @@ import {
   isReportingDownlineMember,
   loadReportingContextForCoach,
 } from '../../../../utils/reportingHierarchyService.js';
+import { getReportAccess } from '../../../payments/api/report-access.handler.js';
 import {
   canUploadRepository,
   evaluateRepositoryDeleteAccess,
+  isRepositoryOrgUploader,
+  isRepositoryOwnerLibraryVisible,
+  isRepositoryPremiumUploadRole,
+  isRepositoryUploadEligible,
   positionAllowsAccess,
   skipsHierarchyVisibility,
 } from '../repository.rules.js';
+import { getPrisma } from '../../../../shared/lib/prisma.js';
 
 export async function loadRepositoryHierarchyContext(viewerUserId) {
   const db = getMysqlClient();
@@ -41,7 +47,7 @@ export async function resolveVisibleOwnerIds(viewerUserId, viewer = {}) {
     return { ownerIds: [], seeAll: false, context: null };
   }
 
-  if (canUploadRepository(viewer.role)) {
+  if (isRepositoryOrgUploader(viewer.role)) {
     return { ownerIds: [], seeAll: true, context: null };
   }
 
@@ -88,6 +94,86 @@ export async function isHierarchyVisible(viewerUserId, ownerUserId, owner = {}) 
 }
 
 /**
+ * Load Role for owner user ids (team_table). Missing rows → empty role.
+ * @param {number[]} userIds
+ * @returns {Promise<Map<number, string>>}
+ */
+export async function loadRolesByUserIds(userIds) {
+  const ids = [...new Set(
+    (Array.isArray(userIds) ? userIds : [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0),
+  )];
+  const map = new Map();
+  if (!ids.length) return map;
+  const placeholders = ids.map(() => '?').join(', ');
+  const rows = await getPrisma().$queryRawUnsafe(
+    `SELECT UserId AS userId, Role AS role
+     FROM team_table
+     WHERE UserId IN (${placeholders})`,
+    ...ids,
+  );
+  for (const row of rows || []) {
+    const id = Number(row.userId ?? row.UserId);
+    if (!Number.isFinite(id)) continue;
+    map.set(id, String(row.role ?? row.Role ?? ''));
+  }
+  return map;
+}
+
+/**
+ * True when this owner's Library uploads may be listed/opened today.
+ * Coach/upline need active Premium or trial; admin/developer always visible.
+ * @param {number} ownerUserId
+ * @param {string|null|undefined} ownerRole
+ * @param {{ getAccess?: Function }} [deps]
+ */
+export async function isOwnerLibraryContentVisibleToday(ownerUserId, ownerRole, deps = {}) {
+  if (isRepositoryOrgUploader(ownerRole)) return true;
+  if (!isRepositoryPremiumUploadRole(ownerRole)) return false;
+  const access = await resolveRepositoryUploadAccess(ownerRole, ownerUserId, deps);
+  return access.canUpload === true;
+}
+
+/**
+ * Map ownerUserId → visible today (for list/suggest filtering).
+ * @param {Array<{ userId: number, role?: string|null }>} owners
+ * @param {{ getAccess?: Function }} [deps]
+ * @returns {Promise<Map<number, boolean>>}
+ */
+export async function mapOwnerLibraryVisibility(owners, deps = {}) {
+  const list = Array.isArray(owners) ? owners : [];
+  const map = new Map();
+  await Promise.all(list.map(async (owner) => {
+    const id = Number(owner?.userId);
+    if (!Number.isFinite(id) || id <= 0) return;
+    if (map.has(id)) return;
+    const visible = await isOwnerLibraryContentVisibleToday(id, owner?.role, deps);
+    map.set(id, visible);
+  }));
+  return map;
+}
+
+/**
+ * Drop hierarchy owner ids whose Library uploads must stay hidden today.
+ * @param {number[]} ownerIds
+ * @param {{ getAccess?: Function }} [deps]
+ * @returns {Promise<number[]>}
+ */
+export async function filterOwnerIdsWithVisibleLibrary(ownerIds, deps = {}) {
+  const ids = (Array.isArray(ownerIds) ? ownerIds : [])
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (!ids.length) return [];
+  const roles = await loadRolesByUserIds(ids);
+  const visibility = await mapOwnerLibraryVisibility(
+    ids.map((userId) => ({ userId, role: roles.get(userId) || '' })),
+    deps,
+  );
+  return ids.filter((id) => visibility.get(id) === true);
+}
+
+/**
  * @param {{ viewerUserId: number, viewerRole?: string, viewerPositionCode?: string, file: object }} args
  */
 export async function assertCanViewFile({
@@ -95,13 +181,28 @@ export async function assertCanViewFile({
   viewerRole,
   viewerPositionCode,
   file,
+  deps = {},
 }) {
   if (!file) throw new ValidationError(404, 'File not found');
   const viewerId = Number(viewerUserId);
-  if (viewerId === Number(file.ownerUserId)) return true;
-  if (canUploadRepository(viewerRole)) return true;
+  const ownerId = Number(file.ownerUserId);
 
-  const hierarchyOk = await isHierarchyVisible(viewerId, file.ownerUserId, {
+  // Premium-gated uploaders: hide all their docs when trial/Premium is not active today
+  // (including from the uploader and from admins).
+  let ownerRole = file.ownerRole;
+  if (ownerRole == null || String(ownerRole).trim() === '') {
+    const roles = await loadRolesByUserIds([ownerId]);
+    ownerRole = roles.get(ownerId) || '';
+  }
+  const ownerVisible = await isOwnerLibraryContentVisibleToday(ownerId, ownerRole, deps);
+  if (!ownerVisible) {
+    throw new ValidationError(404, 'File not found');
+  }
+
+  if (viewerId === ownerId) return true;
+  if (isRepositoryOrgUploader(viewerRole)) return true;
+
+  const hierarchyOk = await isHierarchyVisible(viewerId, ownerId, {
     role: file.ownerRole,
   });
   if (!hierarchyOk) {
@@ -116,16 +217,68 @@ export async function assertCanViewFile({
   return true;
 }
 
-export function assertCanUpload(role) {
-  if (!canUploadRepository(role)) {
-    throw new ValidationError(403, 'Upload is limited to admin for now');
+/**
+ * Org uploaders always. Coach/upline need Premium or an active free trial.
+ * @param {string|null|undefined} role
+ * @param {number} userId
+ * @param {{ getAccess?: Function }} [deps]
+ */
+export async function assertCanUpload(role, userId, deps = {}) {
+  if (isRepositoryOrgUploader(role)) return true;
+  if (!isRepositoryPremiumUploadRole(role)) {
+    throw new ValidationError(403, 'Upload is not available for your account');
   }
+  const getAccess = deps.getAccess || getReportAccess;
+  const result = await getAccess({ userId });
+  const canUpload = result?.body?.data?.canSeeDetails === true;
+  if (!canUpload) {
+    throw new ValidationError(403, 'Start your free trial or go Premium to upload');
+  }
+  return true;
 }
 
-export async function assertCanDelete({ viewerUserId, file, ctx = null }) {
+/**
+ * Resolve upload flags for meta / list (shared with handler).
+ * @param {string|null|undefined} role
+ * @param {number} userId
+ * @param {{ getAccess?: Function }} [deps]
+ */
+export async function resolveRepositoryUploadAccess(role, userId, deps = {}) {
+  const uploadEligible = isRepositoryUploadEligible(role);
+  if (isRepositoryOrgUploader(role)) {
+    return { canUpload: true, uploadEligible: true, orgUploader: true };
+  }
+  if (!isRepositoryPremiumUploadRole(role)) {
+    return { canUpload: false, uploadEligible: false, orgUploader: false };
+  }
+  const getAccess = deps.getAccess || getReportAccess;
+  let entitled = false;
+  try {
+    const result = await getAccess({ userId });
+    entitled = result?.body?.data?.canSeeDetails === true;
+  } catch {
+    entitled = false;
+  }
+  return {
+    canUpload: canUploadRepository(role, { entitled }),
+    uploadEligible,
+    orgUploader: false,
+  };
+}
+
+export async function assertCanDelete({
+  viewerUserId,
+  viewerRole = null,
+  file,
+  ctx = null,
+}) {
   if (!file) throw new ValidationError(404, 'File not found');
   const viewerId = Number(viewerUserId);
   const ownerId = Number(file.ownerUserId);
+
+  if (isRepositoryOrgUploader(viewerRole)) {
+    return { allowed: true, reason: 'admin', notifyOwner: false };
+  }
 
   let uplineUserIds = [];
   if (viewerId !== ownerId) {
@@ -137,9 +290,10 @@ export async function assertCanDelete({ viewerUserId, file, ctx = null }) {
     viewerUserId: viewerId,
     ownerUserId: ownerId,
     uplineUserIds,
+    viewerRole,
   });
   if (!access.allowed) {
-    throw new ValidationError(403, 'Only the uploader or their upline coach can delete this file');
+    throw new ValidationError(403, 'Only the uploader, their upline coach, or an admin can delete this file');
   }
   return access;
 }

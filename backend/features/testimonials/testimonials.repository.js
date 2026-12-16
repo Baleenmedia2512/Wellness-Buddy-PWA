@@ -3,6 +3,7 @@
  * The ONLY place in this feature that talks to the database or storage.
  */
 import { getMysqlClient } from '../../utils/mysqlClient.js';
+import { getPrisma } from '../../shared/lib/prisma.js';
 import { nowUtc } from '../../shared/lib/datetime/index.js';
 import logger from '../../shared/lib/logger.js';
 import {
@@ -640,9 +641,46 @@ export async function listForCoach(coachId, scope = 'direct') {
 
 const PORTFOLIO_LIKES_TABLE = 'coach_portfolio_testimonial_likes_table';
 
+const CREATE_PORTFOLIO_LIKES_SQL = `CREATE TABLE IF NOT EXISTS ${PORTFOLIO_LIKES_TABLE} (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  coach_id INT NOT NULL,
+  member_user_id INT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_coach_member_like (coach_id, member_user_id),
+  INDEX idx_coach_likes (coach_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+
+let portfolioLikesEnsurePromise = null;
+
+async function ensurePortfolioLikesTable() {
+  if (!portfolioLikesEnsurePromise) {
+    portfolioLikesEnsurePromise = getPrisma()
+      .$executeRawUnsafe(CREATE_PORTFOLIO_LIKES_SQL)
+      .catch((error) => {
+        portfolioLikesEnsurePromise = null;
+        throw error;
+      });
+  }
+  await portfolioLikesEnsurePromise;
+}
+
+/**
+ * Coerce Prisma/MySQL row values (number | string | bigint) to a finite user id.
+ * @param {unknown} value
+ * @returns {number|null}
+ */
+function toLikedUserId(value) {
+  if (typeof value === 'bigint') {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /**
  * Fetch the set of member_user_id values liked by a coach for their Digital Portfolio.
- * Returns an empty Set if the migration has not been applied yet.
+ * Uses Prisma raw SQL — this table is not in schema.prisma / mysql catalog.
  * @param {number} coachId
  * @returns {Promise<Set<number>>}
  */
@@ -650,18 +688,27 @@ export async function getPortfolioLikedMemberIds(coachId) {
   const id = Number(coachId);
   if (!Number.isFinite(id) || id <= 0) return new Set();
   try {
-    const db = getMysqlClient();
-    const { data, error } = await db
-      .from(PORTFOLIO_LIKES_TABLE)
-      .select('member_user_id')
-      .eq('coach_id', id);
-    if (error) {
-      if (/doesn't exist|does not exist|no such table|42P01/i.test(String(error.message || error))) {
-        return new Set();
-      }
-      throw error;
+    await ensurePortfolioLikesTable();
+    const rows = await getPrisma().$queryRawUnsafe(
+      `SELECT member_user_id AS memberUserId
+       FROM ${PORTFOLIO_LIKES_TABLE}
+       WHERE coach_id = ?`,
+      id,
+    );
+    const liked = new Set();
+    for (const row of rows || []) {
+      const raw = row?.memberUserId
+        ?? row?.member_user_id
+        ?? row?.MEMBERUSERID
+        ?? row?.MemberUserId;
+      // Some MySQL drivers drop aliases — fall back to the only column value.
+      const idVal = raw != null
+        ? raw
+        : (row && typeof row === 'object' ? Object.values(row)[0] : null);
+      const memberId = toLikedUserId(idVal);
+      if (memberId != null) liked.add(memberId);
     }
-    return new Set((data || []).map((r) => Number(r.member_user_id)).filter((n) => Number.isFinite(n)));
+    return liked;
   } catch (err) {
     logger.warn('[testimonials.getPortfolioLikedMemberIds] failed', {
       coachId: id,
@@ -673,6 +720,7 @@ export async function getPortfolioLikedMemberIds(coachId) {
 
 /**
  * Insert or remove a coach's portfolio like for a member.
+ * Raw SQL — bypasses mysqlTableClient catalog (table not in Prisma DMMF).
  * @param {number} coachId
  * @param {number} memberUserId
  * @param {boolean} liked
@@ -680,20 +728,26 @@ export async function getPortfolioLikedMemberIds(coachId) {
 export async function setPortfolioTestimonialLike(coachId, memberUserId, liked) {
   const cId = Number(coachId);
   const mId = Number(memberUserId);
-  const db = getMysqlClient();
+  if (!Number.isFinite(cId) || cId <= 0 || !Number.isFinite(mId) || mId <= 0) {
+    throw new Error('Invalid coachId or memberUserId for portfolio like');
+  }
+  await ensurePortfolioLikesTable();
   if (liked) {
-    const { error } = await db
-      .from(PORTFOLIO_LIKES_TABLE)
-      .upsert({ coach_id: cId, member_user_id: mId }, { onConflict: 'coach_id,member_user_id' });
-    if (error) throw error;
+    await getPrisma().$executeRawUnsafe(
+      `INSERT INTO ${PORTFOLIO_LIKES_TABLE} (coach_id, member_user_id)
+       VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE coach_id = VALUES(coach_id)`,
+      cId,
+      mId,
+    );
     return { liked: true };
   }
-  const { error } = await db
-    .from(PORTFOLIO_LIKES_TABLE)
-    .delete()
-    .eq('coach_id', cId)
-    .eq('member_user_id', mId);
-  if (error) throw error;
+  await getPrisma().$executeRawUnsafe(
+    `DELETE FROM ${PORTFOLIO_LIKES_TABLE}
+     WHERE coach_id = ? AND member_user_id = ?`,
+    cId,
+    mId,
+  );
   return { liked: false };
 }
 
@@ -745,8 +799,9 @@ export async function listForPublicPortfolio(coachId) {
   ];
   const likedIds = await getPortfolioLikedMemberIds(ownerId);
   for (const row of merged) {
-    const uid = Number(row?.user?.UserId || row?.user?.userId);
-    row.portfolioLiked = Number.isFinite(uid) && likedIds.has(uid);
+    const rawUid = row?.user?.UserId ?? row?.user?.userId;
+    const uid = typeof rawUid === 'bigint' ? Number(rawUid) : Number(rawUid);
+    row.portfolioLiked = Number.isFinite(uid) && uid > 0 && likedIds.has(uid);
   }
   await attachEventYourCityToPortfolioRows(merged);
   return merged;
