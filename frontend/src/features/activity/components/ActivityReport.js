@@ -169,7 +169,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const fetchDetailsRef = useRef(null);
   const selectedActivityRef = useRef(selectedActivity);
   const inFlightKeyRef = useRef('');
-  const skipSearchSortFetchRef = useRef(true);
   /** @type {React.MutableRefObject<Map<string, { records: Array, pagination: object }>>} */
   const detailCacheRef = useRef(new Map());
   selectedActivityRef.current = selectedActivity;
@@ -503,7 +502,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setError('');
     detailCacheRef.current.clear();
     inFlightKeyRef.current = '';
-    skipSearchSortFetchRef.current = true;
 
     const activity = detailActivity || 'education';
     const pageParams = paginationQuery(1);
@@ -619,14 +617,20 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   ]);
 
   // Refetch current tab when debounced search / sort changes (not on every keystroke).
-  // Skip the first run after bootstrap/filter reload — those already return page 1.
+  // Bootstrap / tab switch may already be loading this exact page — do not abort it.
   useEffect(() => {
     if (!roleReady || !user?.id || !apiBaseUrl || !summary) return undefined;
     if (dateRange === 'custom' && (!customStartDate || !customEndDate)) return undefined;
-    if (skipSearchSortFetchRef.current) {
-      skipSearchSortFetchRef.current = false;
-      return undefined;
-    }
+    const pendingKey = detailCacheKey(
+      selectedActivityRef.current || 'education',
+      1,
+      debouncedSearch,
+      sortColumn,
+      sortDirection,
+      tableFilters,
+      attendanceStatus,
+    );
+    if (inFlightKeyRef.current === pendingKey) return undefined;
 
     const controller = new AbortController();
     fetchAbortRef.current?.abort();
@@ -673,7 +677,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setTableFilters(clearedFilters);
     setAvailableFilters(emptyActivityReportFilterOptions());
     setCurrentPage(1);
-    skipSearchSortFetchRef.current = true;
     fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
