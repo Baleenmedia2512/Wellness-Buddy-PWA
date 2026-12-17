@@ -114,7 +114,11 @@ export default function GoodHabitDetailModal({
       setRejected(true);
       onRejected?.({ id: habitId, userId: ownerUserId });
     } catch (err) {
-      setRejectError(err?.message || "Couldn't reject this task");
+      setRejectError(
+        err?.code === 'DIARY_POST_LOCKED'
+          ? 'This task can be rejected only on the same day it was posted (before 11:59 PM IST). It is from a previous day, so it cannot be rejected now.'
+          : err?.message || "Couldn't reject this task",
+      );
     } finally {
       setRejecting(false);
     }

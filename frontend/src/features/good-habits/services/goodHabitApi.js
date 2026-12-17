@@ -99,7 +99,15 @@ export async function deleteGoodHabit({ userId, id }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ userId, id }),
   });
-  return res.json();
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body?.ok === false || body?.success === false) {
+    const err = new Error(
+      body?.error?.message || body?.message || "Couldn't delete this task",
+    );
+    err.code = body?.error?.code || null;
+    throw err;
+  }
+  return body;
 }
 
 export async function undoDeleteGoodHabit({ userId, id }) {

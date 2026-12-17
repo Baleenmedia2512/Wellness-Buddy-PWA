@@ -27,7 +27,13 @@ describe('buildGoodHabitRejectEmail', () => {
     assert.match(mail.subject, /Avinash/);
     assert.match(mail.text, /score/i);
     assert.match(mail.html, /cid:task-by-coach/);
-    assert.match(mail.html, />Reject</);
+    assert.match(mail.html, />\s*Reject\s*</);
     assert.match(mail.html, /token=tok/);
+  });
+
+  it('tells the coach the reject deadline (same day, 11:59 PM IST)', () => {
+    const mail = buildGoodHabitRejectEmail({ rejectUrl: 'https://x.test/r?token=t' });
+    assert.match(mail.text, /11:59 PM IST/);
+    assert.match(mail.html, /11:59 PM IST/);
   });
 });

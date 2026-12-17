@@ -12,6 +12,7 @@ import { goodHabitOtpExpiryUtcIso } from '../domain/otp.rules.js';
 import {
   buildGoodHabitRejectEmail,
   buildGoodHabitRejectUrl,
+  GOOD_HABIT_REJECT_DEADLINE_NOTE,
 } from '../domain/rejectEmail.rules.js';
 import { buildGoodHabitPhotoAttachment } from '../domain/otpEmail.rules.js';
 import * as rejectRepo from '../data/reject.repo.js';
@@ -240,7 +241,7 @@ export function renderRejectPageHtml({ status, memberName = 'Member' } = {}) {
   }[status] || 'Could not reject';
 
   const detail = {
-    expired: 'This reject link has expired. Open the member Diary in Wellness Valley to reject.',
+    expired: `This reject link has expired. ${escapeHtml(GOOD_HABIT_REJECT_DEADLINE_NOTE)}`,
     missing: 'This reject link is invalid. Open the member Diary in Wellness Valley to reject.',
   }[status] || `Could not reject ${escapeHtml(memberName)}'s task. Open their Diary in the app.`;
 

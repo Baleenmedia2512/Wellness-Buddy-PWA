@@ -3,6 +3,10 @@
  * No OTP — coach only needs Reject if the task is incomplete.
  */
 
+/** Shown to the coach in the email and on the expired-link page. */
+export const GOOD_HABIT_REJECT_DEADLINE_NOTE =
+  'You can reject this task only on the same day it was posted — before 11:59 PM IST. After that, it cannot be rejected.';
+
 /**
  * @param {{
  *   memberName?: string|null,
@@ -28,6 +32,8 @@ export function buildGoodHabitRejectEmail({
     'If the photo is incomplete, reject it here to remove the task and decrease their score:',
     url || '(reject link unavailable)',
     '',
+    GOOD_HABIT_REJECT_DEADLINE_NOTE,
+    '',
     '— Wellness Valley',
   ].join('\n');
 
@@ -47,6 +53,7 @@ export function buildGoodHabitRejectEmail({
       <p style="margin:0 0 8px;font-size:13px;font-weight:600">Photo</p>
       <img src="cid:task-by-coach" alt="Task by Coach photo" style="max-width:100%;border-radius:12px;border:1px solid #d1fae5" />
       ${rejectButton}
+      <p style="margin:0 0 12px;font-size:13px;color:#b45309">${escapeHtml(GOOD_HABIT_REJECT_DEADLINE_NOTE)}</p>
       <p style="margin:16px 0 0;font-size:12px;color:#94a3b8">— Wellness Valley</p>
     </div>
   `.trim();
