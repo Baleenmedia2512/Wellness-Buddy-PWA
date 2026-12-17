@@ -3,9 +3,10 @@
  *
  * Two marathons every month: start on calendar day 1 and day 15.
  * Each runs Day 0 (start) through Day 10 (last day).
- * Home reminders fire one calendar day before:
- *   - Day 0 → "Tomorrow is Marathon Day 0"
- *   - Detox Days 4 and 9 → "Tomorrow is Detox Day"
+ * Home reminders:
+ *   - One day before Day 0 → "Tomorrow is Marathon Day 0"
+ *   - One day before Detox Days 4 and 9 → "Tomorrow is Detox Day" (+ recipe link)
+ *   - On Detox Days 4 and 9 → "Today is Detox Day" (+ same recipe link)
  */
 
 /** Calendar day-of-month (1-indexed) when each monthly marathon starts. */
@@ -23,6 +24,7 @@ export const DETOX_REMINDER_MARATHON_DAYS = Object.freeze(
 );
 
 export const DETOX_REMINDER_TITLE = 'Tomorrow is Detox Day';
+export const DETOX_TODAY_REMINDER_TITLE = 'Today is Detox Day';
 export const DETOX_REMINDER_SUBTITLE = 'Detox Day Drink Recipe';
 
 /** User-facing label for Marathon Day 0 (eve-of-start reminder). */
@@ -220,8 +222,8 @@ export function getMarathonCalendarState(ymd) {
 }
 
 /**
- * Home-screen copy for tomorrow's Detox Day or Marathon Day 0.
- * Returns null on every other day (including Detox Days / Day 0 themselves).
+ * Home-screen copy for Detox Day (today or tomorrow) or Marathon Day 0 eve.
+ * Returns null outside those reminder windows (including Day 0 itself).
  *
  * @param {unknown} ymd YYYY-MM-DD
  * @returns {{ title: string, subtitle: string, marathonDay: number|null, marathonNumber: number, kind: 'detox'|'marathon-start' }|null}
@@ -236,6 +238,16 @@ export function getDetoxReminder(ymd) {
       marathonDay: null,
       marathonNumber: state.marathonNumber,
       kind: 'marathon-start',
+    };
+  }
+
+  if (state.isDetoxDay) {
+    return {
+      title: DETOX_TODAY_REMINDER_TITLE,
+      subtitle: DETOX_REMINDER_SUBTITLE,
+      marathonDay: state.marathonDay,
+      marathonNumber: state.marathonNumber,
+      kind: 'detox',
     };
   }
 
