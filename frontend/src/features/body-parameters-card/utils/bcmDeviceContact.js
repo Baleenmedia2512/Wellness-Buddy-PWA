@@ -392,6 +392,11 @@ export async function prepareBcmContactForWhatsAppShare(card, onContactSaveState
   }
 
   const contactSaved = Boolean(result?.ok);
+  if (contactSaved) {
+    // WhatsApp share waits for this contact to be visible, then opens that chat.
+    await waitForDeviceContact(phone, 4000);
+    await sleep(700);
+  }
   if (card?.id != null) {
     onContactSaveState?.({
       cardId: card.id,
@@ -399,7 +404,7 @@ export async function prepareBcmContactForWhatsAppShare(card, onContactSaveState
     });
   }
 
-  const primeWhatsAppChat = Capacitor.getPlatform() === 'android' && !existedBefore;
+  const primeWhatsAppChat = Capacitor.getPlatform() === 'android';
   console.warn('[BCM contact] ready for WhatsApp share', {
     existedBefore,
     contactSaved,

@@ -74,10 +74,10 @@ const BodyParamsShareSheet = ({
             card?.primeWhatsAppChat || preCapCard?.primeWhatsAppChat,
           ),
         });
-        if (!result?.ok && !result?.dismissed) {
+        if (!result?.ok && !result?.dismissed && !memberPhone) {
           await shareTextViaWhatsApp(caption, memberPhone || null);
         }
-      } else {
+      } else if (!memberPhone) {
         await shareTextViaWhatsApp(caption, memberPhone || null);
       }
       debugLog('✅ [BodyParamsShare] share completed', {

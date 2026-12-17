@@ -90,30 +90,24 @@ public class WhatsAppSharePlugin extends Plugin {
         }
     }
 
-    private Intent buildClickToChatIntent(String targetPackage, String cleanPhone, String text) {
-        StringBuilder url = new StringBuilder("https://api.whatsapp.com/send?phone=").append(cleanPhone);
-        if (text != null && !text.trim().isEmpty()) {
-            url.append("&text=").append(Uri.encode(text.trim()));
-        }
-        Intent chatIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url.toString()));
-        chatIntent.setPackage(targetPackage);
-        return chatIntent;
-    }
-
     /**
-     * Open the exact WhatsApp chat, then put the card+caption share screen on top.
-     * Both intents are started while this app is still in the foreground.
+     * Open that member chat first, wait, then share the card+caption to the same jid.
+     * Sequential launch avoids the WhatsApp contact picker and caption-only chat.
      */
-    private void launchExactChatWithCard(Intent chatIntent, Intent shareIntent) {
-        Activity activity = getActivity();
-        Intent[] stack = new Intent[]{ chatIntent, shareIntent };
-        if (activity != null && !activity.isFinishing()) {
-            activity.startActivities(stack);
-            return;
-        }
-        chatIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        getContext().startActivities(stack);
+    private void launchTargetedCardShare(
+            String targetPackage,
+            String cleanPhone,
+            Uri imageUri,
+            String mimeType,
+            String text
+    ) {
+        Intent bridge = new Intent(getContext(), WhatsAppShareBridgeActivity.class);
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_IMAGE_URI, imageUri.toString());
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_MIME_TYPE, mimeType);
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_TEXT, text != null ? text : "");
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_PHONE, cleanPhone);
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_PACKAGE, targetPackage);
+        launchActivity(bridge);
     }
 
     /**
@@ -295,7 +289,6 @@ public class WhatsAppSharePlugin extends Plugin {
             }
 
             whatsappIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            whatsappIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
             String targetPackage = resolveWhatsAppPackage(whatsappIntent);
             if (targetPackage != null) {
@@ -309,25 +302,35 @@ public class WhatsAppSharePlugin extends Plugin {
                 } catch (Exception grantErr) {
                     Log.w(TAG, "grantUriPermission failed", grantErr);
                 }
-                if (cleanPhone != null) {
-                    try {
-                        Intent chatIntent = buildClickToChatIntent(targetPackage, cleanPhone, text);
-                        launchExactChatWithCard(chatIntent, whatsappIntent);
-                        Log.d(TAG, "WhatsApp exact chat + card share launched (" + targetPackage + ")");
-                    } catch (Exception stackErr) {
-                        Log.w(TAG, "Exact-chat stack failed, sharing card only", stackErr);
+                final String shareMime = mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg";
+                Runnable launchShare = () -> {
+                    if (cleanPhone != null) {
+                        launchTargetedCardShare(
+                                targetPackage,
+                                cleanPhone,
+                                imageUri,
+                                shareMime,
+                                text
+                        );
+                        Log.d(TAG, "WhatsApp targeted chat share started (" + targetPackage + ")");
+                    } else {
+                        whatsappIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         launchActivity(whatsappIntent);
+                        Log.d(TAG, "WhatsApp share launched (" + targetPackage + ")");
                     }
-                } else {
-                    launchActivity(whatsappIntent);
-                    Log.d(TAG, "WhatsApp share launched (" + targetPackage + ")");
-                }
 
-                JSObject result = new JSObject();
-                result.put("success", true);
-                result.put("packageName", targetPackage);
-                if (cleanPhone != null) result.put("phoneNumber", cleanPhone);
-                call.resolve(result);
+                    JSObject result = new JSObject();
+                    result.put("success", true);
+                    result.put("packageName", targetPackage);
+                    if (cleanPhone != null) result.put("phoneNumber", cleanPhone);
+                    call.resolve(result);
+                };
+                Activity activity = getActivity();
+                if (activity != null) {
+                    activity.runOnUiThread(launchShare);
+                } else {
+                    launchShare.run();
+                }
             } else {
                 call.reject("WhatsApp is not installed");
             }
