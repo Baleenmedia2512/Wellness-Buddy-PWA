@@ -15,6 +15,7 @@ import {
 } from '../../utils/timeReportHelpers.js';
 import { getDualCoachingTeamHierarchy } from '../../utils/disciplineCalculationsQuery.js';
 import { isExemptedBeverageOnly, isNonMealNutritionOnly, isExemptedFood, extractFoodItemsFromAnalysis, getFoodItemName } from '../../utils/foodTypeDetection.js';
+import { isHalaEducationTopic } from '../wellness-score/domain/education-log.helpers.js';
 
 const DEFAULT_WINDOWS = {
   weight:    { start: '03:00:00', end: '06:30:00' },
@@ -22,6 +23,7 @@ const DEFAULT_WINDOWS = {
   lunch:     { start: '12:00:00', end: '16:00:00' },
   dinner:    { start: '17:30:00', end: '20:30:00' },
   education: { start: '05:00:00', end: '23:00:00' },
+  hala: { start: '05:15:00', end: '06:00:00' },
 };
 const DEFAULT_WATER_REQUIRED_ML = 2500;
 
@@ -58,6 +60,7 @@ function buildWindowMap(twData) {
     lunch:     windowMap.lunch     || DEFAULT_WINDOWS.lunch,
     dinner:    windowMap.dinner    || DEFAULT_WINDOWS.dinner,
     education: windowMap.education || DEFAULT_WINDOWS.education,
+    hala:      windowMap.hala      || DEFAULT_WINDOWS.hala,
   };
 }
 
@@ -75,7 +78,7 @@ function indexRecords(results, usersInfo) {
     if (r.Topic && String(r.Topic).startsWith('Calories Burned:')) continue;
     const uid = parseInt(r.UserId, 10);
     if (!educationByUser.has(uid)) educationByUser.set(uid, []);
-    educationByUser.get(uid).push({ CreatedAt: r.CreatedAt });
+    educationByUser.get(uid).push({ CreatedAt: r.CreatedAt, Topic: r.Topic });
   }
   // Split one food payload into meal vs beverage-only buckets (same filters as before)
   for (const r of (foodR.data || [])) {
@@ -184,6 +187,29 @@ function buildWaterAndCalorieMaps(uid, indexed, timezoneIana) {
   return { waterDoneSet, waterLastTimeByDate, waterVolumeByDate, calDoneSet, calLastTimeByDate, calBurnedByDate };
 }
 
+function pickEducationAttendance(dayRecords, windows) {
+  const halaRecords = [];
+  const educationRecords = [];
+  for (const record of (dayRecords || [])) {
+    if (isHalaEducationTopic(record.Topic)) halaRecords.push(record);
+    else educationRecords.push(record);
+  }
+  const hala = pickEarliestRecordPerActivity(halaRecords, windows.hala);
+  const education = pickEarliestRecordPerActivity(educationRecords, windows.education);
+
+  const onTime = [hala, education].filter((row) => row.status === 'on-time' && row.timeHHMM);
+  if (onTime.length) {
+    onTime.sort((a, b) => String(a.timeHHMM).localeCompare(String(b.timeHHMM)));
+    return onTime[0];
+  }
+  const late = [hala, education].filter((row) => row.status === 'late' && row.timeHHMM);
+  if (late.length) {
+    late.sort((a, b) => String(a.timeHHMM).localeCompare(String(b.timeHHMM)));
+    return late[0];
+  }
+  return { timeHHMM: null, status: 'missed' };
+}
+
 function buildUserReport(uid, info, dateList, windows, indexed, timezoneIana) {
   const weightDateMap    = groupRecordsByDate(indexed.weightByUser.get(uid)    || [], timezoneIana);
   const educationDateMap = groupRecordsByDate(indexed.educationByUser.get(uid) || [], timezoneIana);
@@ -198,7 +224,7 @@ function buildUserReport(uid, info, dateList, windows, indexed, timezoneIana) {
     const b = pickEarliestRecordPerActivity(foodDateMap.get(date)      || [], windows.breakfast, windows.lunch.start);
     const l = pickEarliestRecordPerActivity(foodDateMap.get(date)      || [], windows.lunch, windows.dinner.start);
     const d = pickEarliestRecordPerActivity(foodDateMap.get(date)      || [], windows.dinner);
-    const e = pickEarliestRecordPerActivity(educationDateMap.get(date) || [], windows.education);
+    const e = pickEducationAttendance(educationDateMap.get(date) || [], windows);
     if (w.timeHHMM) { collected.weight.push(w.timeHHMM);    if (w.status === 'late') lateCounts.weight++; }
     if (b.timeHHMM) { collected.breakfast.push(b.timeHHMM); if (b.status === 'late') lateCounts.breakfast++; }
     if (l.timeHHMM) { collected.lunch.push(l.timeHHMM);     if (l.status === 'late') lateCounts.lunch++; }

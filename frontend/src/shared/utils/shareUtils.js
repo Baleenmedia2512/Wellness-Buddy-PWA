@@ -608,6 +608,7 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
     text = "",
     fileName = `wellness-valley-${Date.now()}.jpg`,
     phoneNumber = null,
+    primeWhatsAppChat = false,
   } = options;
 
   if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
@@ -639,6 +640,7 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
             };
             const phone = String(phoneNumber || "").trim();
             if (phone) waPayload.phoneNumber = phone;
+            if (primeWhatsAppChat) waPayload.primeWhatsAppChat = true;
             await WhatsAppShare.shareToWhatsApp(waPayload);
             debugLog("✅ [CapacitorShare] WhatsApp direct share with caption", {
               hasPhone: Boolean(phone),
