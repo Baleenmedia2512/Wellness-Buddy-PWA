@@ -1,8 +1,6 @@
 import * as repo from './education.repository.js';
 import { cache, cacheKeys } from '../../utils/cache.js';
 import { getTimeWindows } from '../../utils/disciplineCalculationsQuery.js';
-import { DEFAULT_ACTIVITY_TIME_WINDOWS } from '../../shared/lib/activity-time-windows.js';
-import { isHalaEducationTopic } from '../wellness-score/domain/education-log.helpers.js';
 // PR 6 — captures_table is canonical for the at-capture-time write. The
 // education save endpoint promotes the linked capture pending → education
 // when `captureId` is supplied. Best-effort: a captures-side failure is
@@ -34,9 +32,7 @@ export async function saveLog(input) {
   const imageBase64ToSave = (imageBase64 && imageBase64.trim() !== '') ? imageBase64 : null;
 
   const timeWindows = await getTimeWindows();
-  const educationWindow = isHalaEducationTopic(topic)
-    ? (timeWindows.hala || DEFAULT_ACTIVITY_TIME_WINDOWS.hala)
-    : (timeWindows.education || { start: '05:00:00', end: '23:59:00' });
+  const educationWindow = timeWindows.education || { start: '05:00:00', end: '23:59:00' };
 
   let utcInstant;
   let deviceTime = null;

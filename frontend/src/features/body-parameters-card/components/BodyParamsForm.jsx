@@ -255,7 +255,7 @@ const BodyParamsForm = ({
 
   const handleSave = async () => {
     if (shareOnly) {
-      await vm.handleShareExisting();
+      vm.handleShareExisting();
       return;
     }
     vm.markAttemptedSubmit();

@@ -144,8 +144,8 @@ function HerbalifeDateFields({ value, onChange, highlighted = false }) {
       <FieldLabel
         requiredMark={highlighted}
         hint={highlighted
-          ? 'Required — defaults to the day you joined this app. You can change it.'
-          : 'Defaults to the day you joined this app. You can change it.'}
+          ? 'Required — open the calendar and pick the day you joined.'
+          : 'Open the calendar and pick the day you joined.'}
       >
         Date of joining community
       </FieldLabel>

@@ -74,32 +74,6 @@ export function herbalifeDateMaxIso(now = new Date()) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-/** Today as dd/mm/yyyy in IST. */
-export function todayHerbalifeDate(now = new Date()) {
-  return isoToHerbalifeDate(herbalifeDateMaxIso(now));
-}
-
-function completeHerbalifeDate(raw) {
-  const text = formatHerbalifeDateInput(raw);
-  return /^\d{2}\/\d{2}\/\d{4}$/.test(text) ? text : '';
-}
-
-/**
- * Date shown in the joining-date field.
- * Saved date wins. Otherwise first-login / install default, else today.
- * @param {{ herbalifeJoinedOn?: unknown, herbalifeJoinedOnDefault?: unknown }|string|null} profileOrStored
- * @param {unknown} [fallbackDefault]
- */
-export function resolveDisplayedHerbalifeJoinedOn(profileOrStored, fallbackDefault) {
-  const profile = profileOrStored && typeof profileOrStored === 'object'
-    ? profileOrStored
-    : { herbalifeJoinedOn: profileOrStored, herbalifeJoinedOnDefault: fallbackDefault };
-  return completeHerbalifeDate(profile.herbalifeJoinedOn)
-    || completeHerbalifeDate(profile.herbalifeJoinedOnDefault)
-    || completeHerbalifeDate(fallbackDefault)
-    || todayHerbalifeDate();
-}
-
 export const PROFILE_INTRO_KEYS = Object.freeze([
   'professionalTitle',
   'instagram',

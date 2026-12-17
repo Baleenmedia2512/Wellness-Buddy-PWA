@@ -21,7 +21,6 @@ import {
   resolveUploadCaptureTimestamp,
   parseExifDateStringToLocalIso,
 } from "../utils/imageValidator";
-import { isEducationCaptureTimeAllowed } from "../../features/education/domain/educationSessionWindow";
 
 /**
  * Convert a local-time Date to an ISO-8601 string that PRESERVES the device's
@@ -56,7 +55,6 @@ const ImageUpload = forwardRef(
       onHelpClick,
       // Live education window from DB passed by App.js — null until fetched
       educationWindow = null,
-      halaWindow = null,
       // Fired by ImageUpload to notify the parent about native camera/gallery
       // state transitions so the parent can drive launch-overlay dismissal
       // and resume-camera suppression deterministically (no timers).
@@ -422,11 +420,8 @@ const ImageUpload = forwardRef(
 
                 const imageTimeStr = photoDate.toTimeString().substring(0, 8);
                 if (
-                  !isEducationCaptureTimeAllowed(
-                    imageTimeStr,
-                    educationWindow,
-                    halaWindow,
-                  )
+                  imageTimeStr < educationWindow.start ||
+                  imageTimeStr > educationWindow.end
                 ) {
                   setAlertModal({
                     isOpen: true,
@@ -486,11 +481,8 @@ const ImageUpload = forwardRef(
 
                 const imageTimeStr = fileDate.toTimeString().substring(0, 8);
                 if (
-                  !isEducationCaptureTimeAllowed(
-                    imageTimeStr,
-                    educationWindow,
-                    halaWindow,
-                  )
+                  imageTimeStr < educationWindow.start ||
+                  imageTimeStr > educationWindow.end
                 ) {
                   setAlertModal({
                     isOpen: true,

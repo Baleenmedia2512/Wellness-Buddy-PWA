@@ -60,24 +60,12 @@ public class BcmContactsPlugin extends Plugin {
                 getContext(), Manifest.permission.WRITE_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED;
 
-        String existingId = lookupContactIdByPhone(phone);
-        if (existingId != null && !existingId.isEmpty() && canWrite) {
-            JSObject result = new JSObject();
-            result.put("contactId", existingId);
-            result.put("openedEditor", false);
-            result.put("alreadyExisted", true);
-            call.resolve(result);
-            return;
-        }
-
         if (canWrite) {
             String contactId = trySilentInsert(displayName, phone, note);
             if (contactId != null && !contactId.isEmpty()) {
-                String lookupId = lookupContactIdByPhone(phone);
                 JSObject result = new JSObject();
-                result.put("contactId", lookupId != null && !lookupId.isEmpty() ? lookupId : contactId);
+                result.put("contactId", contactId);
                 result.put("openedEditor", false);
-                result.put("alreadyExisted", false);
                 call.resolve(result);
                 return;
             }
@@ -95,77 +83,6 @@ public class BcmContactsPlugin extends Plugin {
         result.put("contactId", "");
         result.put("openedEditor", true);
         call.resolve(result);
-    }
-
-    @PluginMethod
-    public void findByPhone(PluginCall call) {
-        String phone = trimToNull(call.getString("phone"));
-        JSObject result = new JSObject();
-        if (phone == null) {
-            result.put("exists", false);
-            result.put("contactId", "");
-            call.resolve(result);
-            return;
-        }
-        String contactId = lookupContactIdByPhone(phone);
-        boolean exists = contactId != null && !contactId.isEmpty();
-        result.put("exists", exists);
-        result.put("contactId", exists ? contactId : "");
-        call.resolve(result);
-    }
-
-    private String lookupContactIdByPhone(String phone) {
-        boolean canRead = ContextCompat.checkSelfPermission(
-                getContext(), Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED;
-        if (!canRead || phone == null) return null;
-
-        String[] probes = buildPhoneLookupProbes(phone);
-        for (String probe : probes) {
-            String id = queryPhoneLookup(probe);
-            if (id != null && !id.isEmpty()) return id;
-        }
-        return null;
-    }
-
-    private String[] buildPhoneLookupProbes(String phone) {
-        String digits = phone.replaceAll("[^0-9]", "");
-        java.util.LinkedHashSet<String> probes = new java.util.LinkedHashSet<>();
-        probes.add(phone);
-        if (!digits.isEmpty()) {
-            probes.add(digits);
-            probes.add("+" + digits);
-            if (digits.length() == 10) {
-                probes.add("+91" + digits);
-                probes.add("91" + digits);
-            } else if (digits.length() == 12 && digits.startsWith("91")) {
-                probes.add("+" + digits);
-                probes.add(digits.substring(2));
-            }
-        }
-        return probes.toArray(new String[0]);
-    }
-
-    private String queryPhoneLookup(String phone) {
-        Uri uri = Uri.withAppendedPath(
-                ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                Uri.encode(phone)
-        );
-        try (Cursor cursor = getContext().getContentResolver().query(
-                uri,
-                new String[]{ContactsContract.PhoneLookup._ID},
-                null,
-                null,
-                null
-        )) {
-            if (cursor != null && cursor.moveToFirst()) {
-                String id = cursor.getString(0);
-                if (id != null && !id.isEmpty()) return id;
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "PhoneLookup failed for probe", e);
-        }
-        return null;
     }
 
     private String trySilentInsert(String displayName, String phone, String note) {

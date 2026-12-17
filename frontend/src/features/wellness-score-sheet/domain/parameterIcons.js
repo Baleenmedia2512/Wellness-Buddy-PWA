@@ -136,15 +136,6 @@ function getBinaryScoringHint(parameterKey, timeWindows) {
   const windowKey = PARAMETER_TIME_WINDOW_KEYS[parameterKey];
   // Time-based logging params must show the real window (e.g. 7:15 AM–8:45 AM).
   // Never flash the generic fallback while windows are still loading.
-  if (parameterKey === 'edu_post') {
-    const educationRange = formatTimeWindowRange(timeWindows?.education);
-    const halaRange = formatTimeWindowRange(timeWindows?.hala);
-    if (!educationRange) return '';
-    if (halaRange) {
-      return `Full points when Education is logged ${educationRange}, or HALA ${halaRange}; late or missed = 0.`;
-    }
-    return `Full points when logged ${educationRange} to earn full points; late or missed = 0.`;
-  }
   if (windowKey) {
     const range = formatTimeWindowRange(timeWindows?.[windowKey]);
     if (!range) return '';

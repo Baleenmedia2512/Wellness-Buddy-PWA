@@ -326,13 +326,6 @@ const TimeWindowSettingsModal = ({
         bg: "bg-blue-50",
         border: "border-blue-100",
       },
-      hala: {
-        name: "HALA",
-        icon: BookOpen,
-        color: "text-emerald-600",
-        bg: "bg-emerald-50",
-        border: "border-emerald-100",
-      },
       breakfast: {
         name: "Breakfast",
         icon: Coffee,
@@ -476,22 +469,19 @@ const TimeWindowSettingsModal = ({
         "-" +
         String(today.getDate()).padStart(2, "0");
 
-      setTimeWindows((prev) => {
-        const nextRow = {
-          ActivityType: selectedActivity,
-          WindowStartTime: formData.windowStartTime + ":00",
-          WindowEndTime: formData.windowEndTime + ":00",
-          LastUpdated: new Date().toISOString(),
-          EffectiveFromDate: todayStr,
-          isDefault: false,
-        };
-        if (!prev.some((tw) => tw.ActivityType === selectedActivity)) {
-          return [...prev, nextRow];
-        }
-        return prev.map((tw) =>
-          tw.ActivityType === selectedActivity ? { ...tw, ...nextRow } : tw,
-        );
-      });
+      setTimeWindows((prev) =>
+        prev.map((tw) =>
+          tw.ActivityType === selectedActivity
+            ? {
+                ...tw,
+                WindowStartTime: formData.windowStartTime + ":00",
+                WindowEndTime: formData.windowEndTime + ":00",
+                LastUpdated: new Date().toISOString(),
+                EffectiveFromDate: todayStr,
+              }
+            : tw,
+        ),
+      );
 
       // Also reload in background to sync with server
       loadTimeWindows(true);
@@ -585,28 +575,20 @@ const TimeWindowSettingsModal = ({
           </div>
         ) : (
           <div className="space-y-3">
-            {timeWindows
-              .filter((window) => window.ActivityType !== "hala")
-              .map((window) => {
+            {timeWindows.map((window) => {
               const config = getActivityConfig(window.ActivityType);
-              const halaWindow = timeWindows.find((row) => row.ActivityType === "hala");
               const isEditing = selectedActivity === window.ActivityType;
-              const isHalaEditing =
-                window.ActivityType === "education" && selectedActivity === "hala";
-              const cardEditing = isEditing || isHalaEditing;
-              const isJustUpdated =
-                lastUpdatedActivity === window.ActivityType ||
-                (window.ActivityType === "education" && lastUpdatedActivity === "hala");
+              const isJustUpdated = lastUpdatedActivity === window.ActivityType;
               const Icon = config.icon;
               return (
                 <motion.div
                   key={window.ActivityType}
                   className={`rounded-2xl border transition-all ${
-                    cardEditing && activePicker
+                    isEditing && activePicker
                       ? "overflow-visible z-20"
                       : "overflow-hidden"
                   } ${
-                    cardEditing
+                    isEditing
                       ? "bg-white border-green-200 shadow-lg ring-1 ring-green-100"
                       : isJustUpdated
                       ? "bg-green-50 border-green-200 shadow-sm"
@@ -615,17 +597,17 @@ const TimeWindowSettingsModal = ({
                 >
                   <div
                     className={`p-4 flex items-center gap-4 ${
-                      !cardEditing
+                      !isEditing
                         ? "cursor-pointer hover:bg-gray-50/80 active:bg-gray-50"
                         : ""
                     }`}
                     onClick={
-                      !cardEditing
+                      !isEditing
                         ? () => handleEditWindow(window)
                         : undefined
                     }
                     onKeyDown={
-                      !cardEditing
+                      !isEditing
                         ? (e) => {
                             if (e.key === "Enter" || e.key === " ") {
                               e.preventDefault();
@@ -634,10 +616,10 @@ const TimeWindowSettingsModal = ({
                           }
                         : undefined
                     }
-                    role={!cardEditing ? "button" : undefined}
-                    tabIndex={!cardEditing ? 0 : undefined}
+                    role={!isEditing ? "button" : undefined}
+                    tabIndex={!isEditing ? 0 : undefined}
                     aria-label={
-                      !cardEditing ? `Edit ${config.name} time window` : undefined
+                      !isEditing ? `Edit ${config.name} time window` : undefined
                     }
                   >
                     <div
@@ -648,20 +630,20 @@ const TimeWindowSettingsModal = ({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between pr-1">
                         <h3 className="font-bold text-gray-900 text-sm">
-                          {isHalaEditing ? "HALA" : config.name}
+                          {config.name}
                         </h3>
                         <span className="text-[10px] text-gray-400 font-medium">
-                          {(isHalaEditing ? halaWindow : window)?.isDefault
+                          {window.isDefault
                             ? "Using defaults"
-                            : (isHalaEditing ? halaWindow : window)?.LastUpdated
-                            ? `${cardEditing ? "Last updated: " : ""}${format(
-                                new Date((isHalaEditing ? halaWindow : window).LastUpdated),
+                            : window.LastUpdated
+                            ? `${isEditing ? "Last updated: " : ""}${format(
+                                new Date(window.LastUpdated),
                                 "dd/MM/yyyy",
                               )}`
                             : ""}
                         </span>
                       </div>
-                      {!cardEditing && (
+                      {!isEditing && (
                         <div className="flex items-center gap-2 mt-1">
                           <span className="text-xs font-medium text-gray-600 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100">
                             {formatTime(window.WindowStartTime)} -{" "}
@@ -669,16 +651,8 @@ const TimeWindowSettingsModal = ({
                           </span>
                         </div>
                       )}
-                      {isHalaEditing && halaWindow && (
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="text-xs font-medium text-gray-600 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100">
-                            {formatTime(halaWindow.WindowStartTime)} -{" "}
-                            {formatTime(halaWindow.WindowEndTime)}
-                          </span>
-                        </div>
-                      )}
                     </div>
-                    {!cardEditing && (
+                    {!isEditing && (
                       <span
                         className="p-2 text-gray-400 rounded-lg pointer-events-none"
                         aria-hidden="true"
@@ -687,34 +661,8 @@ const TimeWindowSettingsModal = ({
                       </span>
                     )}
                   </div>
-                  {window.ActivityType === "education" && !cardEditing && (
-                    <button
-                      type="button"
-                      className="mx-4 mb-3 flex w-[calc(100%-2rem)] items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2.5 text-left hover:bg-emerald-50"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleEditWindow(
-                          halaWindow || {
-                            ActivityType: "hala",
-                            WindowStartTime: "05:15:00",
-                            WindowEndTime: "06:00:00",
-                          },
-                        );
-                      }}
-                      aria-label="Edit HALA time window"
-                    >
-                      <div>
-                        <p className="text-xs font-bold text-emerald-800">HALA</p>
-                        <p className="text-[11px] font-medium text-emerald-700">
-                          {formatTime((halaWindow || {}).WindowStartTime || "05:15:00")} -{" "}
-                          {formatTime((halaWindow || {}).WindowEndTime || "06:00:00")}
-                        </p>
-                      </div>
-                      <Edit2 className="h-4 w-4 text-emerald-600" />
-                    </button>
-                  )}
                   <AnimatePresence>
-                    {cardEditing && (
+                    {isEditing && (
                       <motion.div
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: "auto", opacity: 1 }}
@@ -954,30 +902,23 @@ const TimeWindowSettingsModal = ({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {timeWindows
-                      .filter((window) => window.ActivityType !== "hala")
-                      .map((window) => {
+                    {timeWindows.map((window) => {
                       const config = getActivityConfig(window.ActivityType);
-                      const halaWindow = timeWindows.find((row) => row.ActivityType === "hala");
                       const isEditing =
                         selectedActivity === window.ActivityType;
-                      const isHalaEditing =
-                        window.ActivityType === "education" && selectedActivity === "hala";
-                      const cardEditing = isEditing || isHalaEditing;
                       const isJustUpdated =
-                        lastUpdatedActivity === window.ActivityType ||
-                        (window.ActivityType === "education" && lastUpdatedActivity === "hala");
+                        lastUpdatedActivity === window.ActivityType;
                       const Icon = config.icon;
 
                       return (
                         <motion.div
                           key={window.ActivityType}
                           className={`rounded-2xl border transition-all ${
-                            cardEditing && activePicker
+                            isEditing && activePicker
                               ? "overflow-visible z-20"
                               : "overflow-hidden"
                           } ${
-                            cardEditing
+                            isEditing
                               ? "bg-white border-green-200 shadow-lg ring-1 ring-green-100"
                               : isJustUpdated
                               ? "bg-green-50 border-green-200 shadow-sm"
@@ -987,17 +928,17 @@ const TimeWindowSettingsModal = ({
                           {/* Card Header / Summary */}
                           <div
                             className={`p-4 flex items-center gap-4 ${
-                              !cardEditing
+                              !isEditing
                                 ? "cursor-pointer hover:bg-gray-50/80 active:bg-gray-50"
                                 : ""
                             }`}
                             onClick={
-                              !cardEditing
+                              !isEditing
                                 ? () => handleEditWindow(window)
                                 : undefined
                             }
                             onKeyDown={
-                              !cardEditing
+                              !isEditing
                                 ? (e) => {
                                     if (e.key === "Enter" || e.key === " ") {
                                       e.preventDefault();
@@ -1006,10 +947,10 @@ const TimeWindowSettingsModal = ({
                                   }
                                 : undefined
                             }
-                            role={!cardEditing ? "button" : undefined}
-                            tabIndex={!cardEditing ? 0 : undefined}
+                            role={!isEditing ? "button" : undefined}
+                            tabIndex={!isEditing ? 0 : undefined}
                             aria-label={
-                              !cardEditing
+                              !isEditing
                                 ? `Edit ${config.name} time window`
                                 : undefined
                             }
@@ -1023,20 +964,20 @@ const TimeWindowSettingsModal = ({
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center justify-between pr-1">
                                 <h3 className="font-bold text-gray-900 text-sm">
-                                  {isHalaEditing ? "HALA" : config.name}
+                                  {config.name}
                                 </h3>
                                 <span className="text-[10px] text-gray-400 font-medium">
-                                  {(isHalaEditing ? halaWindow : window)?.isDefault
+                                  {window.isDefault
                                     ? "Using defaults"
-                                    : (isHalaEditing ? halaWindow : window)?.LastUpdated
-                                    ? `${cardEditing ? "Last updated: " : ""}${format(
-                                        new Date((isHalaEditing ? halaWindow : window).LastUpdated),
+                                    : window.LastUpdated
+                                    ? `${isEditing ? "Last updated: " : ""}${format(
+                                        new Date(window.LastUpdated),
                                         "dd/MM/yyyy",
                                       )}`
                                     : ""}
                                 </span>
                               </div>
-                              {!cardEditing && (
+                              {!isEditing && (
                                 <div className="flex items-center gap-2 mt-1">
                                   <span className="text-xs font-medium text-gray-600 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100">
                                     {formatTime(window.WindowStartTime)} -{" "}
@@ -1044,17 +985,9 @@ const TimeWindowSettingsModal = ({
                                   </span>
                                 </div>
                               )}
-                              {isHalaEditing && halaWindow && (
-                                <div className="flex items-center gap-2 mt-1">
-                                  <span className="text-xs font-medium text-gray-600 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100">
-                                    {formatTime(halaWindow.WindowStartTime)} -{" "}
-                                    {formatTime(halaWindow.WindowEndTime)}
-                                  </span>
-                                </div>
-                              )}
                             </div>
 
-                            {!cardEditing && (
+                            {!isEditing && (
                               <span
                                 className="p-2 text-gray-400 rounded-lg pointer-events-none"
                                 aria-hidden="true"
@@ -1064,36 +997,9 @@ const TimeWindowSettingsModal = ({
                             )}
                           </div>
 
-                          {window.ActivityType === "education" && !cardEditing && (
-                            <button
-                              type="button"
-                              className="mx-4 mb-3 flex w-[calc(100%-2rem)] items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2.5 text-left hover:bg-emerald-50"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleEditWindow(
-                                  halaWindow || {
-                                    ActivityType: "hala",
-                                    WindowStartTime: "05:15:00",
-                                    WindowEndTime: "06:00:00",
-                                  },
-                                );
-                              }}
-                              aria-label="Edit HALA time window"
-                            >
-                              <div>
-                                <p className="text-xs font-bold text-emerald-800">HALA</p>
-                                <p className="text-[11px] font-medium text-emerald-700">
-                                  {formatTime((halaWindow || {}).WindowStartTime || "05:15:00")} -{" "}
-                                  {formatTime((halaWindow || {}).WindowEndTime || "06:00:00")}
-                                </p>
-                              </div>
-                              <Edit2 className="h-4 w-4 text-emerald-600" />
-                            </button>
-                          )}
-
                           {/* Edit Form */}
                           <AnimatePresence>
-                            {cardEditing && (
+                            {isEditing && (
                               <motion.div
                                 initial={{ height: 0, opacity: 0 }}
                                 animate={{ height: "auto", opacity: 1 }}

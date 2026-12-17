@@ -8,16 +8,15 @@
  *
  * Permission: prefer app-entry grant; else request on save.
  * If still denied → ask Enable / Don't need (+ optional Don't ask again).
- * Save the contact before WhatsApp share so a new number is in the address book
- * when WhatsApp opens. Share still continues if contact save fails.
+ * Never blocks WhatsApp share.
  */
 import { Capacitor } from '@capacitor/core';
 import { Contacts, PhoneType } from '@capacitor-community/contacts';
 import { debugLog } from '../../../shared/utils/logger.js';
 import { buildBcmContactDisplayName } from '../domain/bcmContactName.rules.js';
-import { normalizePhoneDigits, phoneForDeviceContact } from '../domain/bcmContactPhone.rules.js';
+import { normalizePhoneDigits } from '../domain/bcmContactPhone.rules.js';
 import * as PermissionManager from '../../../shared/services/permissionManager.js';
-import BcmContacts, { findBcmContactByPhone } from '../../../shared/plugins/bcmContactsPlugin.js';
+import BcmContacts from '../../../shared/plugins/bcmContactsPlugin.js';
 import {
   isBcmContactsNeverAsk,
   promptBcmContactsEnable,
@@ -25,12 +24,10 @@ import {
 
 
 export { buildBcmContactDisplayName, formatBcmContactDate } from '../domain/bcmContactName.rules.js';
-export { normalizePhoneDigits, phonesMatch, phoneForDeviceContact } from '../domain/bcmContactPhone.rules.js';
+export { normalizePhoneDigits, phonesMatch } from '../domain/bcmContactPhone.rules.js';
 
 const BCM_CONTACT_NOTE = 'Wellness Valley BCM';
 const CONTACT_ID_PREFIX = 'wv.bcm.contactId.';
-const EDITOR_WAIT_MS = 20000;
-const EDITOR_POLL_MS = 400;
 
 function contactIdStorageKey(phone) {
   const digits = normalizePhoneDigits(phone);
@@ -80,10 +77,6 @@ function digitsOnlyPhone(phone) {
   const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
   return hasPlus ? `+${digits}` : digits;
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Pull message/code from Capacitor / plugin Error shapes. */
@@ -148,44 +141,6 @@ async function resolveContactsPermissionWithPrompt() {
 }
 
 /**
- * True when this phone is already in the device address book.
- * Android uses PhoneLookup. Other platforms fall back to the local BCM save mark.
- * @param {string|null|undefined} phone
- * @returns {Promise<boolean>}
- */
-export async function isBcmPhoneInDeviceContacts(phone) {
-  const storedPhone = phoneForDeviceContact(phone) || digitsOnlyPhone(phone);
-  if (!storedPhone) return false;
-
-  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
-    try {
-      const found = await findBcmContactByPhone({ phone: storedPhone });
-      if (found?.exists) return true;
-    } catch (err) {
-      console.warn('[BCM contact] findByPhone failed', err?.message || err);
-    }
-  }
-
-  return isBcmDeviceContactSaved(phone);
-}
-
-async function waitForDeviceContact(phone, timeoutMs = EDITOR_WAIT_MS) {
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    if (await isBcmPhoneInDeviceContacts(phone)) {
-      try {
-        const found = await findBcmContactByPhone({ phone: phoneForDeviceContact(phone) || phone });
-        return found?.contactId || 'saved';
-      } catch {
-        return 'saved';
-      }
-    }
-    await sleep(EDITOR_POLL_MS);
-  }
-  return null;
-}
-
-/**
  * Find existing BCM-managed contact ids for this phone.
  * Fast path: use the id we stored on last save (no full address-book scan).
  * Full scan only when we have no stored id — that scan is slow on large books.
@@ -239,7 +194,7 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
     return { ok: false, skipped: true, reason: 'web' };
   }
 
-  const phone = phoneForDeviceContact(opts.phoneNumber) || digitsOnlyPhone(opts.phoneNumber);
+  const phone = digitsOnlyPhone(opts.phoneNumber);
   const displayName = buildBcmContactDisplayName({
     name: opts.name,
     venue: opts.venue,
@@ -294,11 +249,6 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
         phoneTail: phone.slice(-4),
         permissionGranted: allowed,
       });
-      const editorId = await waitForDeviceContact(phone);
-      if (!editorId) {
-        return { ok: false, skipped: true, reason: 'editor-unsaved', openedEditor: true };
-      }
-      writeStoredContactId(phone, editorId);
       return { ok: true, updated, openedEditor: true };
     }
 
@@ -315,16 +265,6 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
         skipped: true,
         reason: allowed ? 'create-failed' : 'permission',
       };
-    }
-
-    if (createResult?.alreadyExisted) {
-      writeStoredContactId(phone, contactId);
-      console.warn('[BCM contact] already in address book', {
-        displayName,
-        phoneTail: phone.slice(-4),
-        contactId,
-      });
-      return { ok: true, updated: false, alreadyExisted: true };
     }
 
     for (const oldId of existingIds) {
@@ -358,55 +298,6 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
       reason: denied ? 'permission' : (formatted.message || 'error'),
     };
   }
-}
-
-/**
- * Save the BCM phone to the coach address book before WhatsApp share.
- * Returns whether Android should prime a first-time WhatsApp chat.
- * @param {{ id?: string|number|null, name?: string|null, locationName?: string|null, recordedDate?: string|null, phoneNumber?: string|null }} card
- * @param {(state: { cardId: string|number, state: string }) => void} [onContactSaveState]
- * @returns {Promise<{ contactSaved: boolean, primeWhatsAppChat: boolean }>}
- */
-export async function prepareBcmContactForWhatsAppShare(card, onContactSaveState) {
-  const phone = String(card?.phoneNumber || '').trim();
-  if (!phone) {
-    return { contactSaved: false, primeWhatsAppChat: false };
-  }
-
-  const existedBefore = await isBcmPhoneInDeviceContacts(phone);
-  if (card?.id != null) {
-    onContactSaveState?.({ cardId: card.id, state: 'saving' });
-  }
-
-  let result;
-  try {
-    result = await upsertBcmMemberToDeviceContacts({
-      name: card?.name,
-      venue: card?.locationName,
-      recordedDate: card?.recordedDate,
-      phoneNumber: phone,
-    });
-  } catch (err) {
-    console.warn('[BCM contact] prepare for share failed', err?.message || err);
-    result = { ok: false };
-  }
-
-  const contactSaved = Boolean(result?.ok);
-  if (card?.id != null) {
-    onContactSaveState?.({
-      cardId: card.id,
-      state: contactSaved ? 'saved' : 'idle',
-    });
-  }
-
-  const primeWhatsAppChat = Capacitor.getPlatform() === 'android' && !existedBefore;
-  console.warn('[BCM contact] ready for WhatsApp share', {
-    existedBefore,
-    contactSaved,
-    primeWhatsAppChat,
-    phoneTail: phone.slice(-4),
-  });
-  return { contactSaved, primeWhatsAppChat };
 }
 
 /** @deprecated Use upsertBcmMemberToDeviceContacts */

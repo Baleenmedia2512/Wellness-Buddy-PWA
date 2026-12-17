@@ -69,9 +69,6 @@ const BodyParamsShareSheet = ({
           text: caption,
           fileName: `wellness-body-params-${Date.now()}.jpg`,
           phoneNumber: memberPhone || null,
-          primeWhatsAppChat: Boolean(
-            card?.primeWhatsAppChat || preCapCard?.primeWhatsAppChat,
-          ),
         });
         if (!result?.ok && !result?.dismissed) {
           await shareTextViaWhatsApp(caption, memberPhone || null);

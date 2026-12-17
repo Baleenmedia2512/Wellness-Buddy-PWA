@@ -92,48 +92,6 @@ describe('logging parameters', () => {
     assert.match(r.calculationReason, /Not completed/i);
   });
 
-  it('education post — HALA uses 5:15–6:00, not the education window', () => {
-    const EDU_WIN = { start: '07:15:00', end: '08:45:00' };
-    const HALA_WIN = { start: '05:15:00', end: '06:00:00' };
-
-    const onTimeHala = calculateEducationPost({
-      maxPoints: 100,
-      educationLogs: [{
-        CreatedAt: '2026-07-08T05:30:00',
-        Topic: 'HALA',
-        Platform: 'Zoom',
-      }],
-      window: EDU_WIN,
-      halaWindow: HALA_WIN,
-    });
-    assert.equal(onTimeHala.earnedPoints, 100);
-
-    const halaDuringEducation = calculateEducationPost({
-      maxPoints: 100,
-      educationLogs: [{
-        CreatedAt: '2026-07-08T07:30:00',
-        Topic: 'HALA',
-        Platform: 'Zoom',
-      }],
-      window: EDU_WIN,
-      halaWindow: HALA_WIN,
-    });
-    assert.equal(halaDuringEducation.earnedPoints, 0);
-    assert.match(halaDuringEducation.calculationReason, /Late/i);
-
-    const dailyDuringHala = calculateEducationPost({
-      maxPoints: 100,
-      educationLogs: [{
-        CreatedAt: '2026-07-08T05:30:00',
-        Topic: 'Daily Education',
-        Platform: 'Zoom',
-      }],
-      window: EDU_WIN,
-      halaWindow: HALA_WIN,
-    });
-    assert.equal(dailyDuringHala.earnedPoints, 0);
-  });
-
   it('education post — scores real education when mixed with smartwatch', () => {
     const r = calculateEducationPost({
       maxPoints: 100,

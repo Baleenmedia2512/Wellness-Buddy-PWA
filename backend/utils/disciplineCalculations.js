@@ -80,10 +80,7 @@ export async function calculateMemberDiscipline(connection, userId, startDate, e
       END) as daysWithOnTimePosts
     FROM education_logs_table e
     LEFT JOIN activity_time_windows_table tw ON (
-      tw.ActivityType = CASE
-        WHEN LOWER(TRIM(e.Topic)) = 'hala' THEN 'hala'
-        ELSE 'education'
-      END
+      tw.ActivityType = 'education'
       AND e.CreatedAt >= tw.EffectiveFromDate
       AND (e.CreatedAt < tw.EffectiveToDate OR tw.EffectiveToDate IS NULL)
     )

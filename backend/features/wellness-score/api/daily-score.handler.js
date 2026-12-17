@@ -149,7 +149,6 @@ export async function computeDailyScoreForDate({ userId, date, timezoneIana }) {
     lunch: timeWindowsRaw?.lunch,
     dinner: timeWindowsRaw?.dinner,
     education: timeWindowsRaw?.education,
-    hala: timeWindowsRaw?.hala,
   };
 
   const latestWeightKg = parseWeightKg(latestWeightRow);

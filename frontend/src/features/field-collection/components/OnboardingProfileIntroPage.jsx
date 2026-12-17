@@ -5,12 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { fetchProfile, saveProfile } from '../../user/services/profileService';
 import ProfileIntroFields from '../../user/components/profile/ProfileIntroFields';
-import {
-  introPayload,
-  resolveDisplayedHerbalifeJoinedOn,
-  todayHerbalifeDate,
-  validateProfileIntro,
-} from '../../user/domain/profileIntro';
+import { introPayload, validateProfileIntro } from '../../user/domain/profileIntro';
 
 function accountIds(user) {
   return {
@@ -24,7 +19,7 @@ const EMPTY = {
   instagram: '',
   youtube: '',
   linkedin: '',
-  herbalifeJoinedOn: todayHerbalifeDate(),
+  herbalifeJoinedOn: '',
   aboutMe: '',
   qualification: '',
   languages: [],
@@ -47,17 +42,13 @@ export default function OnboardingProfileIntroPage({ user, fields = [], onComple
           instagram: data.instagram || '',
           youtube: data.youtube || '',
           linkedin: data.linkedin || '',
-          herbalifeJoinedOn: resolveDisplayedHerbalifeJoinedOn(data),
+          herbalifeJoinedOn: data.herbalifeJoinedOn || '',
           aboutMe: data.aboutMe || '',
           qualification: data.qualification || '',
           languages: Array.isArray(data.languages) ? data.languages : [],
         });
       } catch {
-        setValues((prev) => (
-          prev.herbalifeJoinedOn
-            ? prev
-            : { ...prev, herbalifeJoinedOn: todayHerbalifeDate() }
-        ));
+        // The form can still be filled if the profile read fails.
       }
     })();
     return () => { cancelled = true; };

@@ -8,7 +8,6 @@ import {
   filterEducationLogsOnly,
   isEducationLogRow,
   isSmartwatchEducationLogRow,
-  isHalaEducationTopic,
 } from '../domain/education-log.helpers.js';
 
 describe('education-log.helpers', () => {
@@ -36,12 +35,6 @@ describe('education-log.helpers', () => {
     const filtered = filterEducationLogsOnly(rows);
     assert.equal(filtered.length, 1);
     assert.equal(filtered[0].Platform, 'Zoom');
-  });
-
-  it('detects HALA meeting session topic', () => {
-    assert.equal(isHalaEducationTopic('HALA'), true);
-    assert.equal(isHalaEducationTopic(' hala '), true);
-    assert.equal(isHalaEducationTopic('Daily Education'), false);
   });
 
   it('education with no log stays not completed (no false late from watch)', () => {

@@ -23,10 +23,7 @@ import {
   resolveBcmCardAppointmentDate,
 } from '../features/body-parameters-card/domain/bcmCardDateTime.rules.js';
 import { dismissNetworkFailure } from '../shared/services/networkNotice.js';
-import {
-  isBcmDeviceContactSaved,
-  prepareBcmContactForWhatsAppShare,
-} from '../features/body-parameters-card/utils/bcmDeviceContact.js';
+import { isBcmDeviceContactSaved } from '../features/body-parameters-card/utils/bcmDeviceContact.js';
 
 /** Keep first BCM paint light — scroll loads the next pages. */
 const PAGE_SIZE = 10;
@@ -584,17 +581,6 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
         user?.userName || user?.name || user?.username || user?.displayName || ''
       ).trim();
       const resolvedAppointment = resolveBcmCardAppointmentDate(full);
-      let primeWhatsAppChat = false;
-      if (cardCore.phoneNumber) {
-        const prepared = await prepareBcmContactForWhatsAppShare(
-          {
-            ...cardCore,
-            appointmentDate: resolvedAppointment,
-          },
-          handleContactSaveState,
-        );
-        primeWhatsAppChat = Boolean(prepared?.primeWhatsAppChat);
-      }
       skipRefreshOnShareCloseRef.current = true;
       setBodyParamsPreCapCard(null);
       setBodyParamsShareData({
@@ -602,7 +588,6 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
           ...cardCore,
           appointmentDate: resolvedAppointment,
           creatorName: cardCore.creatorName || creatorName,
-          primeWhatsAppChat,
         },
         shareUrl: buildOnboardingShareUrl(getApiBaseUrl()),
         previousCard: prevCard,
@@ -614,7 +599,7 @@ const WellnessCounsellingCards = ({ user, onBack, refreshKey = 0, onCardSaved = 
     } finally {
       setSharingCardId(null);
     }
-  }, [resolveCoachId, user, handleContactSaveState]);
+  }, [resolveCoachId, user]);
 
   const handleDeleteCard = useCallback((card) => {
     if (!card?.id || deletingCardId != null) return;

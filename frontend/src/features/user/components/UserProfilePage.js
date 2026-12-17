@@ -95,7 +95,6 @@ import {
   usesFirstFillProfileOtp,
   usesUnifiedProfileChangeOtp,
 } from '../domain/profileChange';
-import { resolveDisplayedHerbalifeJoinedOn } from '../domain/profileIntro';
 import { looksLikeEmail } from '../domain/onboardingEmail';
 import { EMAIL_OTP_LENGTH } from '../domain/otpLength';
 import useOtpInput from '../hooks/useOtpInput';
@@ -190,7 +189,6 @@ const UserProfilePage = ({
   const unifiedSaveOtp = usesUnifiedProfileChangeOtp();
   const firstFillNeedsOtp = usesFirstFillProfileOtp();
   const gatedBaselineRef = useRef({});
-  const suggestedJoinDateRef = useRef('');
   const [profileChangeOtpOpen, setProfileChangeOtpOpen] = useState(false);
   const [profileChangeOtpBusy, setProfileChangeOtpBusy] = useState(false);
   const [profileChangeOtpError, setProfileChangeOtpError] = useState('');
@@ -361,9 +359,7 @@ const UserProfilePage = ({
         instagram: (preserveDraft && currentForm?.instagram) ? currentForm.instagram : (data?.instagram || ''),
         youtube: (preserveDraft && currentForm?.youtube) ? currentForm.youtube : (data?.youtube || ''),
         linkedin: (preserveDraft && currentForm?.linkedin) ? currentForm.linkedin : (data?.linkedin || ''),
-        herbalifeJoinedOn: (preserveDraft && currentForm?.herbalifeJoinedOn)
-          ? currentForm.herbalifeJoinedOn
-          : resolveDisplayedHerbalifeJoinedOn(data),
+        herbalifeJoinedOn: (preserveDraft && currentForm?.herbalifeJoinedOn) ? currentForm.herbalifeJoinedOn : (data?.herbalifeJoinedOn || ''),
         aboutMe: (preserveDraft && currentForm?.aboutMe) ? currentForm.aboutMe : (data?.aboutMe || ''),
         qualification: (preserveDraft && currentForm?.qualification) ? currentForm.qualification : (data?.qualification || ''),
         languages: (preserveDraft && Array.isArray(currentForm?.languages) && currentForm.languages.length > 0)
@@ -378,14 +374,8 @@ const UserProfilePage = ({
       };
 
       form.reload(profileData, { preserveDraft });
-      suggestedJoinDateRef.current = resolveDisplayedHerbalifeJoinedOn({
-        herbalifeJoinedOn: '',
-        herbalifeJoinedOnDefault: data?.herbalifeJoinedOnDefault,
-      });
       gatedBaselineRef.current = gatedSnapshotFromProfile({
         ...profileData,
-        // OTP still treats an unsaved default as empty until the user persists it.
-        herbalifeJoinedOn: data?.herbalifeJoinedOn || '',
         phoneNumber: profileData.phone,
         initialWeight: data?.initialWeight != null ? data.initialWeight : null,
         hasProfileImage: Boolean(
@@ -642,7 +632,6 @@ const UserProfilePage = ({
           existing: gatedBaselineRef.current,
           incoming,
           requireOtpForFirstFill: firstFillNeedsOtp,
-          suggestedJoinDate: suggestedJoinDateRef.current,
         });
         if (classified.needsOtp) {
           // Hold gated first fills (3.5.9+) and later changes for one coach OTP;
