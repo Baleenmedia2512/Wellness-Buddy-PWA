@@ -5,16 +5,37 @@
  */
 let generation = 0;
 const listeners = new Set();
-const failedAvatarUserIds = new Set();
+/** userId -> { at: ms of last failure, count: failures so far } */
+const failedAvatarUserIds = new Map();
 
-export function isAvatarFailed(userId) {
+/**
+ * A failed avatar (network blip, outage) is retried after this delay instead of
+ * showing the letter circle until the app is restarted.
+ */
+export const AVATAR_FAILED_RETRY_MS = 30 * 1000;
+/** After this many failures the avatar stays a letter circle (user has no photo). */
+export const AVATAR_FAILED_MAX_ATTEMPTS = 3;
+
+export function isAvatarFailed(userId, now = Date.now()) {
   if (userId == null || userId === '') return false;
-  return failedAvatarUserIds.has(String(userId));
+  const entry = failedAvatarUserIds.get(String(userId));
+  if (!entry) return false;
+  if (entry.count >= AVATAR_FAILED_MAX_ATTEMPTS) return true;
+  return now - entry.at < AVATAR_FAILED_RETRY_MS;
 }
 
-export function markAvatarFailed(userId) {
+/** True when a failed avatar has used up its retries (stays a letter circle). */
+export function isAvatarRetryExhausted(userId) {
+  if (userId == null || userId === '') return false;
+  const entry = failedAvatarUserIds.get(String(userId));
+  return Boolean(entry) && entry.count >= AVATAR_FAILED_MAX_ATTEMPTS;
+}
+
+export function markAvatarFailed(userId, now = Date.now()) {
   if (userId == null || userId === '') return;
-  failedAvatarUserIds.add(String(userId));
+  const key = String(userId);
+  const prev = failedAvatarUserIds.get(key);
+  failedAvatarUserIds.set(key, { at: now, count: (prev?.count || 0) + 1 });
 }
 
 export function clearAvatarFailed(userId) {

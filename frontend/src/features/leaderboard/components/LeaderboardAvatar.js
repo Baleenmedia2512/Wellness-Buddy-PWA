@@ -4,7 +4,9 @@ import {
   getAvatarDisplayVersion,
   subscribeAvatarDisplayVersion,
   isAvatarFailed,
+  isAvatarRetryExhausted,
   markAvatarFailed,
+  AVATAR_FAILED_RETRY_MS,
 } from '../../user/services/avatarDisplayVersion';
 import {
   COLOR_HEXES,
@@ -55,13 +57,27 @@ export default function LeaderboardAvatar({
     setFailed(isAvatarFailed(userId));
   }, [avatarVersion, userId]);
 
+  // A failed photo (network blip / outage) is retried later instead of staying a
+  // letter circle until the app restarts. Gives up after a few attempts.
+  useEffect(() => {
+    if (!failed || isAvatarRetryExhausted(userId)) return undefined;
+    const timer = setTimeout(
+      () => setFailed(isAvatarFailed(userId)),
+      AVATAR_FAILED_RETRY_MS + 50,
+    );
+    return () => clearTimeout(timer);
+  }, [failed, userId]);
+
   const initial = userName
     ? userName.charAt(0).toUpperCase()
     : email
       ? email.charAt(0).toUpperCase()
       : '?';
   const colorIndex = (userName || email || '').length % COLORS.length;
-  const remoteSrc = buildUserAvatarUrl(apiBaseUrl, userId, avatarVersion);
+  // inline=1 streams the bytes from the API (same as Home / My Profile). The plain URL
+  // answers with a 302 to /uploads/…, which the app WebView (no-referrer, app origin)
+  // can fail to render in the small circle even though the photo exists.
+  const remoteSrc = buildUserAvatarUrl(apiBaseUrl, userId, avatarVersion, { inline: true });
   const src = !failed ? remoteSrc : null;
 
   const handleImageError = () => {

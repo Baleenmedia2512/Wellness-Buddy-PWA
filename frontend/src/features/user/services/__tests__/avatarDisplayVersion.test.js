@@ -5,6 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AVATAR_FAILED_RETRY_MS,
   buildUserAvatarUrl,
   bumpAvatarDisplayVersion,
   clearAvatarFailed,
@@ -32,6 +33,18 @@ describe('avatarDisplayVersion', () => {
     bumpAvatarDisplayVersion();
     assert.equal(isAvatarFailed(103), false);
   });
+  it('retries a failed avatar after the retry delay, gives up after max attempts', () => {
+    const t0 = 1_000_000;
+    markAvatarFailed(201, t0);
+    assert.equal(isAvatarFailed(201, t0 + 1000), true);
+    assert.equal(isAvatarFailed(201, t0 + AVATAR_FAILED_RETRY_MS + 1), false);
+
+    markAvatarFailed(201, t0 + 40_000);
+    markAvatarFailed(201, t0 + 80_000);
+    assert.equal(isAvatarFailed(201, t0 + 80_000 + AVATAR_FAILED_RETRY_MS + 1), true);
+    clearAvatarFailed(201);
+  });
+
   it('bumps generation and notifies subscribers', () => {
     const before = getAvatarDisplayVersion();
     const seen = [];
