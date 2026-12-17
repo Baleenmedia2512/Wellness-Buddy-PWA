@@ -1,6 +1,7 @@
 package com.wellnessvalley.app.plugins;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -252,8 +253,13 @@ public class WhatsAppSharePlugin extends Plugin {
             whatsappIntent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg");
 
             whatsappIntent.putExtra(Intent.EXTRA_STREAM, imageUri);
+            // ClipData lets WhatsApp read the FileProvider image on newer Android.
+            whatsappIntent.setClipData(
+                    ClipData.newUri(getContext().getContentResolver(), "BCM card", imageUri)
+            );
             if (text != null && !text.isEmpty()) {
                 whatsappIntent.putExtra(Intent.EXTRA_TEXT, text);
+                whatsappIntent.putExtra(Intent.EXTRA_SUBJECT, text);
             }
 
             String cleanPhone = normalizeWhatsAppPhoneDigits(phoneNumber);
