@@ -468,6 +468,8 @@ export function sortActivityReportRecords(records, sortColumn, sortDir) {
     const bEmpty = bVal === '';
     if (aEmpty || bEmpty) {
       if (aEmpty && bEmpty) return 0;
+      // Club: Remote (blank) flips with the arrow — last on ↑, first on ↓.
+      if (col === 'clubName') return (aEmpty ? 1 : -1) * dir;
       return aEmpty ? 1 : -1;
     }
     if (aVal < bVal) return -1 * dir;
