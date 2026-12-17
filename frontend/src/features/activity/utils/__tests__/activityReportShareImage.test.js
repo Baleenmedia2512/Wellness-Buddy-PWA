@@ -9,6 +9,7 @@ import {
   buildActivityReportShareTableText,
   truncateActivityReportShareColumn,
   formatActivityReportShareEntryTime,
+  formatActivityReportShareDayCount,
   formatActivityReportShareRank,
   getActivityReportShareCardHeight,
   groupActivityReportShareRecordsByDate,
@@ -49,10 +50,10 @@ describe('activity report share image mapping', () => {
     assert.equal(model.invitedByLabel, 'Invited');
     assert.equal(model.groups.length, 1);
     assert.equal(model.groups[0].date, '2026-12-17');
-    assert.deepEqual(model.groups[0].rows.map((row) => [row.rankLabel, row.name, row.invitedByName, row.time]), [
-      ['01', 'BALAJI K S', 'SYSTEM', '07:00'],
-      ['02', 'LEENAH GRACE L', 'SYSTEM', '07:10'],
-      ['03', 'NITHEESHLINGAM', 'BALAJI', '06:45'],
+    assert.deepEqual(model.groups[0].rows.map((row) => [row.rankLabel, row.name, row.invitedByName, row.time, row.dayCount]), [
+      ['01', 'BALAJI K S', 'SYSTEM', '07:00', '—'],
+      ['02', 'LEENAH GRACE L', 'SYSTEM', '07:10', '—'],
+      ['03', 'NITHEESHLINGAM', 'BALAJI', '06:45', '—'],
     ]);
   });
 
@@ -97,34 +98,49 @@ describe('activity report share image mapping', () => {
     const model = buildActivityReportShareImageModel({
       activityId: 'attendance',
       activityLabel: 'Active',
+      dateLabel: 'Today',
+      scopeLabel: 'Full Team (118)',
+      attendanceLabel: 'Posted',
+      totalRecords: 3,
       records: [
-        { memberName: 'BALAJI K S', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:00:00' },
-        { memberName: 'LEENAH GRACE L', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:10:00' },
-        { memberName: 'NITHEESHLINGAM', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00' },
+        { memberName: 'BALAJI K S', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:00:00', dayCount: 3 },
+        { memberName: 'LEENAH GRACE L', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:10:00', dayCount: 1 },
+        { memberName: 'NITHEESHLINGAM', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00', dayCount: 10 },
       ],
       maxRows: 0,
     });
     const text = buildActivityReportShareTableText(model);
     assert.match(text, /Activity Report — Active/);
+    assert.match(text, /Period: Today/);
+    assert.match(text, /Team: Full Team \(118\)/);
+    assert.match(text, /Posted/);
+    assert.match(text, /Total records: 3/);
     assert.match(text, /```/);
     assert.match(text, /Date : 2026-12-17/);
-    assert.match(text, /#\s+NAME\s+Invited\s+Time/);
+    assert.match(text, /#  NAME     Invited  Time  day/);
     assert.doesNotMatch(text, /Invited By|Entry Time/);
-    assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
-    assert.match(text, /02\s+LEENAH GRA\s+SYSTEM\s+07:10/);
-    assert.match(text, /03\s+NITHEESHLI\s+BALAJI\s+06:45/);
-    assert.doesNotMatch(text, /GRACE L/);
+    assert.match(text, /01 BALAJI K SYSTEM   07:00 3/);
+    assert.match(text, /02 LEENAH G SYSTEM   07:10 1/);
+    assert.match(text, /03 NITHEESH BALAJI   06:45 10/);
+    assert.doesNotMatch(text, /GRACE L|LEENAH GRA|NITHEESHLI/);
     const tableBody = text.split('```')[1] || '';
+    const tableLines = tableBody.split('\n').filter((line) => line.startsWith('#') || /^\d/.test(line));
     tableBody.split('\n').forEach((line) => {
-      assert.ok(line.length <= 42, `mobile line too wide: ${line}`);
+      assert.ok(line.length <= 30, `mobile line too wide: ${line}`);
     });
+    assert.equal(tableLines[0].slice(3, 11), 'NAME    ');
+    assert.equal(tableLines[0].slice(12, 20), 'Invited ');
+    assert.equal(tableLines[1].slice(3, 11), 'BALAJI K');
+    assert.equal(tableLines[1].slice(12, 20), 'SYSTEM  ');
+    assert.equal(tableLines[1].slice(21, 26), '07:00');
   });
 
-  it('shows only the first 10 characters of NAME and Sponsor', () => {
-    assert.equal(truncateActivityReportShareColumn('BALAJI K S'), 'BALAJI K S');
-    assert.equal(truncateActivityReportShareColumn('mohamed yasheer'), 'mohamed ya');
-    assert.equal(truncateActivityReportShareColumn('LEENAH GRACE L'), 'LEENAH GRA');
-    assert.equal(truncateActivityReportShareColumn('NITHEESHLINGAM'), 'NITHEESHLI');
+  it('shows only the first 8 characters of NAME and Sponsor', () => {
+    assert.equal(truncateActivityReportShareColumn('BALAJI K S'), 'BALAJI K');
+    assert.equal(truncateActivityReportShareColumn('mohamed yasheer'), 'mohamed ');
+    assert.equal(truncateActivityReportShareColumn('LEENAH GRACE L'), 'LEENAH G');
+    assert.equal(truncateActivityReportShareColumn('NITHEESHLINGAM'), 'NITHEESH');
+    assert.equal(truncateActivityReportShareColumn('Vasantha P'), 'Vasantha');
 
     const model = buildActivityReportShareImageModel({
       activityId: 'breakfast',
@@ -137,11 +153,55 @@ describe('activity report share image mapping', () => {
       maxRows: 0,
     });
     const text = buildActivityReportShareTableText(model);
-    assert.match(text, /#\s+NAME\s+Sponsor\s+Time/);
+    assert.match(text, /#  NAME     Sponsor  Time  day/);
     assert.doesNotMatch(text, /Entry Time/);
-    assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
-    assert.match(text, /02\s+mohamed ya\s+SYSTEM\s+07:10/);
-    assert.match(text, /03\s+NITHEESHLI\s+BALAJI\s+06:45/);
-    assert.doesNotMatch(text, /yasheer/);
+    assert.match(text, /01 BALAJI K SYSTEM   07:00/);
+    assert.match(text, /02 mohamed  SYSTEM   07:10/);
+    assert.match(text, /03 NITHEESH BALAJI   06:45/);
+    assert.doesNotMatch(text, /yasheer|NITHEESHLINGAM|LEENAH GRACE/);
+  });
+
+  it('adds a day column for posted and not-posted counts', () => {
+    assert.equal(formatActivityReportShareDayCount(10), '10');
+    assert.equal(formatActivityReportShareDayCount(45), '45');
+    assert.equal(formatActivityReportShareDayCount(null), '—');
+
+    const posted = buildActivityReportShareImageModel({
+      activityId: 'breakfast',
+      activityLabel: 'Breakfast',
+      dateLabel: 'Today',
+      scopeLabel: 'Full Team (118)',
+      attendanceLabel: 'Posted',
+      records: [
+        { memberName: 'Nithin Test', sponsorName: 'Aarav Test', date: '2026-12-17', time: '07:12:00', dayCount: 4 },
+      ],
+      maxRows: 0,
+    });
+    const postedText = buildActivityReportShareTableText(posted);
+    assert.match(postedText, /#  NAME     Sponsor  Time  day/);
+    assert.match(postedText, /01 Nithin T Aarav Te 07:12 4/);
+
+    const notPosted = buildActivityReportShareImageModel({
+      activityId: 'breakfast',
+      activityLabel: 'Breakfast',
+      dateLabel: 'Today',
+      scopeLabel: 'Full Team (118)',
+      attendanceLabel: 'Not Posted',
+      records: [
+        { memberName: 'Nithin Test', sponsorName: 'Aarav Test', date: null, time: null, dayCount: 10 },
+        { memberName: 'yasheer', sponsorName: 'System', date: null, time: null, dayCount: 45 },
+      ],
+      maxRows: 0,
+    });
+    const notPostedText = buildActivityReportShareTableText(notPosted);
+    assert.match(notPostedText, /Period: Today/);
+    assert.match(notPostedText, /Team: Full Team \(118\)/);
+    assert.match(notPostedText, /Not Posted/);
+    assert.match(notPostedText, /Date : —/);
+    assert.match(notPostedText, /01 Nithin T Aarav Te —     10/);
+    assert.match(notPostedText, /02 yasheer  System   —     45/);
+    notPostedText.split('```')[1].split('\n').forEach((line) => {
+      assert.ok(line.length <= 30, `mobile line too wide: ${line}`);
+    });
   });
 });

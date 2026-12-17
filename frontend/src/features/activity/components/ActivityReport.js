@@ -1118,6 +1118,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         activityId: selectedActivity,
         activityLabel,
         dateLabel: activeDateLabel,
+        scopeLabel: activeScopeLabel,
+        attendanceLabel: formatActivityReportAttendance(attendanceStatus),
         fallbackDate,
         totalRecords: data.pagination?.totalRecords ?? exportRecords.length,
         records: exportRecords,

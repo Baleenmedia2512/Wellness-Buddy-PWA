@@ -77,8 +77,10 @@ export function getActivityReportShareCardHeight(rowCount, remainingCount = 0, g
   );
 }
 
-export const ACTIVITY_REPORT_SHARE_NAME_WIDTH = 10;
-export const ACTIVITY_REPORT_SHARE_INVITED_WIDTH = 10;
+export const ACTIVITY_REPORT_SHARE_NAME_WIDTH = 8;
+export const ACTIVITY_REPORT_SHARE_INVITED_WIDTH = 8;
+/** Keep each table line short enough for narrow Android / iPhone WhatsApp bubbles. */
+export const ACTIVITY_REPORT_SHARE_MOBILE_LINE_MAX = 30;
 
 function padShareColumn(value, width) {
   const text = String(value ?? '');
@@ -86,14 +88,27 @@ function padShareColumn(value, width) {
   return `${text}${' '.repeat(width - text.length)}`;
 }
 
-/** Keep the first 10 characters. "mohamed yasheer" becomes "mohamed ya". */
+function shareColumnText(value, width) {
+  return padShareColumn(truncateActivityReportShareColumn(value, width).trim() || '—', width);
+}
+
+export function formatActivityReportShareDayCount(dayCount) {
+  if (dayCount == null || dayCount === '') return '—';
+  const n = Number(dayCount);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  return String(Math.trunc(n));
+}
+
+/** Keep the first 8 characters. "mohamed yasheer" becomes "mohamed ". */
 export function truncateActivityReportShareColumn(value, width = ACTIVITY_REPORT_SHARE_NAME_WIDTH) {
   return String(value ?? '').slice(0, width);
 }
 
 /**
- * Structured WhatsApp table: NAME and Invited By/Sponsor are 10 characters wide.
- * Triple backticks keep Courier-style type.
+ * Structured one-line WhatsApp table.
+ * NAME and Invited/Sponsor are 8 characters wide and columns stay aligned.
+ * Single spaces keep each line within the mobile bubble width.
+ * Triple backticks keep Courier-style type when WhatsApp honors them.
  */
 export function buildActivityReportShareTableText(model, { whatsappMonospace = true } = {}) {
   const invitedLabel = model?.invitedByLabel || 'Invited';
@@ -106,17 +121,15 @@ export function buildActivityReportShareTableText(model, { whatsappMonospace = t
     if (groupIndex > 0) tableLines.push('');
     tableLines.push(`Date : ${group.date || '—'}`);
     tableLines.push(
-      `#   ${padShareColumn('NAME', nameWidth)}  ${padShareColumn(invitedLabel, invitedWidth)}  Time`,
+      `${padShareColumn('#', 2)} ${padShareColumn('NAME', nameWidth)} ${padShareColumn(invitedLabel, invitedWidth)} ${padShareColumn('Time', 5)} day`,
     );
     const rows = Array.isArray(group.rows) ? group.rows : [];
     rows.forEach((row) => {
-      const name = padShareColumn(truncateActivityReportShareColumn(row.name, nameWidth), nameWidth);
-      const invited = padShareColumn(
-        truncateActivityReportShareColumn(row.invitedByName, invitedWidth),
-        invitedWidth,
-      );
+      const name = shareColumnText(row.name, nameWidth);
+      const invited = shareColumnText(row.invitedByName, invitedWidth);
+      const time = padShareColumn(row.time || '—', 5);
       tableLines.push(
-        `${padShareColumn(row.rankLabel, 2)}  ${name}  ${invited}  ${row.time || '—'}`.trimEnd(),
+        `${padShareColumn(row.rankLabel, 2)} ${name} ${invited} ${time} ${row.dayCount || '—'}`.trimEnd(),
       );
     });
   });
@@ -130,14 +143,22 @@ export function buildActivityReportShareTableText(model, { whatsappMonospace = t
 
   const table = tableLines.join('\n');
   const title = `Activity Report — ${model?.activityLabel || 'Activity'}`;
-  if (!whatsappMonospace) return `${title}\n\n${table}`;
-  return `${title}\n\n\`\`\`\n${table}\n\`\`\``;
+  const headerLines = [title];
+  if (model?.dateLabel) headerLines.push(`Period: ${model.dateLabel}`);
+  if (model?.scopeLabel) headerLines.push(`Team: ${model.scopeLabel}`);
+  if (model?.attendanceLabel) headerLines.push(model.attendanceLabel);
+  headerLines.push(`Total records: ${Number(model?.totalRecords) || 0}`);
+  const header = headerLines.join('\n');
+  if (!whatsappMonospace) return `${header}\n\n${table}`;
+  return `${header}\n\n\`\`\`\n${table}\n\`\`\``;
 }
 
 export function buildActivityReportShareImageModel({
   activityId = 'education',
   activityLabel = 'Activity',
   dateLabel = '',
+  scopeLabel = '',
+  attendanceLabel = '',
   fallbackDate = '',
   totalRecords = 0,
   records = [],
@@ -154,6 +175,8 @@ export function buildActivityReportShareImageModel({
     activityId,
     activityLabel,
     dateLabel,
+    scopeLabel,
+    attendanceLabel,
     invitedByLabel: activityReportInvitedByColumnLabel(activityId),
     totalRecords: total,
     remainingCount,
@@ -166,6 +189,7 @@ export function buildActivityReportShareImageModel({
           name: displayOrDash(record?.memberName),
           invitedByName: sponsorName || '—',
           time: formatActivityReportShareEntryTime(record?.time),
+          dayCount: formatActivityReportShareDayCount(record?.dayCount),
         };
       }),
     })),
