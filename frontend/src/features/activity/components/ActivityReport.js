@@ -1127,7 +1127,8 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         throw new Error('Share card was not ready');
       }
 
-      const cardHeight = getActivityReportShareCardHeight(model.rows.length, model.remainingCount);
+      const cardHeight = Math.ceil(cardEl.scrollHeight || cardEl.offsetHeight || 0)
+        || getActivityReportShareCardHeight(model.rows.length, model.remainingCount);
       await captureAndShare(cardEl, {
         title: 'Activity Report',
         text: composeBrandedShareCaption(`Activity Report — ${activityLabel}`, {
@@ -1140,6 +1141,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         height: cardHeight,
         targetWidth: ACTIVITY_REPORT_SHARE_CARD_WIDTH,
         targetHeight: cardHeight,
+        scale: 2,
       });
     } catch (err) {
       const cancelled = (err?.name === 'AbortError')

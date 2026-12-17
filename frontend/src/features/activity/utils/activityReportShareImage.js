@@ -16,9 +16,10 @@ function displayOrDash(value) {
   return text;
 }
 
-/** Attendance / Education use Invited By; other categories use Sponsor. */
+/** Active + Education use Invited By; every other category uses Sponsor. */
 export function activityReportInvitedByColumnLabel(activityId) {
-  return activityId === 'attendance' || activityId === 'education'
+  const id = String(activityId || '').trim().toLowerCase();
+  return id === 'attendance' || id === 'education'
     ? 'Invited By'
     : 'Sponsor';
 }
@@ -75,13 +76,17 @@ export function buildActivityReportShareImageModel({
     invitedByLabel: activityReportInvitedByColumnLabel(activityId),
     totalRecords: total,
     remainingCount,
-    rows: slice.map((record, index) => ({
-      rank: index + 1,
-      name: displayOrDash(record?.memberName),
-      invitedByLine: formatActivityReportShareInvitedByLine(record, activityId),
-      date: displayOrDash(record?.date),
-      time: displayOrDash(formatActivityReportTime(record?.time) || record?.time),
-    })),
+    rows: slice.map((record, index) => {
+      const { sponsorName } = resolveSponsorCoachNames(record || {});
+      return {
+        rank: index + 1,
+        name: displayOrDash(record?.memberName),
+        invitedByName: sponsorName || '—',
+        invitedByLine: formatActivityReportShareInvitedByLine(record, activityId),
+        date: displayOrDash(record?.date),
+        time: displayOrDash(formatActivityReportTime(record?.time) || record?.time),
+      };
+    }),
   };
 }
 
@@ -91,7 +96,7 @@ export function waitForActivityReportShareCard(getElement, { maxFrames = 24 } = 
     const tick = () => {
       frames += 1;
       const el = typeof getElement === 'function' ? getElement() : null;
-      if (el && el.offsetHeight > 80 && el.offsetWidth > 80) {
+      if (el && el.offsetHeight > 80 && el.offsetWidth > 80 && frames >= 4) {
         resolve(el);
         return;
       }

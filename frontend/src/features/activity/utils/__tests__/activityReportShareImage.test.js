@@ -16,6 +16,10 @@ describe('activity report share image mapping', () => {
     assert.equal(activityReportInvitedByColumnLabel('education'), 'Invited By');
     assert.equal(activityReportInvitedByColumnLabel('weight'), 'Sponsor');
     assert.equal(activityReportInvitedByColumnLabel('breakfast'), 'Sponsor');
+    assert.equal(activityReportInvitedByColumnLabel('lunch'), 'Sponsor');
+    assert.equal(activityReportInvitedByColumnLabel('dinner'), 'Sponsor');
+    assert.equal(activityReportInvitedByColumnLabel('water'), 'Sponsor');
+    assert.equal(activityReportInvitedByColumnLabel('calories'), 'Sponsor');
   });
 
   it('shows invited-by or sponsor name, and coach when present', () => {
@@ -57,6 +61,7 @@ describe('activity report share image mapping', () => {
     });
     assert.equal(model.invitedByLabel, 'Invited By');
     assert.equal(model.rows[0].name, 'Shankar');
+    assert.equal(model.rows[0].invitedByName, 'Lawrance');
     assert.equal(model.rows[0].invitedByLine, 'Invited By: Lawrance');
     assert.equal(model.rows[0].date, '2026-12-17');
     assert.equal(model.rows[0].time, '4:08 AM');
