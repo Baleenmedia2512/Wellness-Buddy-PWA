@@ -90,6 +90,32 @@ public class WhatsAppSharePlugin extends Plugin {
         }
     }
 
+    private Intent buildClickToChatIntent(String targetPackage, String cleanPhone, String text) {
+        StringBuilder url = new StringBuilder("https://api.whatsapp.com/send?phone=").append(cleanPhone);
+        if (text != null && !text.trim().isEmpty()) {
+            url.append("&text=").append(Uri.encode(text.trim()));
+        }
+        Intent chatIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url.toString()));
+        chatIntent.setPackage(targetPackage);
+        return chatIntent;
+    }
+
+    /**
+     * Open the exact WhatsApp chat, then put the card+caption share screen on top.
+     * Both intents are started while this app is still in the foreground.
+     */
+    private void launchExactChatWithCard(Intent chatIntent, Intent shareIntent) {
+        Activity activity = getActivity();
+        Intent[] stack = new Intent[]{ chatIntent, shareIntent };
+        if (activity != null && !activity.isFinishing()) {
+            activity.startActivities(stack);
+            return;
+        }
+        chatIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivities(stack);
+    }
+
     /**
      * Share an image with full quality (no compression)
      * @param call - Contains base64Data, fileName, title, text
@@ -246,9 +272,9 @@ public class WhatsAppSharePlugin extends Plugin {
 
             Uri imageUri = writeCacheImageUri(base64Data, fileName);
 
-            // One WhatsApp screen only: image + caption together.
-            // Do not open a blank click-to-chat first — that leaves the chat
-            // without the BCM card or message.
+            // Image + caption stay on the WhatsApp share screen.
+            // For a phone number, also open that exact chat first so a new
+            // unsaved/never-messaged contact is targeted.
             Intent whatsappIntent = new Intent(Intent.ACTION_SEND);
             whatsappIntent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg");
 
@@ -283,8 +309,19 @@ public class WhatsAppSharePlugin extends Plugin {
                 } catch (Exception grantErr) {
                     Log.w(TAG, "grantUriPermission failed", grantErr);
                 }
-                launchActivity(whatsappIntent);
-                Log.d(TAG, "WhatsApp share launched (" + targetPackage + ")");
+                if (cleanPhone != null) {
+                    try {
+                        Intent chatIntent = buildClickToChatIntent(targetPackage, cleanPhone, text);
+                        launchExactChatWithCard(chatIntent, whatsappIntent);
+                        Log.d(TAG, "WhatsApp exact chat + card share launched (" + targetPackage + ")");
+                    } catch (Exception stackErr) {
+                        Log.w(TAG, "Exact-chat stack failed, sharing card only", stackErr);
+                        launchActivity(whatsappIntent);
+                    }
+                } else {
+                    launchActivity(whatsappIntent);
+                    Log.d(TAG, "WhatsApp share launched (" + targetPackage + ")");
+                }
 
                 JSObject result = new JSObject();
                 result.put("success", true);

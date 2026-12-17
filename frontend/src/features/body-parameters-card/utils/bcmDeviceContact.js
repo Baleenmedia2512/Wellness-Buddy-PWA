@@ -362,7 +362,7 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
 
 /**
  * Save the BCM phone to the coach address book before WhatsApp share.
- * WhatsApp must still open with the card image + caption in one share.
+ * WhatsApp then opens that exact number with the card image + caption.
  * @param {{ id?: string|number|null, name?: string|null, locationName?: string|null, recordedDate?: string|null, phoneNumber?: string|null }} card
  * @param {(state: { cardId: string|number, state: string }) => void} [onContactSaveState]
  * @returns {Promise<{ contactSaved: boolean, primeWhatsAppChat: boolean }>}
