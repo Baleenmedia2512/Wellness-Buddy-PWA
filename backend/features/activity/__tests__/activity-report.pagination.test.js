@@ -356,6 +356,32 @@ describe('filter / sort / paginate', () => {
     const desc = sortActivityReportRecords(clubRows, 'clubName', 'desc');
     assert.deepEqual(desc.map((r) => r.clubName), ['Zeta Club', 'Alpha Club', 'N/A']);
   });
+
+  it('flips rows with the same club (all Remote) when the direction changes', () => {
+    const remoteRows = [
+      { memberName: 'Bala', clubName: 'N/A' },
+      { memberName: 'Charu', clubName: 'N/A' },
+      { memberName: 'Anu', clubName: 'N/A' },
+    ];
+    const asc = sortActivityReportRecords(remoteRows, 'clubName', 'asc');
+    assert.deepEqual(asc.map((r) => r.memberName), ['Anu', 'Bala', 'Charu']);
+
+    const desc = sortActivityReportRecords(remoteRows, 'clubName', 'desc');
+    assert.deepEqual(desc.map((r) => r.memberName), ['Charu', 'Bala', 'Anu']);
+  });
+
+  it('breaks club ties by member name and keeps Remote last', () => {
+    const rows = [
+      { memberName: 'Zara', clubName: 'Adyar Club' },
+      { memberName: 'Mani', clubName: 'N/A' },
+      { memberName: 'Arun', clubName: 'Adyar Club' },
+    ];
+    const asc = sortActivityReportRecords(rows, 'clubName', 'asc');
+    assert.deepEqual(asc.map((r) => r.memberName), ['Arun', 'Zara', 'Mani']);
+
+    const desc = sortActivityReportRecords(rows, 'clubName', 'desc');
+    assert.deepEqual(desc.map((r) => r.memberName), ['Zara', 'Arun', 'Mani']);
+  });
 });
 
 describe('buildActivityReportPaginationMeta', () => {

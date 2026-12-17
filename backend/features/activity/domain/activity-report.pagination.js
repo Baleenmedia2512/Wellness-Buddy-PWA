@@ -414,7 +414,25 @@ export function sortActivityReportRecords(records, sortColumn, sortDir) {
   const dir = sortDir === 'asc' ? 1 : -1;
   const col = ACTIVITY_REPORT_SORTABLE.has(sortColumn) ? sortColumn : 'date';
 
+  // Equal values (e.g. every club "Remote") must still flip with the direction.
+  const byMemberName = (a, b) => {
+    const an = activityReportBlankSortLabel(a?.memberName).toLowerCase();
+    const bn = activityReportBlankSortLabel(b?.memberName).toLowerCase();
+    if (an === bn) return 0;
+    if (!an) return 1;
+    if (!bn) return -1;
+    return (an < bn ? -1 : 1) * dir;
+  };
+
   list.sort((a, b) => {
+    const primary = compareByColumn(a, b);
+    if (primary !== 0 || col === 'memberName' || col === 'date') return primary;
+    return byMemberName(a, b);
+  });
+
+  return list;
+
+  function compareByColumn(a, b) {
     let aVal = activityReportSortValue(a, col);
     let bVal = activityReportSortValue(b, col);
 
@@ -455,9 +473,7 @@ export function sortActivityReportRecords(records, sortColumn, sortDir) {
     if (aVal < bVal) return -1 * dir;
     if (aVal > bVal) return 1 * dir;
     return 0;
-  });
-
-  return list;
+  }
 }
 
 /**
