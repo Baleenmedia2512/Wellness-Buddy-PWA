@@ -20,11 +20,11 @@ function recordDateKey(record) {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
 }
 
-/** Active + Education use Invited By; every other category uses Sponsor. */
+/** Active + Education use Invited; every other category uses Sponsor. */
 export function activityReportInvitedByColumnLabel(activityId) {
   const id = String(activityId || '').trim().toLowerCase();
   return id === 'attendance' || id === 'education'
-    ? 'Invited By'
+    ? 'Invited'
     : 'Sponsor';
 }
 
@@ -96,7 +96,7 @@ export function truncateActivityReportShareColumn(value, width = ACTIVITY_REPORT
  * Triple backticks keep Courier-style type.
  */
 export function buildActivityReportShareTableText(model, { whatsappMonospace = true } = {}) {
-  const invitedLabel = model?.invitedByLabel || 'Invited By';
+  const invitedLabel = model?.invitedByLabel || 'Invited';
   const groups = Array.isArray(model?.groups) ? model.groups : [];
   const tableLines = [];
   const nameWidth = ACTIVITY_REPORT_SHARE_NAME_WIDTH;
@@ -106,7 +106,7 @@ export function buildActivityReportShareTableText(model, { whatsappMonospace = t
     if (groupIndex > 0) tableLines.push('');
     tableLines.push(`Date : ${group.date || '—'}`);
     tableLines.push(
-      `#   ${padShareColumn('NAME', nameWidth)}  ${padShareColumn(invitedLabel, invitedWidth)}  Entry Time`,
+      `#   ${padShareColumn('NAME', nameWidth)}  ${padShareColumn(invitedLabel, invitedWidth)}  Time`,
     );
     const rows = Array.isArray(group.rows) ? group.rows : [];
     rows.forEach((row) => {

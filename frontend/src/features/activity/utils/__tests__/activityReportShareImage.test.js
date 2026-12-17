@@ -15,9 +15,9 @@ import {
 } from '../activityReportShareImage.js';
 
 describe('activity report share image mapping', () => {
-  it('labels Active and Education as Invited By, other categories as Sponsor', () => {
-    assert.equal(activityReportInvitedByColumnLabel('attendance'), 'Invited By');
-    assert.equal(activityReportInvitedByColumnLabel('education'), 'Invited By');
+  it('labels Active and Education as Invited, other categories as Sponsor', () => {
+    assert.equal(activityReportInvitedByColumnLabel('attendance'), 'Invited');
+    assert.equal(activityReportInvitedByColumnLabel('education'), 'Invited');
     assert.equal(activityReportInvitedByColumnLabel('weight'), 'Sponsor');
     assert.equal(activityReportInvitedByColumnLabel('breakfast'), 'Sponsor');
     assert.equal(activityReportInvitedByColumnLabel('lunch'), 'Sponsor');
@@ -46,7 +46,7 @@ describe('activity report share image mapping', () => {
         { memberName: 'NITHEESHLINGAM', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00' },
       ],
     });
-    assert.equal(model.invitedByLabel, 'Invited By');
+    assert.equal(model.invitedByLabel, 'Invited');
     assert.equal(model.groups.length, 1);
     assert.equal(model.groups[0].date, '2026-12-17');
     assert.deepEqual(model.groups[0].rows.map((row) => [row.rankLabel, row.name, row.invitedByName, row.time]), [
@@ -108,7 +108,8 @@ describe('activity report share image mapping', () => {
     assert.match(text, /Activity Report — Active/);
     assert.match(text, /```/);
     assert.match(text, /Date : 2026-12-17/);
-    assert.match(text, /#\s+NAME\s+Invited By\s+Entry Time/);
+    assert.match(text, /#\s+NAME\s+Invited\s+Time/);
+    assert.doesNotMatch(text, /Invited By|Entry Time/);
     assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
     assert.match(text, /02\s+LEENAH GRA\s+SYSTEM\s+07:10/);
     assert.match(text, /03\s+NITHEESHLI\s+BALAJI\s+06:45/);
@@ -136,7 +137,8 @@ describe('activity report share image mapping', () => {
       maxRows: 0,
     });
     const text = buildActivityReportShareTableText(model);
-    assert.match(text, /#\s+NAME\s+Sponsor\s+Entry Time/);
+    assert.match(text, /#\s+NAME\s+Sponsor\s+Time/);
+    assert.doesNotMatch(text, /Entry Time/);
     assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
     assert.match(text, /02\s+mohamed ya\s+SYSTEM\s+07:10/);
     assert.match(text, /03\s+NITHEESHLI\s+BALAJI\s+06:45/);
