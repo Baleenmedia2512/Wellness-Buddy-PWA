@@ -6,7 +6,7 @@
  * Plugin has no updateContact — overwrite = delete prior BCM contact + create.
  * Only deletes contacts we created (stored id / note marker / BCM name pattern).
  *
- * Permission: prefer app-entry grant; else request on save.
+ * Permission: asked when the user enters the app; BCM save re-checks if needed.
  * If still denied → ask Enable / Don't need (+ optional Don't ask again).
  * Save the contact before WhatsApp share so a new number is in the address book
  * when WhatsApp opens. Share still continues if contact save fails.
