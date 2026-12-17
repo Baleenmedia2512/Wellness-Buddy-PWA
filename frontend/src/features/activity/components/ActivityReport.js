@@ -16,16 +16,9 @@ import {
   formatActivityReportTime,
 } from '../utils/activityReportShareText';
 import {
-  ACTIVITY_REPORT_SHARE_CARD_WIDTH,
   buildActivityReportShareImageModel,
-  getActivityReportShareCardHeight,
-  waitForActivityReportShareCard,
+  buildActivityReportShareTableText,
 } from '../utils/activityReportShareImage';
-import ActivityReportShareCard from './ActivityReportShareCard';
-import {
-  captureAndShare,
-  composeBrandedShareCaption,
-} from '../../../shared/utils/shareUtils.js';
 import { enrichActivityReportWeightDeltas } from '../utils/activityReportWeightDelta';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
@@ -130,8 +123,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const [detailLoading, setDetailLoading] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);
-  const [shareCardModel, setShareCardModel] = useState(null);
-  const shareCardRef = useRef(null);
   const [error, setError] = useState('');
   const [dateRange, setDateRange] = useState('today');
   const [customStartDate, setCustomStartDate] = useState(null);
@@ -1127,31 +1118,39 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         fallbackDate,
         totalRecords: data.pagination?.totalRecords ?? exportRecords.length,
         records: exportRecords,
+        maxRows: 0,
       });
+      const text = buildActivityReportShareTableText(model);
 
-      setShareCardModel(model);
-      const cardEl = await waitForActivityReportShareCard(() => shareCardRef.current);
-      if (!cardEl) {
-        throw new Error('Share card was not ready');
+      const isNative = Capacitor.isNativePlatform();
+      if (isNative) {
+        const canShare = await Share.canShare().catch(() => ({ value: false }));
+        if (canShare.value) {
+          await Share.share({
+            title: 'Activity Report',
+            text,
+            dialogTitle: 'Share Activity Report',
+          });
+        } else if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          alert('Report copied to clipboard');
+        } else {
+          alert('Sharing is not available on this device');
+        }
+      } else if (navigator.share) {
+        try {
+          await navigator.share({ title: 'Activity Report', text });
+        } catch (shareErr) {
+          const cancelled = (shareErr?.name === 'AbortError')
+            || (shareErr?.message || '').toLowerCase().includes('cancel');
+          if (!cancelled) throw shareErr;
+        }
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        alert('Report copied to clipboard');
+      } else {
+        alert('Sharing is not supported in this browser');
       }
-
-      const shareRowCount = (model.groups || []).reduce((sum, group) => sum + (group.rows?.length || 0), 0);
-      const cardHeight = Math.ceil(cardEl.scrollHeight || cardEl.offsetHeight || 0)
-        || getActivityReportShareCardHeight(shareRowCount, model.remainingCount, model.groups.length);
-      await captureAndShare(cardEl, {
-        title: 'Activity Report',
-        text: composeBrandedShareCaption(`Activity Report — ${activityLabel}`, {
-          savedUserName: user?.userName || user?.UserName || user?.name,
-          user,
-        }),
-        fileName: `activity-report-${String(activityLabel).toLowerCase().replace(/\s+/g, '-')}-${Date.now()}.jpg`,
-        quality: 0.92,
-        width: ACTIVITY_REPORT_SHARE_CARD_WIDTH,
-        height: cardHeight,
-        targetWidth: ACTIVITY_REPORT_SHARE_CARD_WIDTH,
-        targetHeight: cardHeight,
-        scale: 2,
-      });
     } catch (err) {
       const cancelled = (err?.name === 'AbortError')
         || (err?.message || '').toLowerCase().includes('cancel');
@@ -1160,7 +1159,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         alert('Failed to share report. Please try again.');
       }
     } finally {
-      setShareCardModel(null);
       setShareLoading(false);
     }
   };
@@ -1311,7 +1309,7 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
                       <TouchFeedbackButton
                         onClick={handleShare}
                         disabled={shareLoading || exportLoading || detailLoading}
-                        ariaLabel={shareLoading ? 'Sharing report image' : 'Share report as image'}
+                        ariaLabel={shareLoading ? 'Sharing report' : 'Share report'}
                         className="flex items-center justify-center p-1.5 bg-white border border-green-600 text-green-700 rounded-md hover:bg-green-50 disabled:opacity-50"
                       >
                         <Share2 className={`w-3.5 h-3.5 ${shareLoading ? 'animate-pulse' : ''}`} />
@@ -1529,7 +1527,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         memberUserId={profileUserId}
         apiBaseUrl={apiBaseUrl}
       />
-      <ActivityReportShareCard ref={shareCardRef} model={shareCardModel} />
     </div>
   );
 };

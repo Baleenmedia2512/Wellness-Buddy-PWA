@@ -80,6 +80,55 @@ export function getActivityReportShareCardHeight(rowCount, remainingCount = 0, g
 /**
  * Map Activity Report records onto the WhatsApp share table.
  */
+function padShareColumn(value, width) {
+  const text = String(value ?? '');
+  if (text.length >= width) return text;
+  return `${text}${' '.repeat(width - text.length)}`;
+}
+
+/**
+ * Courier-style WhatsApp table. Triple backticks make WhatsApp use a monospace font.
+ */
+export function buildActivityReportShareTableText(model, { whatsappMonospace = true } = {}) {
+  const invitedLabel = model?.invitedByLabel || 'Invited By';
+  const groups = Array.isArray(model?.groups) ? model.groups : [];
+  const tableLines = [];
+
+  groups.forEach((group, groupIndex) => {
+    if (groupIndex > 0) tableLines.push('');
+    tableLines.push(`Date : ${group.date || '—'}`);
+    const rows = Array.isArray(group.rows) ? group.rows : [];
+    const nameWidth = Math.max(
+      4,
+      ...rows.map((row) => String(row?.name || '').length),
+    );
+    const invitedWidth = Math.max(
+      invitedLabel.length,
+      ...rows.map((row) => String(row?.invitedByName || '').length),
+    );
+    tableLines.push(
+      `#     ${padShareColumn('NAME', nameWidth)}   ${padShareColumn(invitedLabel, invitedWidth)}   Entry Time`,
+    );
+    rows.forEach((row) => {
+      tableLines.push(
+        `${padShareColumn(row.rankLabel, 2)}    ${padShareColumn(row.name, nameWidth)}   ${padShareColumn(row.invitedByName, invitedWidth)}   ${row.time}`,
+      );
+    });
+  });
+
+  if ((model?.remainingCount || 0) > 0) {
+    tableLines.push('');
+    tableLines.push(
+      `… and ${model.remainingCount} more record${model.remainingCount === 1 ? '' : 's'}`,
+    );
+  }
+
+  const table = tableLines.join('\n');
+  const title = `Activity Report — ${model?.activityLabel || 'Activity'}`;
+  if (!whatsappMonospace) return `${title}\n\n${table}`;
+  return `${title}\n\n\`\`\`\n${table}\n\`\`\``;
+}
+
 export function buildActivityReportShareImageModel({
   activityId = 'education',
   activityLabel = 'Activity',
@@ -87,9 +136,11 @@ export function buildActivityReportShareImageModel({
   fallbackDate = '',
   totalRecords = 0,
   records = [],
+  maxRows = ACTIVITY_REPORT_SHARE_IMAGE_MAX_ROWS,
 } = {}) {
   const list = Array.isArray(records) ? records : [];
-  const slice = list.slice(0, ACTIVITY_REPORT_SHARE_IMAGE_MAX_ROWS);
+  const limit = Number(maxRows);
+  const slice = Number.isFinite(limit) && limit > 0 ? list.slice(0, limit) : list;
   const total = Number(totalRecords) || list.length;
   const remainingCount = Math.max(0, total - slice.length);
   const grouped = groupActivityReportShareRecordsByDate(slice, fallbackDate);

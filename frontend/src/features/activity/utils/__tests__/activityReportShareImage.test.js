@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
   activityReportInvitedByColumnLabel,
   buildActivityReportShareImageModel,
+  buildActivityReportShareTableText,
   formatActivityReportShareEntryTime,
   formatActivityReportShareRank,
   getActivityReportShareCardHeight,
@@ -89,5 +90,25 @@ describe('activity report share image mapping', () => {
     const shortCard = getActivityReportShareCardHeight(5);
     const longCard = getActivityReportShareCardHeight(34);
     assert.ok(longCard > shortCard);
+  });
+
+  it('builds a Courier-style WhatsApp text table', () => {
+    const model = buildActivityReportShareImageModel({
+      activityId: 'attendance',
+      activityLabel: 'Active',
+      records: [
+        { memberName: 'BALAJI K S', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:00:00' },
+        { memberName: 'LEENAH GRACE L', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:10:00' },
+        { memberName: 'NITHEESHLINGAM', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00' },
+      ],
+      maxRows: 0,
+    });
+    const text = buildActivityReportShareTableText(model);
+    assert.match(text, /Activity Report — Active/);
+    assert.match(text, /```/);
+    assert.match(text, /Date : 2026-12-17/);
+    assert.match(text, /#\s+NAME\s+Invited By\s+Entry Time/);
+    assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
+    assert.match(text, /03\s+NITHEESHLINGAM\s+BALAJI\s+06:45/);
   });
 });
