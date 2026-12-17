@@ -1,5 +1,4 @@
 import React, { forwardRef } from 'react';
-import { ClipboardList } from 'lucide-react';
 import { ACTIVITY_REPORT_SHARE_CARD_WIDTH } from '../utils/activityReportShareImage.js';
 
 function getLogoSrc() {
@@ -13,32 +12,21 @@ function getLogoSrc() {
   return '/logo.png';
 }
 
-function rankBadgeStyle(rank) {
-  if (rank === 1) return { backgroundColor: '#eab308', color: '#ffffff' };
-  if (rank === 2) return { backgroundColor: '#9ca3af', color: '#111827' };
-  if (rank === 3) return { backgroundColor: '#f97316', color: '#ffffff' };
-  return { backgroundColor: '#16a34a', color: '#ffffff' };
-}
-
 const CELL = {
-  padding: '12px 8px',
+  padding: '6px 8px',
   verticalAlign: 'middle',
   overflow: 'visible',
-  borderBottom: '1px solid #f0fdf4',
+  textAlign: 'left',
+  lineHeight: '20px',
 };
 
 /**
- * Off-screen poster captured for Activity Report Category share.
- * Uses a table + overflow:visible so html2canvas does not clip or overlap names.
+ * WhatsApp share poster: Date header + # / NAME / Invited By|Sponsor / Entry Time.
  */
 const ActivityReportShareCard = forwardRef(function ActivityReportShareCard({ model }, ref) {
   if (!model) return null;
 
-  const metaParts = [];
-  if (model.dateLabel) metaParts.push(`Period: ${model.dateLabel}`);
-  if (model.scopeLabel) metaParts.push(`Team: ${model.scopeLabel}`);
-  if (model.attendanceLabel) metaParts.push(model.attendanceLabel);
-  metaParts.push(`${model.totalRecords} record${model.totalRecords === 1 ? '' : 's'}`);
+  const groups = Array.isArray(model.groups) ? model.groups : [];
 
   return (
     <div
@@ -58,10 +46,11 @@ const ActivityReportShareCard = forwardRef(function ActivityReportShareCard({ mo
       <div
         style={{
           width: ACTIVITY_REPORT_SHARE_CARD_WIDTH,
-          padding: '16px 24px 24px 24px',
+          padding: '20px 28px 24px 28px',
           boxSizing: 'border-box',
           backgroundColor: '#ffffff',
-          fontFamily: "Arial, Helvetica, sans-serif",
+          fontFamily: "'Courier New', Courier, monospace",
+          color: '#111827',
         }}
       >
         <header
@@ -69,186 +58,124 @@ const ActivityReportShareCard = forwardRef(function ActivityReportShareCard({ mo
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '16px',
-            paddingBottom: '10px',
-            borderBottom: '2px solid #dcfce7',
+            gap: '12px',
+            paddingBottom: '12px',
+            borderBottom: '2px solid #111827',
+            marginBottom: '14px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <span
-              style={{
-                display: 'flex',
-                width: '56px',
-                height: '56px',
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: '16px',
-                backgroundColor: '#dcfce7',
-                flexShrink: 0,
-              }}
-            >
-              <ClipboardList style={{ width: '32px', height: '32px', color: '#15803d' }} />
-            </span>
-            <div>
-              <h3
-                style={{
-                  fontSize: '26px',
-                  fontWeight: 800,
-                  color: '#14532d',
-                  margin: 0,
-                  lineHeight: '32px',
-                }}
-              >
-                Activity Report — {model.activityLabel}
-              </h3>
-              <p
-                style={{
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  color: '#166534',
-                  margin: '6px 0 0 0',
-                  lineHeight: '20px',
-                }}
-              >
-                {metaParts.join(' · ')}
-              </p>
-            </div>
+          <div
+            style={{
+              fontFamily: 'Arial, Helvetica, sans-serif',
+              fontSize: '22px',
+              fontWeight: 800,
+              lineHeight: '28px',
+              color: '#14532d',
+            }}
+          >
+            Activity Report — {model.activityLabel}
           </div>
           <img
             src={getLogoSrc()}
             alt="Wellness Valley"
-            width={84}
-            height={84}
-            style={{ width: '84px', height: '84px', objectFit: 'contain', flexShrink: 0 }}
+            width={56}
+            height={56}
+            style={{ width: '56px', height: '56px', objectFit: 'contain', flexShrink: 0 }}
             crossOrigin="anonymous"
           />
         </header>
 
-        <table
-          style={{
-            width: '100%',
-            borderCollapse: 'collapse',
-            marginTop: '8px',
-            tableLayout: 'fixed',
-          }}
-        >
-          <colgroup>
-            <col style={{ width: '48px' }} />
-            <col style={{ width: '230px' }} />
-            <col style={{ width: '230px' }} />
-            <col style={{ width: '120px' }} />
-            <col style={{ width: '92px' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              {['#', 'Name', model.invitedByLabel, 'Date', 'Entry Time'].map((label) => (
-                <th
-                  key={label}
-                  style={{
-                    ...CELL,
-                    textAlign: 'left',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    color: '#6b7280',
-                    textTransform: 'uppercase',
-                    borderBottom: '1px solid #ecfdf5',
-                    paddingTop: '12px',
-                    paddingBottom: '8px',
-                  }}
-                >
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {model.rows.map((row) => (
-              <tr key={`${row.rank}-${row.name}-${row.date}-${row.time}`}>
-                <td style={CELL}>
-                  <span
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '16px',
-                      display: 'inline-block',
-                      textAlign: 'center',
-                      lineHeight: '32px',
-                      fontSize: '14px',
-                      fontWeight: 800,
-                      ...rankBadgeStyle(row.rank),
-                    }}
-                  >
-                    {row.rank}
-                  </span>
-                </td>
-                <td
-                  style={{
-                    ...CELL,
-                    fontSize: '17px',
-                    fontWeight: 700,
-                    color: '#111827',
-                    lineHeight: '22px',
-                    whiteSpace: 'normal',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {row.name}
-                </td>
-                <td
-                  style={{
-                    ...CELL,
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    color: '#374151',
-                    lineHeight: '20px',
-                    whiteSpace: 'normal',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  <div style={{ overflow: 'visible', lineHeight: '20px' }}>{row.invitedByName}</div>
-                </td>
-                <td
-                  style={{
-                    ...CELL,
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: '#111827',
-                    lineHeight: '18px',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {row.date}
-                </td>
-                <td style={CELL}>
-                  <span
-                    style={{
-                      display: 'inline-block',
-                      fontSize: '13px',
-                      fontWeight: 800,
-                      color: '#166534',
-                      backgroundColor: '#ecfdf5',
-                      borderRadius: '10px',
-                      padding: '6px 8px',
-                      lineHeight: '16px',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {row.time}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {groups.map((group, groupIndex) => (
+          <section
+            key={`${group.date}-${groupIndex}`}
+            style={{ marginTop: groupIndex === 0 ? 0 : '22px' }}
+          >
+            <div
+              style={{
+                fontSize: '18px',
+                fontWeight: 700,
+                lineHeight: '24px',
+                marginBottom: '8px',
+                overflow: 'visible',
+              }}
+            >
+              Date : {group.date}
+            </div>
+            <table
+              style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                tableLayout: 'fixed',
+              }}
+            >
+              <colgroup>
+                <col style={{ width: '56px' }} />
+                <col style={{ width: '280px' }} />
+                <col style={{ width: '250px' }} />
+                <col style={{ width: '126px' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  {['#', 'NAME', model.invitedByLabel, 'Entry Time'].map((label) => (
+                    <th
+                      key={label}
+                      style={{
+                        ...CELL,
+                        fontSize: '15px',
+                        fontWeight: 700,
+                        borderBottom: '1px solid #111827',
+                        paddingBottom: '8px',
+                      }}
+                    >
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {group.rows.map((row) => (
+                  <tr key={`${group.date}-${row.rankLabel}-${row.name}-${row.time}`}>
+                    <td style={{ ...CELL, fontSize: '16px', fontWeight: 700 }}>{row.rankLabel}</td>
+                    <td
+                      style={{
+                        ...CELL,
+                        fontSize: '16px',
+                        fontWeight: 700,
+                        whiteSpace: 'normal',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {row.name}
+                    </td>
+                    <td
+                      style={{
+                        ...CELL,
+                        fontSize: '16px',
+                        fontWeight: 600,
+                        whiteSpace: 'normal',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {row.invitedByName}
+                    </td>
+                    <td style={{ ...CELL, fontSize: '16px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {row.time}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ))}
 
         {model.remainingCount > 0 ? (
           <p
             style={{
-              margin: '12px 0 0 0',
+              margin: '14px 0 0 0',
               fontSize: '14px',
               fontWeight: 600,
               color: '#6b7280',
-              textAlign: 'center',
+              textAlign: 'left',
               lineHeight: '20px',
             }}
           >

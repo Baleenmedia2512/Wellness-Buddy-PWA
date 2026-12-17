@@ -1,19 +1,23 @@
 import { resolveSponsorCoachNames } from '../../../shared/utils/sponsorCoachLabels.js';
-import { formatActivityReportTime } from './activityReportShareText.js';
 
 export const ACTIVITY_REPORT_SHARE_CARD_WIDTH = 768;
 export const ACTIVITY_REPORT_SHARE_IMAGE_MAX_ROWS = 80;
 
-const SHARE_CARD_HEADER = 176;
-const SHARE_CARD_META = 44;
-const SHARE_CARD_COLUMN_HEAD = 40;
-const SHARE_CARD_ROW = 76;
-const SHARE_CARD_FOOTER = 52;
+const SHARE_CARD_HEADER = 120;
+const SHARE_CARD_DATE = 36;
+const SHARE_CARD_COLUMN_HEAD = 32;
+const SHARE_CARD_ROW = 30;
+const SHARE_CARD_FOOTER = 40;
 
 function displayOrDash(value) {
   const text = String(value ?? '').trim();
   if (!text || /^n\/?a$/i.test(text)) return '—';
   return text;
+}
+
+function recordDateKey(record) {
+  const date = String(record?.date || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
 }
 
 /** Active + Education use Invited By; every other category uses Sponsor. */
@@ -24,41 +28,63 @@ export function activityReportInvitedByColumnLabel(activityId) {
     : 'Sponsor';
 }
 
-/**
- * Invited-by (or sponsor) plus Ideal Coach when present.
- * @param {object} record
- * @param {string} activityId
- * @returns {string}
- */
-export function formatActivityReportShareInvitedByLine(record, activityId) {
-  const { sponsorName, idealCoachName } = resolveSponsorCoachNames(record || {});
-  const label = activityReportInvitedByColumnLabel(activityId);
-  const parts = [`${label}: ${sponsorName || '—'}`];
-  if (idealCoachName) parts.push(`Coach: ${idealCoachName}`);
-  return parts.join(' · ');
+/** Share image time is 24h HH:mm, e.g. 07:00. */
+export function formatActivityReportShareEntryTime(time) {
+  if (time == null || time === '' || time === 'N/A') return '—';
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(time).trim());
+  if (!match) return displayOrDash(time);
+  const hour = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return displayOrDash(time);
+  return `${String(hour).padStart(2, '0')}:${match[2]}`;
 }
 
-export function getActivityReportShareCardHeight(rowCount, remainingCount = 0) {
+export function formatActivityReportShareRank(rank) {
+  const n = Number(rank);
+  if (!Number.isFinite(n) || n < 1) return '—';
+  return String(Math.trunc(n)).padStart(2, '0');
+}
+
+/**
+ * Keep report order, then split into one table per calendar date.
+ */
+export function groupActivityReportShareRecordsByDate(records, fallbackDate = '') {
+  const list = Array.isArray(records) ? records : [];
+  const fallback = recordDateKey({ date: fallbackDate }) || displayOrDash(fallbackDate);
+  const groups = [];
+  const indexByDate = new Map();
+
+  list.forEach((record) => {
+    const key = recordDateKey(record) || fallback || '—';
+    if (!indexByDate.has(key)) {
+      indexByDate.set(key, groups.length);
+      groups.push({ date: key, records: [] });
+    }
+    groups[indexByDate.get(key)].records.push(record);
+  });
+
+  return groups.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+}
+
+export function getActivityReportShareCardHeight(rowCount, remainingCount = 0, groupCount = 1) {
   const rows = Math.max(0, Number(rowCount) || 0);
-  const footer = remainingCount > 0 ? SHARE_CARD_FOOTER : 28;
+  const groups = Math.max(1, Number(groupCount) || 1);
+  const footer = remainingCount > 0 ? SHARE_CARD_FOOTER : 24;
   return Math.round(
     SHARE_CARD_HEADER
-    + SHARE_CARD_META
-    + SHARE_CARD_COLUMN_HEAD
+    + (groups * (SHARE_CARD_DATE + SHARE_CARD_COLUMN_HEAD))
     + (rows * SHARE_CARD_ROW)
     + footer,
   );
 }
 
 /**
- * Map Activity Report records onto the graphical share card rows.
+ * Map Activity Report records onto the WhatsApp share table.
  */
 export function buildActivityReportShareImageModel({
   activityId = 'education',
   activityLabel = 'Activity',
   dateLabel = '',
-  scopeLabel = '',
-  attendanceLabel = '',
+  fallbackDate = '',
   totalRecords = 0,
   records = [],
 } = {}) {
@@ -66,27 +92,27 @@ export function buildActivityReportShareImageModel({
   const slice = list.slice(0, ACTIVITY_REPORT_SHARE_IMAGE_MAX_ROWS);
   const total = Number(totalRecords) || list.length;
   const remainingCount = Math.max(0, total - slice.length);
+  const grouped = groupActivityReportShareRecordsByDate(slice, fallbackDate);
 
   return {
     activityId,
     activityLabel,
     dateLabel,
-    scopeLabel,
-    attendanceLabel,
     invitedByLabel: activityReportInvitedByColumnLabel(activityId),
     totalRecords: total,
     remainingCount,
-    rows: slice.map((record, index) => {
-      const { sponsorName } = resolveSponsorCoachNames(record || {});
-      return {
-        rank: index + 1,
-        name: displayOrDash(record?.memberName),
-        invitedByName: sponsorName || '—',
-        invitedByLine: formatActivityReportShareInvitedByLine(record, activityId),
-        date: displayOrDash(record?.date),
-        time: displayOrDash(formatActivityReportTime(record?.time) || record?.time),
-      };
-    }),
+    groups: grouped.map((group) => ({
+      date: group.date,
+      rows: group.records.map((record, index) => {
+        const { sponsorName } = resolveSponsorCoachNames(record || {});
+        return {
+          rankLabel: formatActivityReportShareRank(index + 1),
+          name: displayOrDash(record?.memberName),
+          invitedByName: sponsorName || '—',
+          time: formatActivityReportShareEntryTime(record?.time),
+        };
+      }),
+    })),
   };
 }
 

@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import {
   activityReportInvitedByColumnLabel,
   buildActivityReportShareImageModel,
-  formatActivityReportShareInvitedByLine,
+  formatActivityReportShareEntryTime,
+  formatActivityReportShareRank,
   getActivityReportShareCardHeight,
+  groupActivityReportShareRecordsByDate,
 } from '../activityReportShareImage.js';
 
 describe('activity report share image mapping', () => {
@@ -22,55 +24,70 @@ describe('activity report share image mapping', () => {
     assert.equal(activityReportInvitedByColumnLabel('calories'), 'Sponsor');
   });
 
-  it('shows invited-by or sponsor name, and coach when present', () => {
-    assert.equal(
-      formatActivityReportShareInvitedByLine({
-        sponsorName: 'Pitchaimani N',
-        coachName: 'Pitchaimani N',
-        idealCoachName: 'Yasheer',
-      }, 'attendance'),
-      'Invited By: Pitchaimani N · Coach: Yasheer',
-    );
-    assert.equal(
-      formatActivityReportShareInvitedByLine({
-        sponsorName: 'Adhithya',
-        idealCoachName: null,
-      }, 'weight'),
-      'Sponsor: Adhithya',
-    );
-    assert.equal(
-      formatActivityReportShareInvitedByLine({ sponsorName: 'N/A', coachName: 'N/A' }, 'education'),
-      'Invited By: —',
-    );
+  it('formats rank as 01 and entry time as 24h HH:mm', () => {
+    assert.equal(formatActivityReportShareRank(1), '01');
+    assert.equal(formatActivityReportShareRank(12), '12');
+    assert.equal(formatActivityReportShareEntryTime('07:00:00'), '07:00');
+    assert.equal(formatActivityReportShareEntryTime('7:10'), '07:10');
+    assert.equal(formatActivityReportShareEntryTime(null), '—');
   });
 
-  it('maps name, invited-by line, date and 12h entry time', () => {
+  it('maps Active rows to name, invited-by and 24h time', () => {
     const model = buildActivityReportShareImageModel({
       activityId: 'attendance',
       activityLabel: 'Active',
-      dateLabel: 'Today',
-      scopeLabel: 'Full Team (118)',
-      attendanceLabel: 'Posted',
-      totalRecords: 1,
-      records: [{
-        memberName: 'Shankar',
-        sponsorName: 'Lawrance',
-        date: '2026-12-17',
-        time: '04:08:00',
-      }],
+      fallbackDate: '2026-12-17',
+      totalRecords: 3,
+      records: [
+        { memberName: 'BALAJI K S', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:00:00' },
+        { memberName: 'LEENAH GRACE L', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:10:00' },
+        { memberName: 'NITHEESHLINGAM', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00' },
+      ],
     });
     assert.equal(model.invitedByLabel, 'Invited By');
-    assert.equal(model.rows[0].name, 'Shankar');
-    assert.equal(model.rows[0].invitedByName, 'Lawrance');
-    assert.equal(model.rows[0].invitedByLine, 'Invited By: Lawrance');
-    assert.equal(model.rows[0].date, '2026-12-17');
-    assert.equal(model.rows[0].time, '4:08 AM');
+    assert.equal(model.groups.length, 1);
+    assert.equal(model.groups[0].date, '2026-12-17');
+    assert.deepEqual(model.groups[0].rows.map((row) => [row.rankLabel, row.name, row.invitedByName, row.time]), [
+      ['01', 'BALAJI K S', 'SYSTEM', '07:00'],
+      ['02', 'LEENAH GRACE L', 'SYSTEM', '07:10'],
+      ['03', 'NITHEESHLINGAM', 'BALAJI', '06:45'],
+    ]);
+  });
+
+  it('uses Sponsor for breakfast share tables', () => {
+    const model = buildActivityReportShareImageModel({
+      activityId: 'breakfast',
+      records: [{ memberName: 'Ana', sponsorName: 'Mia', date: '2026-12-17', time: '08:00:00' }],
+    });
+    assert.equal(model.invitedByLabel, 'Sponsor');
+    assert.equal(model.groups[0].rows[0].invitedByName, 'Mia');
+  });
+
+  it('splits multi-day custom ranges into one table per date', () => {
+    const groups = groupActivityReportShareRecordsByDate([
+      { memberName: 'A', date: '2026-12-16' },
+      { memberName: 'B', date: '2026-12-17' },
+      { memberName: 'C', date: '2026-12-16' },
+    ]);
+    assert.deepEqual(groups.map((group) => group.date), ['2026-12-16', '2026-12-17']);
+    assert.equal(groups[0].records.length, 2);
+    assert.equal(groups[1].records.length, 1);
+
+    const model = buildActivityReportShareImageModel({
+      activityId: 'education',
+      records: [
+        { memberName: 'A', sponsorName: 'SYSTEM', date: '2026-12-16', time: '07:00:00' },
+        { memberName: 'B', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00' },
+      ],
+    });
+    assert.equal(model.groups.length, 2);
+    assert.equal(model.groups[0].rows[0].rankLabel, '01');
+    assert.equal(model.groups[1].rows[0].rankLabel, '01');
   });
 
   it('grows the share card with row count', () => {
     const shortCard = getActivityReportShareCardHeight(5);
     const longCard = getActivityReportShareCardHeight(34);
     assert.ok(longCard > shortCard);
-    assert.ok(longCard > 2000);
   });
 });

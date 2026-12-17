@@ -1111,12 +1111,20 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
 
       const activityMeta = ACTIVITY_TYPES.find((a) => a.id === selectedActivity);
       const activityLabel = activityMeta?.label || 'Activity';
+      const fallbackDate = (() => {
+        if (dateRange === 'custom' && customStartDate) return formatDateForApi(customStartDate);
+        if (dateRange === 'yesterday') {
+          const yesterday = new Date();
+          yesterday.setDate(yesterday.getDate() - 1);
+          return formatDateForApi(yesterday);
+        }
+        return formatDateForApi(new Date());
+      })();
       const model = buildActivityReportShareImageModel({
         activityId: selectedActivity,
         activityLabel,
         dateLabel: activeDateLabel,
-        scopeLabel: activeScopeLabel,
-        attendanceLabel: formatActivityReportAttendance(attendanceStatus),
+        fallbackDate,
         totalRecords: data.pagination?.totalRecords ?? exportRecords.length,
         records: exportRecords,
       });
@@ -1127,8 +1135,9 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         throw new Error('Share card was not ready');
       }
 
+      const shareRowCount = (model.groups || []).reduce((sum, group) => sum + (group.rows?.length || 0), 0);
       const cardHeight = Math.ceil(cardEl.scrollHeight || cardEl.offsetHeight || 0)
-        || getActivityReportShareCardHeight(model.rows.length, model.remainingCount);
+        || getActivityReportShareCardHeight(shareRowCount, model.remainingCount, model.groups.length);
       await captureAndShare(cardEl, {
         title: 'Activity Report',
         text: composeBrandedShareCaption(`Activity Report — ${activityLabel}`, {
