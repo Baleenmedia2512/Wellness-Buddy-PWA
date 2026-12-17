@@ -914,8 +914,14 @@ export default function ManualEntryPage({
 
   const handleCategoryClick = (id) => {
     if (closingWithoutLog) return;
-    // Block other taps while AI overlay is covering Manual Log.
-    if ((aiStarting || awaitingAutoAi) && !pendingFoodAi) return;
+    // Only block while AI overlay is actually starting — credits/auto-AI wait
+    // used to freeze the whole grid and made fast taps feel like a hung app.
+    if (aiStarting && !pendingFoodAi) return;
+    // Explicit Log-as while auto-AI is still deciding → cancel auto-AI, honor tap.
+    if (awaitingAutoAi) {
+      mealAutoAttemptedRef.current = true;
+      setAwaitingAutoAi(false);
+    }
     if (!captureReady) {
       if (id === MANUAL_LOG_CATEGORY.FOOD) {
         setPendingFoodAi(true);
@@ -1188,7 +1194,7 @@ export default function ManualEntryPage({
     });
   };
 
-  const logAsDisabled = closingWithoutLog || ((aiStarting || awaitingAutoAi) && !pendingFoodAi);
+  const logAsDisabled = closingWithoutLog || (aiStarting && !pendingFoodAi);
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col" style={{ background: BRAND.pageBg }}>
@@ -1201,9 +1207,7 @@ export default function ManualEntryPage({
           <p className="text-[11px] leading-snug text-green-600 min-[360px]:text-xs">
             {(aiStarting || (awaitingAutoAi && aiModalOpen)) && !pendingFoodAi
               ? 'Starting AI food analysis…'
-              : awaitingAutoAi && !pendingFoodAi
-                ? 'Please wait…'
-                : 'Select one button below — Weight, Afresh, Food…'}
+              : 'Select one button below — Weight, Afresh, Food…'}
           </p>
         </div>
       </header>

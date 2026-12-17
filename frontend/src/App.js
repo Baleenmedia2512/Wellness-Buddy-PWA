@@ -663,6 +663,7 @@ function WellnessValleyApp() {
   const [imageTimestamp, setImageTimestamp] = useState(null); // EXIF timestamp from image
   // Education time window fetched from DB (e.g. 07:15 - 08:45) ? no hardcoding
   const [educationWindow, setEducationWindow] = useState(null);
+  const [halaWindow, setHalaWindow] = useState(null);
 
   // Weight Goal Mode setup prompt (forced for new/existing users who never set it)
 
@@ -4432,6 +4433,9 @@ function WellnessValleyApp() {
         } else {
           console.warn("?? Education window not found in response:", data);
         }
+        if (data.success && data.windows?.hala) {
+          setHalaWindow(data.windows.hala);
+        }
         if (data.success && data.windows?.weight) {
           setWeightWindow(data.windows.weight);
         }
@@ -5058,21 +5062,14 @@ function WellnessValleyApp() {
     return cancel;
   }, [user?.photoURL, user?.id, user?.UserId, user?.userId, apiBaseUrl]);
 
-  // Keep Manual Entry JS chunk warm while user is on Home (photo → classify stays instant).
+  // Keep Manual Entry JS chunk warm on Home so fast photo → classify does not hit Suspense.
+  // Prefer immediate warm (power users tap Take Photo before idleCallback ~2.5s).
   useEffect(() => {
     if (!user?.id && !user?.email) return undefined;
-    let idleId = null;
     let timeoutId = null;
-    const warm = () => prefetchManualEntryPage();
-    if (typeof window.requestIdleCallback === "function") {
-      idleId = window.requestIdleCallback(warm, { timeout: 2500 });
-    } else {
-      timeoutId = setTimeout(warm, 400);
-    }
+    prefetchManualEntryPage();
+    timeoutId = setTimeout(() => prefetchManualEntryPage(), 0);
     return () => {
-      if (idleId != null && typeof window.cancelIdleCallback === "function") {
-        window.cancelIdleCallback(idleId);
-      }
       if (timeoutId != null) clearTimeout(timeoutId);
     };
   }, [user?.id, user?.email]);
@@ -5518,7 +5515,7 @@ function WellnessValleyApp() {
       fetchLastWeight();
       setCurrentWeightImage(null);
       setShowManualWeightModal(true);
-    } else if (inWindow(educationWindow)) {
+    } else if (inWindow(educationWindow) || inWindow(halaWindow)) {
       setShowManualEducationModal(true);
     } else {
       // Default ? food
@@ -9842,11 +9839,14 @@ function WellnessValleyApp() {
                       {/* Camera — primary CTA opens camera directly; gallery icon for choosing existing photo */}
                       <div className="mt-1.5 flex gap-3">
                         <button
-                          onClick={() =>
+                          onClick={() => {
+                            // Fast path: drop launch cover + warm classify chunk before camera.
+                            setShowLaunchOverlay(false);
+                            prefetchManualEntryPage();
                             fileInputRef.current?.openCamera?.({
                               userInitiated: true,
-                            })
-                          }
+                            });
+                          }}
                           disabled={loading}
                           className="flex-1 flex items-center justify-center gap-2.5 bg-white rounded-xl py-3 shadow-sm active:scale-95 transition-transform disabled:opacity-50"
                           aria-label="Open camera"
@@ -9978,6 +9978,7 @@ function WellnessValleyApp() {
                   ref={fileInputRef}
                   onHelpClick={() => setShowHowToUse(!showHowToUse)}
                   educationWindow={educationWindow}
+                  halaWindow={halaWindow}
                   onCameraStateChange={handleCameraStateChange}
                   onCameraPermissionNeeded={(kind = "camera") => {
                     if (kind === "photos") setMediaPermissionNeeded("photos");

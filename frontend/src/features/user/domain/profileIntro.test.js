@@ -3,7 +3,11 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { herbalifeDateToDisplay, validateProfileIntro } from './profileIntro.js';
+import {
+  herbalifeDateToDisplay,
+  resolveDisplayedHerbalifeJoinedOn,
+  validateProfileIntro,
+} from './profileIntro.js';
 
 describe('herbalifeDateToDisplay', () => {
   it('shows dd/mm/yyyy as DD/MMM/YYYY', () => {
@@ -15,6 +19,28 @@ describe('herbalifeDateToDisplay', () => {
     assert.equal(herbalifeDateToDisplay(''), '');
     assert.equal(herbalifeDateToDisplay('12/1'), '');
     assert.equal(herbalifeDateToDisplay('12/13/2003'), '');
+  });
+});
+
+describe('resolveDisplayedHerbalifeJoinedOn', () => {
+  it('keeps a saved joining date', () => {
+    assert.equal(
+      resolveDisplayedHerbalifeJoinedOn({
+        herbalifeJoinedOn: '07/07/2020',
+        herbalifeJoinedOnDefault: '16/12/2026',
+      }),
+      '07/07/2020',
+    );
+  });
+
+  it('shows the install / first-login default when the date is empty', () => {
+    assert.equal(
+      resolveDisplayedHerbalifeJoinedOn({
+        herbalifeJoinedOn: '',
+        herbalifeJoinedOnDefault: '11/12/2026',
+      }),
+      '11/12/2026',
+    );
   });
 });
 

@@ -17,6 +17,7 @@ import { resolveCalorieTargetFromProfile } from './tdeeCalculations.js';
 import { applyDateRangeFilter } from '../shared/lib/datetime/applyDayFilter.js';
 import { IANA_IST, timestampToCalendarYmd, timeOfDayInTimezone } from '../shared/lib/datetime/index.js';
 import { mergeActivityTimeWindowsWithDefaults } from '../shared/lib/activity-time-windows.js';
+import { isHalaEducationTopic } from '../features/wellness-score/domain/education-log.helpers.js';
 import { fetchAllMysqlRows } from './mysqlPaginate.js';
 
 /** Lean columns for dual-coaching hierarchy callers (time-report, counselling, reports). */
@@ -230,7 +231,7 @@ export async function calculateMemberDisciplineQuery(userId, startDate, endDate,
   
   let educationQuery = db
     .from('education_logs_table')
-    .select('"CreatedAt"')
+    .select('"CreatedAt", "Topic"')
     .eq('"UserId"', userId)
     .eq('"IsDeleted"', false);
   educationQuery = applyDateRangeFilter(educationQuery, '"CreatedAt"', startDateStr, endDateStr, timezoneIana);
@@ -315,8 +316,21 @@ export async function calculateMemberDisciplineQuery(userId, startDate, endDate,
   // Calculate weight discipline
   const weightStats = countOnTimeDays(weightRecords, timeWindows.weight);
   
-  // Calculate education discipline
-  const educationStats = countOnTimeDays(educationLogs, timeWindows.education);
+  // Calculate education discipline — HALA sessions use the HALA window.
+  const educationStats = (() => {
+    if (!educationLogs || educationLogs.length === 0) return { totalDays: 0, onTimeDays: 0 };
+    const uniqueDates = new Set();
+    const onTimeDates = new Set();
+    educationLogs.forEach((r) => {
+      const date = timestampToCalendarYmd(normalizeTimestamp(r.CreatedAt), timezoneIana);
+      uniqueDates.add(date);
+      const window = isHalaEducationTopic(r.Topic) ? timeWindows.hala : timeWindows.education;
+      if (isWithinWindow(r.CreatedAt, window)) {
+        onTimeDates.add(date);
+      }
+    });
+    return { totalDays: uniqueDates.size, onTimeDays: onTimeDates.size };
+  })();
   
   // Calculate meal discipline
   const mealStats = {

@@ -466,6 +466,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
     let initialTimeWindows = [
       { ActivityType: 'weight', WindowStartTime: '05:00:00', WindowEndTime: '09:00:00', isDefault: false },
       { ActivityType: 'education', WindowStartTime: '05:00:00', WindowEndTime: '23:59:00', isDefault: false },
+      { ActivityType: 'hala', WindowStartTime: '05:15:00', WindowEndTime: '06:00:00', isDefault: true },
       { ActivityType: 'breakfast', WindowStartTime: '05:30:00', WindowEndTime: '08:30:00', isDefault: false },
       { ActivityType: 'lunch', WindowStartTime: '12:00:00', WindowEndTime: '16:00:00', isDefault: false },
       { ActivityType: 'dinner', WindowStartTime: '17:30:00', WindowEndTime: '20:30:00', isDefault: false },
@@ -537,6 +538,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
     const activitiesToTest = [
       { type: 'weight', name: 'Weight' },
       { type: 'education', name: 'Education' },
+      { type: 'hala', name: 'HALA' },
       { type: 'breakfast', name: 'Breakfast' },
       { type: 'lunch', name: 'Lunch' },
       { type: 'dinner', name: 'Dinner' },
@@ -563,8 +565,9 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
       await expect(page.getByText('Activity time windows updated successfully', { exact: false })).toBeVisible({ timeout: 5000 });
     }
 
-    // Verify all 5 activity time window save requests were sent and recorded
-    expect(savedTimeWindowRequests.length).toBe(5);
+    // Verify all 6 activity time window save requests were sent and recorded
+    expect(savedTimeWindowRequests.length).toBe(6);
+    expect(savedTimeWindowRequests.some((req) => req.activityType === 'hala')).toBe(true);
   });
 
   test('admin-003: in admin config setup, AI config can be enabled/disabled, credits incremented/decremented, and breakfast, lunch, and dinner timings set', async ({ page }) => {
@@ -809,6 +812,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
     let initialTimeWindows = [
       { ActivityType: 'weight', WindowStartTime: '03:00:00', WindowEndTime: '06:30:00', isDefault: false },
       { ActivityType: 'education', WindowStartTime: '07:15:00', WindowEndTime: '08:45:00', isDefault: false },
+      { ActivityType: 'hala', WindowStartTime: '05:15:00', WindowEndTime: '06:00:00', isDefault: true },
       { ActivityType: 'breakfast', WindowStartTime: '08:00:00', WindowEndTime: '09:30:00', isDefault: false },
       { ActivityType: 'lunch', WindowStartTime: '12:30:00', WindowEndTime: '14:30:00', isDefault: false },
       { ActivityType: 'dinner', WindowStartTime: '19:30:00', WindowEndTime: '21:30:00', isDefault: false },
@@ -882,6 +886,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
     const activitiesToTest = [
       { type: 'weight', name: 'Weight' },
       { type: 'education', name: 'Education' },
+      { type: 'hala', name: 'HALA' },
       { type: 'breakfast', name: 'Breakfast' },
       { type: 'lunch', name: 'Lunch' },
       { type: 'dinner', name: 'Dinner' },
@@ -908,8 +913,9 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
       await expect(page.getByText('Activity time windows updated successfully', { exact: false })).toBeVisible({ timeout: 5000 });
     }
 
-    // Verify all 5 activity time window save POST requests were sent and recorded
-    expect(savedTimeWindowRequests.length).toBe(5);
+    // Verify all 6 activity time window save POST requests were sent and recorded
+    expect(savedTimeWindowRequests.length).toBe(6);
+    expect(savedTimeWindowRequests.some((req) => req.activityType === 'hala')).toBe(true);
   });
 });
 
