@@ -7,6 +7,7 @@ import {
   activityReportInvitedByColumnLabel,
   buildActivityReportShareImageModel,
   buildActivityReportShareTableText,
+  truncateActivityReportShareColumn,
   formatActivityReportShareEntryTime,
   formatActivityReportShareRank,
   getActivityReportShareCardHeight,
@@ -109,6 +110,36 @@ describe('activity report share image mapping', () => {
     assert.match(text, /Date : 2026-12-17/);
     assert.match(text, /#\s+NAME\s+Invited By\s+Entry Time/);
     assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
-    assert.match(text, /03\s+NITHEESHLINGAM\s+BALAJI\s+06:45/);
+    assert.match(text, /02\s+LEENAH GRA\s+SYSTEM\s+07:10/);
+    assert.match(text, /03\s+NITHEESHLI\s+BALAJI\s+06:45/);
+    assert.doesNotMatch(text, /GRACE L/);
+    const tableBody = text.split('```')[1] || '';
+    tableBody.split('\n').forEach((line) => {
+      assert.ok(line.length <= 42, `mobile line too wide: ${line}`);
+    });
+  });
+
+  it('shows only the first 10 characters of NAME and Sponsor', () => {
+    assert.equal(truncateActivityReportShareColumn('BALAJI K S'), 'BALAJI K S');
+    assert.equal(truncateActivityReportShareColumn('mohamed yasheer'), 'mohamed ya');
+    assert.equal(truncateActivityReportShareColumn('LEENAH GRACE L'), 'LEENAH GRA');
+    assert.equal(truncateActivityReportShareColumn('NITHEESHLINGAM'), 'NITHEESHLI');
+
+    const model = buildActivityReportShareImageModel({
+      activityId: 'breakfast',
+      activityLabel: 'Breakfast',
+      records: [
+        { memberName: 'BALAJI K S', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:00:00' },
+        { memberName: 'mohamed yasheer', sponsorName: 'SYSTEM', date: '2026-12-17', time: '07:10:00' },
+        { memberName: 'NITHEESHLINGAM', sponsorName: 'BALAJI', date: '2026-12-17', time: '06:45:00' },
+      ],
+      maxRows: 0,
+    });
+    const text = buildActivityReportShareTableText(model);
+    assert.match(text, /#\s+NAME\s+Sponsor\s+Entry Time/);
+    assert.match(text, /01\s+BALAJI K S\s+SYSTEM\s+07:00/);
+    assert.match(text, /02\s+mohamed ya\s+SYSTEM\s+07:10/);
+    assert.match(text, /03\s+NITHEESHLI\s+BALAJI\s+06:45/);
+    assert.doesNotMatch(text, /yasheer/);
   });
 });

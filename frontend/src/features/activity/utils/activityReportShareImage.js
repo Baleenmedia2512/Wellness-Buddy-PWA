@@ -77,41 +77,46 @@ export function getActivityReportShareCardHeight(rowCount, remainingCount = 0, g
   );
 }
 
-/**
- * Map Activity Report records onto the WhatsApp share table.
- */
+export const ACTIVITY_REPORT_SHARE_NAME_WIDTH = 10;
+export const ACTIVITY_REPORT_SHARE_INVITED_WIDTH = 10;
+
 function padShareColumn(value, width) {
   const text = String(value ?? '');
-  if (text.length >= width) return text;
+  if (text.length >= width) return text.slice(0, width);
   return `${text}${' '.repeat(width - text.length)}`;
 }
 
+/** Keep the first 10 characters. "mohamed yasheer" becomes "mohamed ya". */
+export function truncateActivityReportShareColumn(value, width = ACTIVITY_REPORT_SHARE_NAME_WIDTH) {
+  return String(value ?? '').slice(0, width);
+}
+
 /**
- * Courier-style WhatsApp table. Triple backticks make WhatsApp use a monospace font.
+ * Structured WhatsApp table: NAME and Invited By/Sponsor are 10 characters wide.
+ * Triple backticks keep Courier-style type.
  */
 export function buildActivityReportShareTableText(model, { whatsappMonospace = true } = {}) {
   const invitedLabel = model?.invitedByLabel || 'Invited By';
   const groups = Array.isArray(model?.groups) ? model.groups : [];
   const tableLines = [];
+  const nameWidth = ACTIVITY_REPORT_SHARE_NAME_WIDTH;
+  const invitedWidth = ACTIVITY_REPORT_SHARE_INVITED_WIDTH;
 
   groups.forEach((group, groupIndex) => {
     if (groupIndex > 0) tableLines.push('');
     tableLines.push(`Date : ${group.date || '—'}`);
-    const rows = Array.isArray(group.rows) ? group.rows : [];
-    const nameWidth = Math.max(
-      4,
-      ...rows.map((row) => String(row?.name || '').length),
-    );
-    const invitedWidth = Math.max(
-      invitedLabel.length,
-      ...rows.map((row) => String(row?.invitedByName || '').length),
-    );
     tableLines.push(
-      `#     ${padShareColumn('NAME', nameWidth)}   ${padShareColumn(invitedLabel, invitedWidth)}   Entry Time`,
+      `#   ${padShareColumn('NAME', nameWidth)}  ${padShareColumn(invitedLabel, invitedWidth)}  Entry Time`,
     );
+    const rows = Array.isArray(group.rows) ? group.rows : [];
     rows.forEach((row) => {
+      const name = padShareColumn(truncateActivityReportShareColumn(row.name, nameWidth), nameWidth);
+      const invited = padShareColumn(
+        truncateActivityReportShareColumn(row.invitedByName, invitedWidth),
+        invitedWidth,
+      );
       tableLines.push(
-        `${padShareColumn(row.rankLabel, 2)}    ${padShareColumn(row.name, nameWidth)}   ${padShareColumn(row.invitedByName, invitedWidth)}   ${row.time}`,
+        `${padShareColumn(row.rankLabel, 2)}  ${name}  ${invited}  ${row.time || '—'}`.trimEnd(),
       );
     });
   });
