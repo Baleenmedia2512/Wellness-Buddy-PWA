@@ -13,16 +13,19 @@ import {
 } from '../repository.rules.js';
 
 describe('repository real-time sync helpers', () => {
-  it('matches autocomplete suggestions by document name only', () => {
+  it('matches autocomplete suggestions by document name or description', () => {
     const files = [
-      { id: 1, originalFileName: 'CLEANSING FINAL - 20APR2024.pdf' },
-      { id: 2, originalFileName: 'COUNSELLING FINAL-20APR2024.pdf' },
+      { id: 1, originalFileName: 'CLEANSING FINAL - 20APR2024.pdf', description: 'Morning cleanse notes' },
+      { id: 2, originalFileName: 'COUNSELLING FINAL-20APR2024.pdf', description: 'Do not watch this video' },
       { id: 3, originalFileName: 'file_0000000039c0820aa0564fa3a6a2e732.png' },
     ];
     assert.deepEqual(matchRepositoryNameSuggestions(files, 'CL'), [
-      { id: 1, originalFileName: 'CLEANSING FINAL - 20APR2024.pdf' },
+      { id: 1, originalFileName: 'CLEANSING FINAL - 20APR2024.pdf', description: 'Morning cleanse notes' },
     ]);
     assert.equal(matchRepositoryNameSuggestions(files, 'COUN').length, 1);
+    assert.deepEqual(matchRepositoryNameSuggestions(files, 'do not watch'), [
+      { id: 2, originalFileName: 'COUNSELLING FINAL-20APR2024.pdf', description: 'Do not watch this video' },
+    ]);
     assert.equal(matchRepositoryNameSuggestions(files, 'xyz').length, 0);
   });
 

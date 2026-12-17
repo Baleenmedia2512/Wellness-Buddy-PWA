@@ -51,12 +51,12 @@ export const REPOSITORY_SUGGEST_DEBOUNCE_MS = 300;
 export const REPOSITORY_SUGGEST_LIMIT = 10;
 
 /**
- * Local name matches for autocomplete (current list page / cache).
+ * Local name/description matches for autocomplete (current list page / cache).
  * Used for instant UI and as fallback when suggest API is unavailable.
- * @param {Array<{ id?: number, originalFileName?: string }>} files
+ * @param {Array<{ id?: number, originalFileName?: string, description?: string }>} files
  * @param {string} rawQuery
  * @param {number} [limit]
- * @returns {Array<{ id: number, originalFileName: string }>}
+ * @returns {Array<{ id: number, originalFileName: string, description: string }>}
  */
 export function matchRepositoryNameSuggestions(files, rawQuery, limit = REPOSITORY_SUGGEST_LIMIT) {
   const q = String(rawQuery || '').trim().toLowerCase();
@@ -66,9 +66,11 @@ export function matchRepositoryNameSuggestions(files, rawQuery, limit = REPOSITO
   for (const file of files) {
     const id = Number(file?.id);
     const name = String(file?.originalFileName || '').trim();
+    const description = String(file?.description || '').trim();
     if (!Number.isFinite(id) || id <= 0 || !name) continue;
-    if (!name.toLowerCase().includes(q)) continue;
-    out.push({ id, originalFileName: name });
+    const haystack = `${name} ${description}`.toLowerCase();
+    if (!haystack.includes(q)) continue;
+    out.push({ id, originalFileName: name, description });
     if (out.length >= max) break;
   }
   return out;
