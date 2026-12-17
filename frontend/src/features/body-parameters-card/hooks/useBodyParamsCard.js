@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computeKatchMcArdleBmr } from '../../../shared/utils/bmrCalculations.js';
 import { createBodyParamsCard, updateBodyParamsCard, fetchMemberPrefill, fetchPhoneBcmStatus } from '../services/bodyParamsCardApi.js';
-import { upsertBcmMemberToDeviceContacts } from '../utils/bcmDeviceContact.js';
+import { prepareBcmContactForWhatsAppShare } from '../utils/bcmDeviceContact.js';
 import { teamHierarchyService } from '../../../shared/services/teamHierarchyService.js';
 import { getApiBaseUrl } from '../../../config/api.config.js';
 import { buildOnboardingShareUrl } from '../domain/platform-store.rules.js';
@@ -1249,54 +1249,25 @@ export function useBodyParamsCard({
         ms: Math.round(performance.now() - saveStartedAt),
       });
 
-      // Open share immediately — Contacts must NOT block the share critical path.
-      // Mark contact-save in progress first so the list tile can show a loader
-      // beside Share as soon as the saved card appears.
-      if (fullCard.phoneNumber && fullCard.id) {
-        onContactSaveState?.({ cardId: fullCard.id, state: 'saving' });
-      }
-      if (onSaveSuccess) onSaveSuccess(fullCard, url, prevCard);
-
-      // Background: permission + upsert after share sheet starts presenting.
-      // Short delay only — avoid competing with native share (esp. OPPO / Android).
+      // Save the phone to the coach address book BEFORE WhatsApp opens.
+      // WhatsApp image share can jump to an existing contact; a brand-new
+      // unsaved number otherwise lands on the contact picker.
+      let primeWhatsAppChat = false;
       if (fullCard.phoneNumber) {
-        const contactPayload = {
-          name: fullCard.name,
-          venue: fullCard.locationName,
-          recordedDate: fullCard.recordedDate,
-          phoneNumber: fullCard.phoneNumber,
-        };
-        const finishContactSave = (state) => {
-          if (fullCard.id) onContactSaveState?.({ cardId: fullCard.id, state });
-        };
-        setTimeout(() => {
-          void upsertBcmMemberToDeviceContacts(contactPayload).then((result) => {
-            if (result?.ok) {
-              finishContactSave('saved');
-              console.warn('[BodyParamsCard] Contact saved', {
-                updated: result.updated,
-                name: contactPayload.name,
-              });
-              return;
-            }
-            finishContactSave('idle');
-            console.warn('[BodyParamsCard] Contact not saved', {
-              reason: result?.reason || 'unknown',
-              hasPhone: Boolean(contactPayload.phoneNumber),
-            });
-            if (result?.reason === 'plugin-missing') {
-              console.error('[BodyParamsCard] Contact not saved — rebuild iOS with Contacts pod');
-            } else if (result?.reason === 'permission') {
-              console.warn('[BodyParamsCard] Contact not saved — enable Contacts in Settings');
-            }
-          }).catch((err) => {
-            finishContactSave('idle');
-            console.warn('[BodyParamsCard] Contact save unexpected error', err?.message || err);
+        const prepared = await prepareBcmContactForWhatsAppShare(fullCard, onContactSaveState);
+        primeWhatsAppChat = Boolean(prepared?.primeWhatsAppChat);
+        if (prepared?.contactSaved) {
+          console.warn('[BodyParamsCard] Contact saved before WhatsApp share', {
+            name: fullCard.name,
           });
-        }, 500);
+        } else {
+          console.warn('[BodyParamsCard] Contact not saved before WhatsApp share');
+        }
       } else {
         console.warn('[BodyParamsCard] Contact skipped — card has no phoneNumber');
       }
+      fullCard.primeWhatsAppChat = primeWhatsAppChat;
+      if (onSaveSuccess) onSaveSuccess(fullCard, url, prevCard);
 
       return true;
     } catch (err) {
@@ -1320,7 +1291,7 @@ export function useBodyParamsCard({
   }, [isValid, form, coachUserId, targetUserId, onSaveSuccess, onSaveStart, onContactSaveState, isEditMode, existingCard, user, bmrUserEdited, externalVenue, phoneFieldError, phoneExistsPrompt, clearDirty, transformationPhotos.payloadExtras, displayTimezone]);
 
   /** Edit with no field changes — open share for the saved card, do not PATCH. */
-  const handleShareExisting = useCallback(() => {
+  const handleShareExisting = useCallback(async () => {
     if (!isEditMode || !existingCard?.id || hasUnsavedChanges) return false;
     const { previousCard: prevCard = null, ...cardCore } = existingCard;
     const creatorName = String(
@@ -1332,11 +1303,15 @@ export function useBodyParamsCard({
     };
     const url = buildOnboardingShareUrl(getApiBaseUrl());
     if (onSaveStart) onSaveStart(card);
+    if (card.phoneNumber) {
+      const prepared = await prepareBcmContactForWhatsAppShare(card, onContactSaveState);
+      card.primeWhatsAppChat = Boolean(prepared?.primeWhatsAppChat);
+    }
     setSavedCard(card);
     setShareUrl(url);
     if (onSaveSuccess) onSaveSuccess(card, url, prevCard);
     return true;
-  }, [isEditMode, existingCard, hasUnsavedChanges, user, onSaveStart, onSaveSuccess]);
+  }, [isEditMode, existingCard, hasUnsavedChanges, user, onSaveStart, onSaveSuccess, onContactSaveState]);
 
   return {
     form, setField,

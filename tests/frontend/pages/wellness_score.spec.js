@@ -172,6 +172,7 @@ test.describe('Wellness Score - Time-Based Parameters (SCORE_01)', () => {
           windows: timeWindows || {
             weight: { start: '05:00:00', end: '09:00:00' },
             education: { start: '05:00:00', end: '23:59:00' },
+            hala: { start: '05:15:00', end: '06:00:00' },
             breakfast: { start: '05:30:00', end: '08:30:00' },
             lunch: { start: '12:00:00', end: '16:00:00' },
             dinner: { start: '17:30:00', end: '20:30:00' },

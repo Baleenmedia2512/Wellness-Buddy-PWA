@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  defaultHerbalifeJoinedOn,
   normalizeHerbalifeJoinedOn,
   normalizeProfileIntroPatch,
   normalizeSocialUrl,
+  todayHerbalifeDate,
 } from './profileIntro.rules.js';
 
 describe('profile introduction', () => {
@@ -44,6 +46,27 @@ describe('profile introduction', () => {
     assert.equal(normalizeHerbalifeJoinedOn('2020-01-15'), '15/01/2020');
     assert.equal(normalizeHerbalifeJoinedOn('15-01-2020'), null);
     assert.equal(normalizeHerbalifeJoinedOn('01/01/2099'), null);
+  });
+
+  it('defaults empty joining date to first login day, else today', () => {
+    const now = new Date('2026-12-16T06:00:00.000Z');
+    assert.equal(todayHerbalifeDate(now), '16/12/2026');
+    assert.equal(
+      defaultHerbalifeJoinedOn({
+        stored: '',
+        entryDateTime: '2026-12-10T20:00:00.000Z',
+        now,
+      }),
+      '11/12/2026',
+    );
+    assert.equal(
+      defaultHerbalifeJoinedOn({ stored: '07/07/2020', entryDateTime: '2026-12-10T20:00:00.000Z', now }),
+      '07/07/2020',
+    );
+    assert.equal(
+      defaultHerbalifeJoinedOn({ stored: '', entryDateTime: null, now }),
+      '16/12/2026',
+    );
   });
 
   it('limits about me, qualification, and languages', () => {
