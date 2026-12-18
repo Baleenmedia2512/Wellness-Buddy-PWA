@@ -23,6 +23,10 @@ function renderBanner(props) {
 }
 
 describe('ReportAccessBanner', () => {
+  afterEach(() => {
+    window.localStorage.removeItem('ff.go-premium');
+  });
+
   it('offers one free trial before it has started', () => {
     const view = renderBanner({ access: 'none', onStartTrial: () => {} });
     const button = view.container.querySelector('button[aria-label="Start free trial"]');
@@ -51,7 +55,7 @@ describe('ReportAccessBanner', () => {
   });
 
   it('shows a Free trial ends button instead of payment when checkout is disabled', () => {
-    window.localStorage.removeItem('ff.go-premium');
+    window.localStorage.setItem('ff.go-premium', 'false');
     let left = false;
     const view = renderBanner({
       centered: true,
@@ -73,7 +77,7 @@ describe('ReportAccessBanner', () => {
   });
 
   it('shows compact Free trial ends banner when not centered and checkout is disabled', () => {
-    window.localStorage.removeItem('ff.go-premium');
+    window.localStorage.setItem('ff.go-premium', 'false');
     const view = renderBanner({
       centered: false,
       access: 'ended',
