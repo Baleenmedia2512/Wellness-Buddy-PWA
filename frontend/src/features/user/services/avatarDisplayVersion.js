@@ -5,16 +5,26 @@
  */
 let generation = 0;
 const listeners = new Set();
-const failedAvatarUserIds = new Set();
+/** @type {Map<string, number>} userId → expiry epoch ms */
+const failedAvatarUserIds = new Map();
+/** Transient load failures should not hide avatars for the whole session. */
+const FAILED_AVATAR_TTL_MS = 30 * 1000;
 
 export function isAvatarFailed(userId) {
   if (userId == null || userId === '') return false;
-  return failedAvatarUserIds.has(String(userId));
+  const key = String(userId);
+  const expiresAt = failedAvatarUserIds.get(key);
+  if (expiresAt == null) return false;
+  if (Date.now() >= expiresAt) {
+    failedAvatarUserIds.delete(key);
+    return false;
+  }
+  return true;
 }
 
 export function markAvatarFailed(userId) {
   if (userId == null || userId === '') return;
-  failedAvatarUserIds.add(String(userId));
+  failedAvatarUserIds.set(String(userId), Date.now() + FAILED_AVATAR_TTL_MS);
 }
 
 export function clearAvatarFailed(userId) {
@@ -23,6 +33,11 @@ export function clearAvatarFailed(userId) {
   } else {
     failedAvatarUserIds.delete(String(userId));
   }
+}
+
+/** How long a failed mark sticks (ms) — used by UI retry timers. */
+export function getAvatarFailedTtlMs() {
+  return FAILED_AVATAR_TTL_MS;
 }
 
 export function getAvatarDisplayVersion() {
@@ -50,12 +65,17 @@ export function subscribeAvatarDisplayVersion(fn) {
   };
 }
 
-/** Build avatar GET URL with optional cache-bust query. */
+/**
+ * Build avatar GET URL with optional cache-bust query.
+ * `version` may be a number or a composite string (e.g. "3-171000").
+ */
 export function buildUserAvatarUrl(apiBaseUrl, userId, version = generation, options = {}) {
   if (!apiBaseUrl || userId == null || userId === '') return null;
   const params = new URLSearchParams();
   params.set('userId', String(userId));
-  if (Number(version) > 0) params.set('_v', String(version));
+  if (version != null && String(version) !== '' && String(version) !== '0') {
+    params.set('_v', String(version));
+  }
   if (options.inline) params.set('inline', '1');
   if (options.profileOnly) params.set('profileOnly', '1');
   return `${apiBaseUrl}/api/user/avatar?${params.toString()}`;

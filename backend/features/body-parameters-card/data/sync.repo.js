@@ -4,7 +4,7 @@
  * update handlers (avoids circular sync).
  */
 import { getPrisma } from '../../../shared/lib/prisma.js';
-import { cache, cacheKeys } from '../../../utils/cache.js';
+import { cache, cacheKeys, invalidateUserAvatarCache } from '../../../utils/cache.js';
 import logger from '../../../shared/lib/logger.js';
 import {
   nowUtc,
@@ -216,7 +216,7 @@ export async function syncCardToProfile(card, profileExtras = {}) {
   }
   if (teamDiff.ProfileImage !== undefined || teamDiff.transformation_photos !== undefined) {
     try {
-      cache.delete(cacheKeys.userAvatar(userId));
+      invalidateUserAvatarCache(userId);
     } catch {
       /* non-fatal */
     }

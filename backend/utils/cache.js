@@ -160,6 +160,24 @@ export const cacheKeys = {
   portfolioTeamMedia: (coachUserId) => `portfolio:team-media:${coachUserId}`,
 };
 
+/**
+ * Drop all in-memory avatar resolutions for a user.
+ * /api/user/avatar uses both `user:avatar:{id}` and `user:avatar:{id}:profile`.
+ * Must run after ProfileImage / ProfileImageKey changes so leaderboard + My Profile
+ * do not keep redirecting to a deleted R2 object for up to the avatar TTL.
+ */
+export function invalidateUserAvatarCache(userId) {
+  if (userId == null || userId === '') return;
+  const ids = new Set([String(userId)]);
+  const asNum = Number(userId);
+  if (Number.isFinite(asNum)) ids.add(String(asNum));
+  for (const id of ids) {
+    const base = cacheKeys.userAvatar(id);
+    cache.delete(base);
+    cache.delete(`${base}:profile`);
+  }
+}
+
 /** Drop Top-10 race scoreboard caches after weight / wellness score writes. */
 export function bustRaceLeaderboardCaches(reason = 'update') {
   try {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   buildUserAvatarUrl,
   getAvatarDisplayVersion,
+  getAvatarFailedTtlMs,
   subscribeAvatarDisplayVersion,
   isAvatarFailed,
   markAvatarFailed,
@@ -32,6 +33,9 @@ const COLORS = [
  * as an SVG Data URI underneath the image. If the user has not posted
  * a profile photo (endpoint returns 404), html2canvas paints the fallback initial circle
  * with the letter perfectly dead-center (using dominant-baseline="central").
+ *
+ * @param {number|string} [cacheBust] — from leaderboard poll so <img src> changes
+ *   after other users update their photo (stable avatar URL would not refetch).
  */
 export default function LeaderboardAvatar({
   apiBaseUrl,
@@ -39,6 +43,7 @@ export default function LeaderboardAvatar({
   email,
   userName,
   profileImage: _profileImage,
+  cacheBust = 0,
   onViewProfile,
   interactive = true,
   sizeClass = 'w-8 h-8 sm:w-10 sm:h-10',
@@ -53,7 +58,16 @@ export default function LeaderboardAvatar({
 
   useEffect(() => {
     setFailed(isAvatarFailed(userId));
-  }, [avatarVersion, userId]);
+  }, [avatarVersion, userId, cacheBust]);
+
+  // Transient 404 / network blips — retry after the failed-mark TTL.
+  useEffect(() => {
+    if (!failed) return undefined;
+    const timer = setTimeout(() => {
+      setFailed(isAvatarFailed(userId));
+    }, getAvatarFailedTtlMs() + 50);
+    return () => clearTimeout(timer);
+  }, [failed, userId]);
 
   const initial = userName
     ? userName.charAt(0).toUpperCase()
@@ -61,7 +75,10 @@ export default function LeaderboardAvatar({
       ? email.charAt(0).toUpperCase()
       : '?';
   const colorIndex = (userName || email || '').length % COLORS.length;
-  const remoteSrc = buildUserAvatarUrl(apiBaseUrl, userId, avatarVersion);
+  const displayVersion = cacheBust
+    ? `${avatarVersion}-${cacheBust}`
+    : avatarVersion;
+  const remoteSrc = buildUserAvatarUrl(apiBaseUrl, userId, displayVersion);
   const src = !failed ? remoteSrc : null;
 
   const handleImageError = () => {

@@ -32,6 +32,13 @@ describe('avatarDisplayVersion', () => {
     bumpAvatarDisplayVersion();
     assert.equal(isAvatarFailed(103), false);
   });
+
+  it('buildUserAvatarUrl accepts composite cache-bust tokens', () => {
+    assert.equal(
+      buildUserAvatarUrl('https://api.example', 42, '3-171000'),
+      'https://api.example/api/user/avatar?userId=42&_v=3-171000',
+    );
+  });
   it('bumps generation and notifies subscribers', () => {
     const before = getAvatarDisplayVersion();
     const seen = [];
