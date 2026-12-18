@@ -514,7 +514,7 @@ export function listAllowedExtensions() {
   return Object.keys(ALLOWED_EXTENSIONS);
 }
 
-/** Autocomplete name lookup — names + ids only, never full list rows. */
+/** Autocomplete lookup — names + ids (description optional), never full list rows. */
 export const REPOSITORY_SUGGEST_LIMIT = 10;
 export const REPOSITORY_SUGGEST_MIN_CHARS = 1;
 export const REPOSITORY_SUGGEST_MAX_QUERY = 100;

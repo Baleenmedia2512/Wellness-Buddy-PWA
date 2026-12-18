@@ -209,37 +209,23 @@ export async function rejectHabitByIdFromApproval({ habitId, userId } = {}) {
 
 /**
  * Email Reject link must hit a URL (mail clients cannot disable a button in-place).
- * On success: no "Task rejected" page — immediately leave this URL.
- * Prefer Diary in-app Reject for button-disable UX.
+ * Always shows a visible result page — a blank page (auto-back / close) left the coach
+ * with no confirmation when the link opened in a new browser tab.
  */
 export function renderRejectPageHtml({ status, memberName = 'Member' } = {}) {
   const ok = status === 'rejected' || status === 'already';
-  if (ok) {
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="robots" content="noindex" />
-  <title></title>
-  <script>
-    (function () {
-      try {
-        if (window.history.length > 1) { window.history.back(); return; }
-      } catch (e) {}
-      try { window.close(); } catch (e2) {}
-    })();
-  </script>
-</head>
-<body></body>
-</html>`;
-  }
+  const member = escapeHtml(memberName);
 
   const title = {
+    rejected: 'Task rejected successfully',
+    already: 'Task already rejected',
     expired: 'Link expired',
     missing: 'Link not found',
   }[status] || 'Could not reject';
 
   const detail = {
+    rejected: `${member}'s Task by Coach has been rejected and removed from their wellness score. You can close this page.`,
+    already: `${member}'s Task by Coach was already rejected. No further action is needed. You can close this page.`,
     expired: 'This reject link has expired. Open the member Diary in Wellness Valley to reject.',
     missing: 'This reject link is invalid. Open the member Diary in Wellness Valley to reject.',
   }[status] || `Could not reject ${escapeHtml(memberName)}'s task. Open their Diary in the app.`;
@@ -255,7 +241,7 @@ export function renderRejectPageHtml({ status, memberName = 'Member' } = {}) {
 <body style="margin:0;font-family:system-ui,sans-serif;background:#f8fafc;color:#0f172a">
   <main style="max-width:420px;margin:40px auto;padding:20px;background:#fff;border-radius:14px;border:1px solid #e2e8f0">
     <p style="margin:0 0 8px;font-size:12px;font-weight:700;color:#047857">Wellness Valley</p>
-    <h1 style="margin:0 0 10px;font-size:18px">${escapeHtml(title)}</h1>
+    <h1 style="margin:0 0 10px;font-size:18px;color:${ok ? '#047857' : '#b91c1c'}">${ok ? '&#10003; ' : ''}${escapeHtml(title)}</h1>
     <p style="margin:0;font-size:14px;color:#334155">${detail}</p>
   </main>
 </body>

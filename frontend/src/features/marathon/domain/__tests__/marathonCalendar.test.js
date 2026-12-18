@@ -8,6 +8,7 @@ import {
   getDetoxReminder,
   resolveMarathonToday,
   DETOX_REMINDER_TITLE,
+  DETOX_TODAY_REMINDER_TITLE,
   DETOX_REMINDER_SUBTITLE,
   DETOX_REMINDER_MARATHON_DAYS,
   MARATHON_START_REMINDER_TITLE,
@@ -94,7 +95,7 @@ describe('getMarathonCalendarState — repeats every month without hardcoded dat
 });
 
 describe('getDetoxReminder', () => {
-  it('returns Home copy only on marathon Days 3 and 8', () => {
+  it('returns Home copy on marathon Days 3 and 8 (eve of Detox)', () => {
     const day3 = getDetoxReminder('2026-08-04');
     assert.equal(day3.title, DETOX_REMINDER_TITLE);
     assert.equal(day3.subtitle, DETOX_REMINDER_SUBTITLE);
@@ -110,6 +111,27 @@ describe('getDetoxReminder', () => {
     const marathon2Day3 = getDetoxReminder('2026-08-18');
     assert.equal(marathon2Day3.marathonNumber, 2);
     assert.equal(marathon2Day3.marathonDay, 3);
+  });
+
+  it('returns Today is Detox Day copy with recipe link on Detox Days 4 and 9', () => {
+    const day4 = getDetoxReminder('2026-08-05');
+    assert.equal(day4.title, DETOX_TODAY_REMINDER_TITLE);
+    assert.equal(day4.title, 'Today is Detox Day');
+    assert.equal(day4.subtitle, DETOX_REMINDER_SUBTITLE);
+    assert.equal(day4.marathonDay, 4);
+    assert.equal(day4.marathonNumber, 1);
+    assert.equal(day4.kind, 'detox');
+
+    const day9 = getDetoxReminder('2026-08-10');
+    assert.equal(day9.title, DETOX_TODAY_REMINDER_TITLE);
+    assert.equal(day9.subtitle, DETOX_REMINDER_SUBTITLE);
+    assert.equal(day9.marathonDay, 9);
+    assert.equal(day9.kind, 'detox');
+
+    const marathon2Day4 = getDetoxReminder('2026-08-19');
+    assert.equal(marathon2Day4.title, DETOX_TODAY_REMINDER_TITLE);
+    assert.equal(marathon2Day4.marathonNumber, 2);
+    assert.equal(marathon2Day4.marathonDay, 4);
   });
 
   it('returns Marathon Day 0 copy one day before Day 0', () => {
@@ -130,15 +152,12 @@ describe('getDetoxReminder', () => {
     assert.equal(leapEve.marathonNumber, 1);
   });
 
-  it('returns null on Detox Days, start/end days, and days outside reminder windows', () => {
+  it('returns null on start/end days and days outside reminder windows', () => {
     assert.equal(getDetoxReminder('2026-08-01'), null);
     assert.equal(getDetoxReminder('2026-08-02'), null);
-    assert.equal(getDetoxReminder('2026-08-05'), null);
-    assert.equal(getDetoxReminder('2026-08-10'), null);
     assert.equal(getDetoxReminder('2026-08-11'), null);
     assert.equal(getDetoxReminder('2026-08-12'), null);
     assert.equal(getDetoxReminder('2026-08-15'), null);
-    assert.equal(getDetoxReminder('2026-08-19'), null);
     assert.equal(getDetoxReminder('2026-08-26'), null);
     assert.equal(getDetoxReminder('2026-08-30'), null);
   });

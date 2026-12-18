@@ -6,9 +6,49 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isWeightInIdealRange,
+  pickActiveSponsorFromChain,
   pickIdealCoachFromProfiles,
   pickLatestWeightKgByCreatedAt,
 } from '../sponsorCoachResolution.js';
+
+describe('pickActiveSponsorFromChain', () => {
+  it('returns empty for empty chain', () => {
+    assert.deepEqual(pickActiveSponsorFromChain([]), {
+      sponsorId: null,
+      sponsorName: null,
+    });
+  });
+
+  it('keeps active direct sponsor', () => {
+    assert.deepEqual(pickActiveSponsorFromChain([
+      { userId: '345', userName: 'ActiveParent', status: 'Active' },
+      { userId: '279', userName: 'Balaji', status: 'Active' },
+    ]), {
+      sponsorId: '345',
+      sponsorName: 'ActiveParent',
+    });
+  });
+
+  it('skips inactive direct sponsor and picks nearest active upline (Bharathi → Balaji)', () => {
+    assert.deepEqual(pickActiveSponsorFromChain([
+      { userId: '345', userName: '2011chithra', status: 'Inactive' },
+      { userId: '279', userName: 'BALAJI SEKAR', status: 'Active' },
+    ]), {
+      sponsorId: '279',
+      sponsorName: 'BALAJI SEKAR',
+    });
+  });
+
+  it('falls back to raw direct parent when nobody is Active', () => {
+    assert.deepEqual(pickActiveSponsorFromChain([
+      { userId: '345', userName: '2011chithra', status: 'Inactive' },
+      { userId: '100', userName: 'OldUpline', status: 'Inactive' },
+    ]), {
+      sponsorId: '345',
+      sponsorName: '2011chithra',
+    });
+  });
+});
 
 describe('isWeightInIdealRange', () => {
   // height 170 cm → heightM=1.7 → min=19*2.89=54.9, max=23*2.89=66.5

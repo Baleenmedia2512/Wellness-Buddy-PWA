@@ -27,8 +27,15 @@ describe('GoPremiumButton', () => {
     window.localStorage.removeItem('ff.go-premium');
   });
 
-  it('hides by default while Cashfree checkout is disabled', () => {
+  it('shows by default (flag ON)', () => {
     window.localStorage.removeItem('ff.go-premium');
+    const view = renderButton();
+    expect(view.container.querySelector('button[aria-label="Go Premium"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  it('hides when the Go Premium flag is turned off', () => {
+    window.localStorage.setItem('ff.go-premium', 'false');
     const view = renderButton();
     expect(view.container.querySelector('button[aria-label="Go Premium"]')).toBeNull();
     expect(view.container.querySelector('button[aria-label="Recharge Premium"]')).toBeNull();

@@ -57,7 +57,8 @@ const BodyParamsShareSheet = ({
       || '',
     ).trim();
     const venue = String(card?.locationName || preCapCard?.locationName || '').trim();
-    const caption = buildShareCaptionForImage(userName, venue, coachName);
+    const caption = buildShareCaptionForImage(userName, venue, coachName)
+      || 'It was good to meet you. I\'m enclosing your body composition metrics herewith.';
     // Open that member's WhatsApp chat (number entered on the BCM form).
     const memberPhone = String(
       card?.phoneNumber || preCapCard?.phoneNumber || '',
@@ -73,10 +74,10 @@ const BodyParamsShareSheet = ({
             card?.primeWhatsAppChat || preCapCard?.primeWhatsAppChat,
           ),
         });
-        if (!result?.ok && !result?.dismissed) {
+        if (!result?.ok && !result?.dismissed && !memberPhone) {
           await shareTextViaWhatsApp(caption, memberPhone || null);
         }
-      } else {
+      } else if (!memberPhone) {
         await shareTextViaWhatsApp(caption, memberPhone || null);
       }
       debugLog('✅ [BodyParamsShare] share completed', {
@@ -120,15 +121,23 @@ const BodyParamsShareSheet = ({
         ? preparedImageUrl
         : await getShareCaptureForKey(captureKey);
 
-      if (!dataUrl && cardRef.current) {
+      // Contact-save / permission UI can delay share. Recapture until the BCM
+      // card image exists so WhatsApp opens with the card, not a blank chat.
+      for (let attempt = 0; !dataUrl && attempt < 3; attempt += 1) {
         await waitForPaint();
         if (cancelled) return;
+        if (!cardRef.current) continue;
         const tCap = performance.now();
         dataUrl = await precaptureShareImage(cardRef.current, CAPTURE_OPTS);
-        debugLog('⚡ [BodyParamsShare] final capture', { ms: Math.round(performance.now() - tCap), ok: Boolean(dataUrl) });
+        debugLog('⚡ [BodyParamsShare] final capture', {
+          attempt: attempt + 1,
+          ms: Math.round(performance.now() - tCap),
+          ok: Boolean(dataUrl),
+        });
         if (dataUrl) setShareCaptureResult(captureKey, dataUrl);
-      } else if (dataUrl) {
-        debugLog('⚡ [BodyParamsShare] reused pre-capture', { ms: Math.round(performance.now() - t0) });
+      }
+      if (dataUrl) {
+        debugLog('⚡ [BodyParamsShare] card image ready', { ms: Math.round(performance.now() - t0) });
       }
 
       if (cancelled || firedRef.current) return;

@@ -6,7 +6,7 @@
  * Plugin has no updateContact — overwrite = delete prior BCM contact + create.
  * Only deletes contacts we created (stored id / note marker / BCM name pattern).
  *
- * Permission: prefer app-entry grant; else request on save.
+ * Permission: asked when the user enters the app; BCM save re-checks if needed.
  * If still denied → ask Enable / Don't need (+ optional Don't ask again).
  * Save the contact before WhatsApp share so a new number is in the address book
  * when WhatsApp opens. Share still continues if contact save fails.
@@ -362,7 +362,7 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
 
 /**
  * Save the BCM phone to the coach address book before WhatsApp share.
- * Returns whether Android should prime a first-time WhatsApp chat.
+ * WhatsApp then opens that exact number with the card image + caption.
  * @param {{ id?: string|number|null, name?: string|null, locationName?: string|null, recordedDate?: string|null, phoneNumber?: string|null }} card
  * @param {(state: { cardId: string|number, state: string }) => void} [onContactSaveState]
  * @returns {Promise<{ contactSaved: boolean, primeWhatsAppChat: boolean }>}
@@ -392,6 +392,11 @@ export async function prepareBcmContactForWhatsAppShare(card, onContactSaveState
   }
 
   const contactSaved = Boolean(result?.ok);
+  if (contactSaved) {
+    // WhatsApp share waits for this contact to be visible, then opens that chat.
+    await waitForDeviceContact(phone, 4000);
+    await sleep(700);
+  }
   if (card?.id != null) {
     onContactSaveState?.({
       cardId: card.id,
@@ -399,7 +404,7 @@ export async function prepareBcmContactForWhatsAppShare(card, onContactSaveState
     });
   }
 
-  const primeWhatsAppChat = Capacitor.getPlatform() === 'android' && !existedBefore;
+  const primeWhatsAppChat = Capacitor.getPlatform() === 'android';
   console.warn('[BCM contact] ready for WhatsApp share', {
     existedBefore,
     contactSaved,

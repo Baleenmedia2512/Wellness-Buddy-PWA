@@ -1,13 +1,10 @@
 package com.wellnessvalley.app.plugins;
 
-import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.net.Uri;
-import android.provider.ContactsContract;
-import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
@@ -32,8 +29,6 @@ public class WhatsAppSharePlugin extends Plugin {
     private static final String TAG = "WhatsAppSharePlugin";
     private static final String WHATSAPP_PACKAGE = "com.whatsapp";
     private static final String WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b";
-    /** WhatsApp needs a moment to create a chat for a first-time number. */
-    private static final int PRIME_CHAT_DELAY_MS = 750;
     private static final String[] WHATSAPP_PACKAGES = {
         WHATSAPP_PACKAGE,
         WHATSAPP_BUSINESS_PACKAGE
@@ -93,6 +88,26 @@ public class WhatsAppSharePlugin extends Plugin {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
         }
+    }
+
+    /**
+     * Open that member chat first, wait, then share the card+caption to the same jid.
+     * Sequential launch avoids the WhatsApp contact picker and caption-only chat.
+     */
+    private void launchTargetedCardShare(
+            String targetPackage,
+            String cleanPhone,
+            Uri imageUri,
+            String mimeType,
+            String text
+    ) {
+        Intent bridge = new Intent(getContext(), WhatsAppShareBridgeActivity.class);
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_IMAGE_URI, imageUri.toString());
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_MIME_TYPE, mimeType);
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_TEXT, text != null ? text : "");
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_PHONE, cleanPhone);
+        bridge.putExtra(WhatsAppShareBridgeActivity.EXTRA_PACKAGE, targetPackage);
+        launchActivity(bridge);
     }
 
     /**
@@ -232,107 +247,6 @@ public class WhatsAppSharePlugin extends Plugin {
         return digits;
     }
 
-    private boolean deviceContactExists(String phoneDigits) {
-        if (phoneDigits == null || phoneDigits.isEmpty()) return false;
-        boolean canRead = ContextCompat.checkSelfPermission(
-                getContext(), Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED;
-        if (!canRead) return false;
-
-        String[] probes = new String[]{
-                phoneDigits,
-                "+" + phoneDigits,
-                phoneDigits.length() == 12 && phoneDigits.startsWith("91")
-                        ? phoneDigits.substring(2)
-                        : phoneDigits,
-        };
-        for (String probe : probes) {
-            Uri uri = Uri.withAppendedPath(
-                    ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-                    Uri.encode(probe)
-            );
-            try (Cursor cursor = getContext().getContentResolver().query(
-                    uri,
-                    new String[]{ContactsContract.PhoneLookup._ID},
-                    null,
-                    null,
-                    null
-            )) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    return true;
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "Contact lookup failed for WhatsApp share", e);
-            }
-        }
-        return false;
-    }
-
-    private Intent buildWhatsAppImageShareIntent(
-            String targetPackage,
-            Uri imageUri,
-            String mimeType,
-            String text,
-            String cleanPhone
-    ) {
-        Intent whatsappIntent = new Intent(Intent.ACTION_SEND);
-        whatsappIntent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg");
-        whatsappIntent.putExtra(Intent.EXTRA_STREAM, imageUri);
-        if (text != null && !text.isEmpty()) {
-            whatsappIntent.putExtra(Intent.EXTRA_TEXT, text);
-        }
-        if (cleanPhone != null) {
-            whatsappIntent.putExtra("jid", cleanPhone + "@s.whatsapp.net");
-            Log.d(TAG, "WhatsApp share targeted jid: " + cleanPhone);
-        }
-        whatsappIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        whatsappIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        whatsappIntent.setPackage(targetPackage);
-        try {
-            getContext().grantUriPermission(
-                    targetPackage,
-                    imageUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-            );
-        } catch (Exception e) {
-            Log.w(TAG, "grantUriPermission failed", e);
-        }
-        return whatsappIntent;
-    }
-
-    private boolean primeWhatsAppChat(String targetPackage, String cleanPhone) {
-        String[] urls = new String[]{
-                "https://api.whatsapp.com/send?phone=" + cleanPhone,
-                "whatsapp://send?phone=" + cleanPhone,
-        };
-        for (String url : urls) {
-            try {
-                Intent chatIntent = new Intent(Intent.ACTION_VIEW);
-                chatIntent.setData(Uri.parse(url));
-                chatIntent.setPackage(targetPackage);
-                chatIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (chatIntent.resolveActivity(getContext().getPackageManager()) == null) {
-                    continue;
-                }
-                launchActivity(chatIntent);
-                Log.d(TAG, "Primed WhatsApp chat for first-time number: " + cleanPhone);
-                return true;
-            } catch (Exception e) {
-                Log.w(TAG, "WhatsApp click-to-chat prime failed for " + url, e);
-            }
-        }
-        return false;
-    }
-
-    private void resolveWhatsAppShare(PluginCall call, String targetPackage, String cleanPhone, boolean primed) {
-        JSObject result = new JSObject();
-        result.put("success", true);
-        result.put("packageName", targetPackage);
-        result.put("primedChat", primed);
-        if (cleanPhone != null) result.put("phoneNumber", cleanPhone);
-        call.resolve(result);
-    }
-
     @PluginMethod
     public void shareToWhatsApp(PluginCall call) {
         try {
@@ -342,7 +256,6 @@ public class WhatsAppSharePlugin extends Plugin {
             String fileName = call.getString("fileName", "wellness-valley-" + System.currentTimeMillis() + defaultExt);
             String text = call.getString("text", "");
             String phoneNumber = call.getString("phoneNumber", "");
-            Boolean primeFlag = call.getBoolean("primeWhatsAppChat", false);
             
             if (base64Data == null || base64Data.isEmpty()) {
                 call.reject("base64Data is required");
@@ -352,48 +265,75 @@ public class WhatsAppSharePlugin extends Plugin {
             Log.d(TAG, "Starting WhatsApp direct share...");
 
             Uri imageUri = writeCacheImageUri(base64Data, fileName);
-            String cleanPhone = normalizeWhatsAppPhoneDigits(phoneNumber);
 
-            Intent probe = new Intent(Intent.ACTION_SEND);
-            probe.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg");
-            String targetPackage = resolveWhatsAppPackage(probe);
-            if (targetPackage == null) {
-                call.reject("WhatsApp is not installed");
-                return;
-            }
+            // Image + caption stay on the WhatsApp share screen.
+            // For a phone number, also open that exact chat first so a new
+            // unsaved/never-messaged contact is targeted.
+            Intent whatsappIntent = new Intent(Intent.ACTION_SEND);
+            whatsappIntent.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg");
 
-            Intent whatsappIntent = buildWhatsAppImageShareIntent(
-                    targetPackage,
-                    imageUri,
-                    mimeType,
-                    text,
-                    cleanPhone
+            whatsappIntent.putExtra(Intent.EXTRA_STREAM, imageUri);
+            // ClipData lets WhatsApp read the FileProvider image on newer Android.
+            whatsappIntent.setClipData(
+                    ClipData.newUri(getContext().getContentResolver(), "BCM card", imageUri)
             );
-
-            boolean shouldPrime = Boolean.TRUE.equals(primeFlag);
-            if (cleanPhone != null && !deviceContactExists(cleanPhone)) {
-                shouldPrime = true;
+            if (text != null && !text.isEmpty()) {
+                whatsappIntent.putExtra(Intent.EXTRA_TEXT, text);
+                whatsappIntent.putExtra(Intent.EXTRA_SUBJECT, text);
             }
 
-            if (cleanPhone != null && shouldPrime) {
-                Log.d(TAG, "First-time WhatsApp number — priming chat before image share");
-                primeWhatsAppChat(targetPackage, cleanPhone);
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                    try {
+            String cleanPhone = normalizeWhatsAppPhoneDigits(phoneNumber);
+            if (cleanPhone != null) {
+                whatsappIntent.putExtra("jid", cleanPhone + "@s.whatsapp.net");
+                Log.d(TAG, "WhatsApp share targeted jid: " + cleanPhone);
+            }
+
+            whatsappIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            String targetPackage = resolveWhatsAppPackage(whatsappIntent);
+            if (targetPackage != null) {
+                whatsappIntent.setPackage(targetPackage);
+                try {
+                    getContext().grantUriPermission(
+                            targetPackage,
+                            imageUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+                } catch (Exception grantErr) {
+                    Log.w(TAG, "grantUriPermission failed", grantErr);
+                }
+                final String shareMime = mimeType != null && !mimeType.isEmpty() ? mimeType : "image/jpeg";
+                Runnable launchShare = () -> {
+                    if (cleanPhone != null) {
+                        launchTargetedCardShare(
+                                targetPackage,
+                                cleanPhone,
+                                imageUri,
+                                shareMime,
+                                text
+                        );
+                        Log.d(TAG, "WhatsApp targeted chat share started (" + targetPackage + ")");
+                    } else {
+                        whatsappIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         launchActivity(whatsappIntent);
-                        Log.d(TAG, "WhatsApp image share launched after chat prime (" + targetPackage + ")");
-                        resolveWhatsAppShare(call, targetPackage, cleanPhone, true);
-                    } catch (Exception delayedErr) {
-                        Log.e(TAG, "Delayed WhatsApp share failed: " + delayedErr.getMessage(), delayedErr);
-                        call.reject("Failed to share to WhatsApp: " + delayedErr.getMessage());
+                        Log.d(TAG, "WhatsApp share launched (" + targetPackage + ")");
                     }
-                }, PRIME_CHAT_DELAY_MS);
-                return;
-            }
 
-            launchActivity(whatsappIntent);
-            Log.d(TAG, "WhatsApp share launched (" + targetPackage + ")");
-            resolveWhatsAppShare(call, targetPackage, cleanPhone, false);
+                    JSObject result = new JSObject();
+                    result.put("success", true);
+                    result.put("packageName", targetPackage);
+                    if (cleanPhone != null) result.put("phoneNumber", cleanPhone);
+                    call.resolve(result);
+                };
+                Activity activity = getActivity();
+                if (activity != null) {
+                    activity.runOnUiThread(launchShare);
+                } else {
+                    launchShare.run();
+                }
+            } else {
+                call.reject("WhatsApp is not installed");
+            }
             
         } catch (Exception e) {
             Log.e(TAG, "Γ¥î WhatsApp share failed: " + e.getMessage(), e);

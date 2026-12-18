@@ -15,6 +15,7 @@
 
 import { getMysqlClient } from './mysqlClient.js';
 import { computeIdealWeightRange } from './weightValidation.js';
+import { isActiveTeamStatus } from './teamHierarchyBuilder.js';
 import {
   buildRoleByUserIdFromProfiles,
   filterAncestorsForIdealCoach,
@@ -34,6 +35,37 @@ export function isWeightInIdealRange(heightCm, weightKg) {
   const w = parseFloat(weightKg);
   if (!range || !Number.isFinite(w) || w <= 0) return false;
   return w >= range.idealMin && w <= range.idealMax;
+}
+
+/**
+ * For Invited By / rolled-up Direct Team display: skip inactive CoachId parents
+ * and use the nearest active ancestor (same idea as reportingHierarchy rollup).
+ * Falls back to the raw direct parent when nobody on the chain is Active.
+ *
+ * @param {Array<{ userId?: string|null, userName?: string|null, status?: string|null }>} ordered
+ * @returns {{ sponsorId: string|null, sponsorName: string|null }}
+ */
+export function pickActiveSponsorFromChain(ordered) {
+  if (!Array.isArray(ordered) || ordered.length === 0) {
+    return { sponsorId: null, sponsorName: null };
+  }
+
+  for (const node of ordered) {
+    if (node?.userId == null || node.userId === '') continue;
+    if (!isActiveTeamStatus(node.status)) continue;
+    const name = node.userName != null ? String(node.userName).trim() : '';
+    return {
+      sponsorId: String(node.userId),
+      sponsorName: name || null,
+    };
+  }
+
+  const first = ordered[0];
+  const name = first?.userName != null ? String(first.userName).trim() : '';
+  return {
+    sponsorId: first?.userId != null ? String(first.userId) : null,
+    sponsorName: name || null,
+  };
 }
 
 /**
@@ -174,7 +206,7 @@ export async function loadAncestorProfiles(userIds, db = getMysqlClient()) {
 
   const { data: rows, error } = await db
     .from('team_table')
-    .select('"UserId", "UserName", "Height", "Role"')
+    .select('"UserId", "UserName", "Height", "Role", "Status"')
     .in('UserId', ids);
   if (error) throw error;
 
@@ -188,6 +220,7 @@ export async function loadAncestorProfiles(userIds, db = getMysqlClient()) {
       heightCm: Number.isFinite(height) ? height : null,
       weightKg: null,
       role: row.Role != null ? String(row.Role).trim() : null,
+      status: row.Status != null ? String(row.Status).trim() : null,
     });
   }
 
@@ -219,7 +252,8 @@ export async function loadAncestorProfiles(userIds, db = getMysqlClient()) {
  * Resolve sponsor + ideal-weight coach for one member.
  *
  * @param {string|number} memberUserId
- * @param {{ db?: object }} [opts]
+ * @param {{ db?: object, viewerUserId?: string|number, preferActiveSponsor?: boolean }} [opts]
+ *   preferActiveSponsor — Activity Invited By: skip Inactive CoachId parents
  */
 export async function resolveSponsorAndIdealCoach(memberUserId, opts = {}) {
   const db = opts.db || getMysqlClient();
@@ -251,14 +285,20 @@ export async function resolveSponsorAndIdealCoach(memberUserId, opts = {}) {
   if (member?.Role != null) {
     roleByUserId.set(String(memberUserId), normalizeUserRole(member.Role));
   }
-  const sponsorProfile = ordered[0] || null;
+  const preferActiveSponsor = Boolean(opts.preferActiveSponsor);
+  const displaySponsor = preferActiveSponsor
+    ? pickActiveSponsorFromChain(ordered)
+    : {
+      sponsorId,
+      sponsorName: ordered[0]?.userName || null,
+    };
   const ideal = pickIdealCoachFromProfiles(
     filterAncestorsForIdealCoach(ordered, roleByUserId),
   );
 
   return sanitizeSponsorCoachLabels({
-    sponsorId,
-    sponsorName: sponsorProfile?.userName || null,
+    sponsorId: displaySponsor.sponsorId,
+    sponsorName: displaySponsor.sponsorName,
     idealCoachId: ideal.idealCoachId,
     idealCoachName: ideal.idealCoachName,
   }, {
@@ -273,7 +313,8 @@ export async function resolveSponsorAndIdealCoach(memberUserId, opts = {}) {
  * Chain walks + ancestor metrics are batched (no per-ancestor metric queries).
  *
  * @param {Array<{ userId: string|number, coachId?: string|number|null }>} members
- * @param {{ db?: object }} [opts]
+ * @param {{ db?: object, viewerUserId?: string|number, preferActiveSponsor?: boolean }} [opts]
+ *   preferActiveSponsor — Activity Invited By: skip Inactive CoachId parents
  */
 export async function resolveSponsorAndIdealCoachForMembers(members, opts = {}) {
   const db = opts.db || getMysqlClient();
@@ -349,18 +390,30 @@ export async function resolveSponsorAndIdealCoachForMembers(members, opts = {}) 
     roleByUserId.set(mid, role);
   }
 
+  const preferActiveSponsor = Boolean(opts.preferActiveSponsor);
+
   for (const sid of uniqueSponsors) {
     const chain = chainsBySponsor.get(sid) || [sid];
     const ordered = chain.map((id) => profiles.get(id) || {
-      userId: id, userName: null, heightCm: null, weightKg: null, role: null,
+      userId: id,
+      userName: null,
+      heightCm: null,
+      weightKg: null,
+      role: null,
+      status: null,
     });
-    const sponsorProfile = ordered[0] || null;
+    const displaySponsor = preferActiveSponsor
+      ? pickActiveSponsorFromChain(ordered)
+      : {
+        sponsorId: sid,
+        sponsorName: ordered[0]?.userName || null,
+      };
     const ideal = pickIdealCoachFromProfiles(
       filterAncestorsForIdealCoach(ordered, roleByUserId),
     );
     sponsorIdealCache.set(sid, {
-      sponsorId: sid,
-      sponsorName: sponsorProfile?.userName || null,
+      sponsorId: displaySponsor.sponsorId,
+      sponsorName: displaySponsor.sponsorName,
       idealCoachId: ideal.idealCoachId,
       idealCoachName: ideal.idealCoachName,
     });
