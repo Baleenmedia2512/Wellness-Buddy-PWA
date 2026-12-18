@@ -250,6 +250,7 @@ export async function requestPinReset({ email, platform, returnUrl }) {
     await pinRepo.invalidatePinResetTokenById(id).catch(() => {});
     logger.warn('[forgot-pin] failed to send verification OTP email', {
       userId: userInfo.UserId,
+      email: targetEmail,
       message: err?.message,
     });
     return {
@@ -263,6 +264,7 @@ export async function requestPinReset({ email, platform, returnUrl }) {
 
   logger.info('[forgot-pin] PIN reset verification OTP sent', {
     userId: userInfo.UserId,
+    email: targetEmail,
     platform,
   });
 

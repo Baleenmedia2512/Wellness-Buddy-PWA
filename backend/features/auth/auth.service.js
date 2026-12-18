@@ -322,7 +322,11 @@ export async function sendOtp({ recipient, contactType }) {
   try {
     await createAndDeliverOtp({ recipient, contactType });
   } catch (err) {
-    logger.warn('[sendOtp] delivery failed', { contactType, message: err.message });
+    logger.warn('[sendOtp] delivery failed', {
+      contactType,
+      recipient,
+      message: err.message,
+    });
     const mdtDetail = err.message?.startsWith('MDT SMS rejected:')
       ? err.message.replace('MDT SMS rejected: ', '')
       : '';
@@ -353,6 +357,7 @@ export async function sendOtp({ recipient, contactType }) {
     }
     logger.warn('[sendOtp] returning 502 to client', {
       contactType,
+      recipient,
       userMessage,
       providerError: mdtDetail || err.message?.slice(0, 120),
       senderIdHint,
