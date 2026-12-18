@@ -128,7 +128,10 @@ describe('DEFAULT_NAV_ACCESS_MATRIX', () => {
   it('seeds sponsor/admin/developer with their default pages', () => {
     const sponsor = allowedPageKeys(DEFAULT_NAV_ACCESS_MATRIX.coach);
     assert.equal(sponsor.includes('event-check-in'), false);
-    assert.equal(sponsor.length, NAV_PAGE_KEYS.length - 1);
+    assert.equal(sponsor.includes('repository'), false);
+    assert.equal(sponsor.includes('performance-monitor'), true);
+    // Sponsor defaults omit Check-in + Library.
+    assert.equal(sponsor.length, NAV_PAGE_KEYS.length - 2);
     for (const role of ['admin', 'developer']) {
       const keys = allowedPageKeys(DEFAULT_NAV_ACCESS_MATRIX[role]);
       assert.equal(keys.length, NAV_PAGE_KEYS.length);

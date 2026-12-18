@@ -321,6 +321,14 @@ const REGISTRY = Object.freeze({
     defaultEnabled: true,
     description: 'Library nav: list/download; admin upload free; coach upload with Premium or free trial.',
   },
+
+  // Module Performance Monitor — action latency (Home Take Photo → camera open first).
+  'ff.module-performance': {
+    envKey: 'REACT_APP_FF_MODULE_PERFORMANCE',
+    storageKey: 'ff.module-performance',
+    defaultEnabled: true,
+    description: 'Perf Monitor nav + Home take-photo camera-open latency recording.',
+  },
 });
 
 function readStorage(key) {

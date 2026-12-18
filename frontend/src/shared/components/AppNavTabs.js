@@ -17,6 +17,7 @@ import {
   CalendarDays,
   ScanLine,
   FolderOpen,
+  Gauge,
 } from 'lucide-react';
 import NavTabButton from './NavTabButton';
 import { isFlagEnabled } from '../../config/featureFlags';
@@ -39,6 +40,7 @@ const AppNavTabs = React.memo(function AppNavTabs({
   onShowPaidFeatures,
   onShowMapBusiness,
   onShowRepository,
+  onShowPerformanceMonitor,
   onShowEventCheckIn,
   onShowReports,
   reportsEnabled = false,
@@ -50,6 +52,7 @@ const AppNavTabs = React.memo(function AppNavTabs({
   const paidFeaturesEnabled = isFlagEnabled('ff.coach-portfolio');
   const mapBusinessEnabled = isFlagEnabled('ff.gbp-listing');
   const repositoryEnabled = isFlagEnabled('ff.repository');
+  const performanceMonitorEnabled = isFlagEnabled('ff.module-performance');
   const upcomingEventsEnabled = isFlagEnabled('ff.events');
   const scrollerRef = useRef(null);
   /** True while the user is dragging the strip — do not fight them with scrollIntoView. */
@@ -253,6 +256,19 @@ const AppNavTabs = React.memo(function AppNavTabs({
           labelClass="text-teal-800"
           label="Library"
           ariaLabel="Library"
+        />
+      )}
+      {performanceMonitorEnabled && allow('performance-monitor') && (
+        <NavTabButton
+          onClick={onShowPerformanceMonitor ?? (() => { })}
+          active={activePage === 'performance-monitor'}
+          icon={Gauge}
+          iconActiveClass="text-teal-800"
+          iconClass="text-teal-700"
+          labelActiveClass="text-teal-900"
+          labelClass="text-teal-800"
+          label="Perf"
+          ariaLabel="Module Performance Monitor"
         />
       )}
       {createEventEnabled && allow('event-check-in') && (

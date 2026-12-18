@@ -18,6 +18,7 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'paid-features',
   'map-business',
   'repository',
+  'performance-monitor',
   'go-premium',
 ]);
 
@@ -51,6 +52,8 @@ const CUSTOMER_DEFAULT = Object.freeze({
   'map-business': true,
   // Repository starts admin/developer-only; turn on for Customer/Sponsor when ready.
   repository: false,
+  // Performance Monitor: coach+ can review team latency; customers stay off.
+  'performance-monitor': false,
   'go-premium': false,
 });
 
@@ -59,6 +62,7 @@ const SPONSOR_DEFAULT = Object.freeze({
   ...ALL_PAGES_ON,
   'event-check-in': false,
   repository: false,
+  'performance-monitor': true,
 });
 
 /** System Admin matches Customer, plus Check-in. */
@@ -66,6 +70,7 @@ const SYSTEM_ADMIN_DEFAULT = Object.freeze({
   ...CUSTOMER_DEFAULT,
   'event-check-in': true,
   repository: false,
+  'performance-monitor': false,
 });
 
 /** Default matrix when DB row is missing. Check-in starts on for System Admin, Admin, and Developer. */
@@ -269,6 +274,13 @@ export function mergeOmittedEventsPage(incoming, validatedMatrix, storedMatrix) 
  */
 export function mergeOmittedRepositoryPage(incoming, validatedMatrix, storedMatrix) {
   return mergeOmittedPageKey(incoming, validatedMatrix, storedMatrix, 'repository');
+}
+
+/**
+ * Older Admin Config saves omit `performance-monitor`. Keep stored / role default.
+ */
+export function mergeOmittedPerformanceMonitorPage(incoming, validatedMatrix, storedMatrix) {
+  return mergeOmittedPageKey(incoming, validatedMatrix, storedMatrix, 'performance-monitor');
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   mergeOmittedCheckInPage,
   mergeOmittedEventsPage,
   mergeOmittedRepositoryPage,
+  mergeOmittedPerformanceMonitorPage,
   mergeOmittedSystemAdmin,
   validateMatrixInput,
 } from './domain/navAccess.rules.js';
@@ -111,13 +112,17 @@ export async function putAdminConfig({ requesterUserId, requesterEmail, matrix }
 
   const current = await loadMatrix();
   const row = await repo.insertConfig({
-    matrix: mergeOmittedRepositoryPage(
+    matrix: mergeOmittedPerformanceMonitorPage(
       matrix,
-      mergeOmittedEventsPage(
+      mergeOmittedRepositoryPage(
         matrix,
-        mergeOmittedCheckInPage(
+        mergeOmittedEventsPage(
           matrix,
-          mergeOmittedSystemAdmin(matrix, validated.matrix, current.matrix),
+          mergeOmittedCheckInPage(
+            matrix,
+            mergeOmittedSystemAdmin(matrix, validated.matrix, current.matrix),
+            current.matrix,
+          ),
           current.matrix,
         ),
         current.matrix,

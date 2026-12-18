@@ -517,3 +517,12 @@ registerFlag({
   description: 'Repository nav: shared materials list/download; admin upload free; coach/upline upload with Premium or shared free trial. Kill switch.',
   defaultEnabled: true,
 });
+
+registerFlag({
+  name: 'ff.module-performance',
+  owner: '@principal-eng',
+  createdAt: '2026-12-18',
+  removeBy: '2027-06-18',
+  description: 'Module Performance Monitor: record and review per-action UI latency (starts with Home Take Photo → camera open). Kill switch hides nav + APIs.',
+  defaultEnabled: true,
+});

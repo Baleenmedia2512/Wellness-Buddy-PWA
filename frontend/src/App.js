@@ -212,6 +212,7 @@ import UnknownCaptureUndoBanner, {
 import { tabForImageType } from "./shared/lib/tab-by-image-type";
 import { isLowConfidenceFood } from "./shared/lib/is-low-confidence-food";
 import { isFlagEnabled } from "./config/featureFlags";
+import { recordHomeTakePhotoOpenCamera } from "./features/module-performance";
 import { fetchCityVillage } from "./shared/lib/reverseGeocode";
 import { ManualWatchEntryModal } from "./features/activity";
 import { DuplicateFoodModal } from "./features/nutrition";
@@ -360,6 +361,11 @@ const RepositoryNavPage = lazy(() =>
     default: m.RepositoryNavPage,
   })),
 );
+const ModulePerformanceNavPageLazy = lazy(() =>
+  import("./features/module-performance").then((m) => ({
+    default: m.ModulePerformanceNavPage,
+  })),
+);
 const CreateEventPage = lazy(() =>
   import("./features/events").then((m) => ({ default: m.CreateEventPage })),
 );
@@ -400,6 +406,7 @@ const NAV_PREFETCHERS = {
   "paid-features": () => import("./features/coach-portfolio"),
   "map-business": () => import("./features/gbp-listing"),
   repository: () => import("./features/repository"),
+  "performance-monitor": () => import("./features/module-performance"),
   events: () => import("./features/events"),
   "event-check-in": () => import("./features/events"),
 };
@@ -1294,6 +1301,7 @@ function WellnessValleyApp() {
   const [showPaidFeatures, setShowPaidFeatures] = useState(false);
   const [showMapBusiness, setShowMapBusiness] = useState(false);
   const [showRepository, setShowRepository] = useState(false);
+  const [showPerformanceMonitor, setShowPerformanceMonitor] = useState(false);
   const [createEventTab, setCreateEventTab] = useState("manage");
   const [eventsInitialTab, setEventsInitialTab] = useState("events");
   const [showEvents, setShowEvents] = useState(false);
@@ -1590,6 +1598,14 @@ function WellnessValleyApp() {
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowRepository(true));
+        Session.setCurrentPage("main");
+      } else if (page === "performance-monitor") {
+        if (!isFlagEnabled("ff.module-performance")) return;
+        setActiveOverlayPage("performance-monitor");
+        setShowProfilePage(false);
+        setShowAdminConfigSetup(false);
+        setShowWellnessScore(false);
+        startTransition(() => setShowPerformanceMonitor(true));
         Session.setCurrentPage("main");
       } else if (page === "reports" || page === "wellness-score-report") {
         if (
@@ -1994,6 +2010,29 @@ function WellnessValleyApp() {
   // replayed once the resolver is ready.
   const _pendingDeepLinkUrlRef = useRef(null);
 
+  // Marks Take Photo / auto-open → camera handoff latency for Perf Monitor.
+  // Cleared once 'opened' (success) or 'closed' without open (denied/abort).
+  const _cameraOpenPerfRef = useRef(null);
+  const _perfUserIdRef = useRef(null);
+  useEffect(() => {
+    _perfUserIdRef.current =
+      user?.id || user?.UserId || user?.userId || null;
+  }, [user]);
+
+  const finishCameraOpenPerf = useCallback((status, extraMeta = null) => {
+    const pending = _cameraOpenPerfRef.current;
+    if (!pending) return;
+    _cameraOpenPerfRef.current = null;
+    const durationMs = Math.max(0, performance.now() - pending.t0);
+    recordHomeTakePhotoOpenCamera({
+      userId: _perfUserIdRef.current,
+      durationMs,
+      status,
+      triggerSource: pending.triggerSource || "user_tap",
+      meta: extraMeta,
+    });
+  }, []);
+
   // Callback passed to <ImageUpload onCameraStateChange={...}>. This is the
   // SINGLE source of truth for "the native camera UI is on/off the screen".
   const handleCameraStateChange = useCallback((state, meta) => {
@@ -2002,6 +2041,12 @@ function WellnessValleyApp() {
       _justClosedCameraRef.current = false;
       // Pause Home visibility refetches so they do not starve POST /captures.
       setCaptureFlowBusy(true);
+      if (meta?.source === "camera") {
+        // Best available signal that camera handoff started (after permission).
+        finishCameraOpenPerf("ok", {
+          platform: Capacitor.getPlatform?.() || "web",
+        });
+      }
       // DO NOT dismiss the launch overlay here.
       //
       // 'opened' fires synchronously, BEFORE Camera.getPhoto has had a chance
@@ -2017,6 +2062,10 @@ function WellnessValleyApp() {
     } else if (state === "closed") {
       _cameraInFlightRef.current = false;
       _justClosedCameraRef.current = true;
+      // Permission denied / early abort never fires 'opened' — still record.
+      if (meta?.source === "camera" && _cameraOpenPerfRef.current) {
+        finishCameraOpenPerf(meta?.hadResult ? "ok" : "denied");
+      }
       // Cancelled picker — release the gate. Successful pick stays busy until
       // handleImageSelect finishes Phase 1 (captureId ready / Manual Log unlock).
       if (!meta?.hadResult) {
@@ -2025,7 +2074,7 @@ function WellnessValleyApp() {
       // Camera is gone n++ now it is safe to reveal the home screen.
       setShowLaunchOverlay(false);
     }
-  }, []);
+  }, [finishCameraOpenPerf]);
 
   // App resume listener: opens camera on foreground resume. Guards prevent
   // cancel loops and enforce product rules:
@@ -2086,6 +2135,10 @@ function WellnessValleyApp() {
 
         // All guards passed — open camera (silent if Camera already denied)
         debugLog("?? [Resume] Opening camera after app resume");
+        _cameraOpenPerfRef.current = {
+          t0: performance.now(),
+          triggerSource: "auto_open",
+        };
         fileInputRef.current.openCamera({ userInitiated: false });
       })
       .then((h) => {
@@ -2247,6 +2300,10 @@ function WellnessValleyApp() {
         // black native camera screen on iOS. Dismiss cover immediately so Home
         // is never trapped behind a blank WebView if openCamera no-ops.
         setShowLaunchOverlay(false);
+        _cameraOpenPerfRef.current = {
+          t0: performance.now(),
+          triggerSource: "auto_open",
+        };
         api.openCamera({ userInitiated: false });
         return;
       }
@@ -3302,6 +3359,12 @@ function WellnessValleyApp() {
             startTransition(() => setShowRepository(true));
           }
           break;
+        case "performance-monitor":
+          if (isFlagEnabled("ff.module-performance")) {
+            setActiveOverlayPage("performance-monitor");
+            startTransition(() => setShowPerformanceMonitor(true));
+          }
+          break;
         case "reports":
           if (
             isFlagEnabled("ff.reports-module") &&
@@ -3385,6 +3448,7 @@ function WellnessValleyApp() {
     onShowPaidFeatures: () => navigateTo("paid-features"),
     onShowMapBusiness: () => navigateTo("map-business"),
     onShowRepository: () => navigateTo("repository"),
+    onShowPerformanceMonitor: () => navigateTo("performance-monitor"),
     onShowEventCheckIn: () => navigateTo("event-check-in"),
     onShowReports: () => navigateTo("reports"),
     onOpenProfile: () => navigateTo("profile"),
@@ -9205,6 +9269,30 @@ function WellnessValleyApp() {
     );
   }
 
+  if (showPerformanceMonitor && isFlagEnabled("ff.module-performance")) {
+    keepAlivePanels.push(
+      <KeepAlivePanel
+        key="ka-performance-monitor"
+        pageId="performance-monitor"
+        activeOverlayPage={activeOverlayPage}
+        className="ios-full-page bg-gray-50"
+      >
+        <Header {...sharedHeaderNavProps} activePage="performance-monitor" />
+        <div className="ios-scroll-body">
+          <Suspense
+            fallback={<LoadingSpinner message="Loading Perf Monitor..." />}
+          >
+            <ModulePerformanceNavPageLazy
+              user={user}
+              userRole={userRole}
+              teamSearchRefreshKey={teamSearchRefreshKey}
+            />
+          </Suspense>
+        </div>
+      </KeepAlivePanel>,
+    );
+  }
+
   if (showAdminConfigSetup && adminLikeRole) {
     exclusiveOverlay = exclusiveOverlay ?? (
       <Suspense
@@ -9848,6 +9936,10 @@ function WellnessValleyApp() {
                         <button
                           onClick={() => {
                             // Fast path: drop launch cover + warm classify chunk before camera.
+                            _cameraOpenPerfRef.current = {
+                              t0: performance.now(),
+                              triggerSource: "user_tap",
+                            };
                             setShowLaunchOverlay(false);
                             prefetchManualEntryPage();
                             fileInputRef.current?.openCamera?.({

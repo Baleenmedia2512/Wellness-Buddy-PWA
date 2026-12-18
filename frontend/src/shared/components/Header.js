@@ -99,6 +99,7 @@ const Header = ({
   onShowPaidFeatures,
   onShowMapBusiness,
   onShowRepository,
+  onShowPerformanceMonitor,
   onShowEventCheckIn,
   onShowReports,
   onShowWellnessScoreSetup,
@@ -357,6 +358,7 @@ const Header = ({
           onShowPaidFeatures={onShowPaidFeatures}
           onShowMapBusiness={onShowMapBusiness}
           onShowRepository={onShowRepository}
+          onShowPerformanceMonitor={onShowPerformanceMonitor}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
           reportsEnabled={reportsEnabled}
@@ -512,6 +514,7 @@ const Header = ({
           onShowPaidFeatures={onShowPaidFeatures}
           onShowMapBusiness={onShowMapBusiness}
           onShowRepository={onShowRepository}
+          onShowPerformanceMonitor={onShowPerformanceMonitor}
           onShowEventCheckIn={onShowEventCheckIn}
           onShowReports={onShowReports}
           reportsEnabled={reportsEnabled}

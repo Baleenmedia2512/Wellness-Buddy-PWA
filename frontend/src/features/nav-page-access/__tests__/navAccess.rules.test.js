@@ -89,4 +89,18 @@ describe('normalizeNavAccessMatrix', () => {
     expect(m.user.repository).toBe(false);
     expect(m.coach.repository).toBe(false);
   });
+
+  it('defaults Perf Monitor on for Coach/Admin/Developer when omitted', () => {
+    expect(NAV_PAGE_KEYS).toContain('performance-monitor');
+    const m = normalizeNavAccessMatrix({
+      user: { home: true },
+      coach: { home: true },
+      admin: { home: true },
+      developer: { home: true },
+    });
+    expect(m.user['performance-monitor']).toBe(false);
+    expect(m.coach['performance-monitor']).toBe(true);
+    expect(m.admin['performance-monitor']).toBe(true);
+    expect(m.developer['performance-monitor']).toBe(true);
+  });
 });

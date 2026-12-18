@@ -18,6 +18,7 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'paid-features',
   'map-business',
   'repository',
+  'performance-monitor',
   'go-premium',
 ]);
 
@@ -38,6 +39,7 @@ export const NAV_PAGE_LABELS = Object.freeze({
   'paid-features': 'Paid Feature',
   'map-business': 'Google Map Business',
   repository: 'Library',
+  'performance-monitor': 'Perf Monitor',
   'go-premium': 'Go Premium',
 });
 
@@ -92,14 +94,15 @@ export function resolveNavTargetOrFallback(targetPage, pages) {
 
 /**
  * Role defaults for new page keys missing from a saved matrix.
- * Keep aligned with backend DEFAULT_NAV_ACCESS_MATRIX for `repository`.
+ * Keep aligned with backend DEFAULT_NAV_ACCESS_MATRIX for `repository`
+ * and `performance-monitor`.
  */
 const ROLE_PAGE_DEFAULTS = Object.freeze({
-  user: Object.freeze({ repository: false }),
-  coach: Object.freeze({ repository: false }),
-  system_admin: Object.freeze({ repository: false }),
-  admin: Object.freeze({ repository: true }),
-  developer: Object.freeze({ repository: true }),
+  user: Object.freeze({ repository: false, 'performance-monitor': false }),
+  coach: Object.freeze({ repository: false, 'performance-monitor': true }),
+  system_admin: Object.freeze({ repository: false, 'performance-monitor': false }),
+  admin: Object.freeze({ repository: true, 'performance-monitor': true }),
+  developer: Object.freeze({ repository: true, 'performance-monitor': true }),
 });
 
 /**
