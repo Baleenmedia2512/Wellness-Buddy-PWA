@@ -55,8 +55,22 @@ export function isHerbalifeProductSuggestionName(name) {
   return false;
 }
 
+/**
+ * Search / Latest rows must have positive calories (hide "? kcal" / 0 kcal stubs).
+ * @param {object|null|undefined} item
+ * @returns {boolean}
+ */
+export function hasUsableSearchNutrition(item) {
+  const raw = item?.calories ?? item?.nutrition?.calories;
+  if (raw == null || raw === '') return false;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0;
+}
+
 export function filterRegularFoodSearchItems(items = []) {
-  return (items || []).filter((item) => !isHerbalifeProductSuggestionName(item?.name));
+  return (items || []).filter(
+    (item) => !isHerbalifeProductSuggestionName(item?.name) && hasUsableSearchNutrition(item),
+  );
 }
 
 export function filterSuggestionsAgainstSelected(suggestions = [], selectedItems = []) {

@@ -16,6 +16,7 @@ import {
   pickNutrition,
   foodNameMatchesQuery,
   sortByFoodNameMatch,
+  hasUsableSearchNutrition,
 } from '../nutrition-knowledge/index.js';
 import logger from '../../shared/lib/logger.js';
 import { assertDiaryPostEditableOrDeletable } from '../../shared/lib/diaryPostLock.rules.js';
@@ -36,7 +37,9 @@ import { MAX_STATS_RANGE_DAYS } from './food-corrections.validators.js';
 import { isHerbalifeProductSuggestionName } from '../food-suggestions/domain/foodPairs.rules.js';
 
 function filterRegularFoodSearchItems(items) {
-  return (items || []).filter((item) => !isHerbalifeProductSuggestionName(item?.name));
+  return (items || []).filter(
+    (item) => !isHerbalifeProductSuggestionName(item?.name) && hasUsableSearchNutrition(item),
+  );
 }
 
 function inclusiveDayCount(startDate, endDate) {

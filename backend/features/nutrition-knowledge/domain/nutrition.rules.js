@@ -254,6 +254,19 @@ export function shouldAutoPromote(row, threshold = AUTO_PROMOTE_SIGHTINGS) {
 }
 
 /**
+ * Whether a search hit has usable calories for Add Food / library lists.
+ * Missing or non-positive calories (shows as "? kcal" / "0 kcal") are excluded.
+ * @param {object|null|undefined} item
+ * @returns {boolean}
+ */
+export function hasUsableSearchNutrition(item) {
+  const raw = item?.calories ?? item?.nutrition?.calories;
+  if (raw == null || raw === '') return false;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0;
+}
+
+/**
  * Merge search lists with priority: master > my history > community.
  * First occurrence of a normalized name wins.
  * @param {{ masterItems?: object[], myItems?: object[], communityItems?: object[] }} parts
