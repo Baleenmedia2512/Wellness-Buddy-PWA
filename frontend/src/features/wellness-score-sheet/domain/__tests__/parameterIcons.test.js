@@ -12,16 +12,15 @@ describe('getScoringModeHint', () => {
     assert.equal(/between/i.test(hint), false);
   });
 
-  it('education post hint includes the HALA window when configured', () => {
-    const hint = getScoringModeHint('binary', 'edu_post', 'loss', {
+  it('hala post hint uses the HALA time window', () => {
+    const hint = getScoringModeHint('binary', 'hala_post', 'loss', {
       timeWindows: {
         education: { start: '07:15:00', end: '08:45:00' },
         hala: { start: '05:15:00', end: '06:00:00' },
       },
     });
-    assert.match(hint, /Education is logged/i);
-    assert.match(hint, /HALA/i);
     assert.match(hint, /5:15 AM/i);
+    assert.match(hint, /6:00 AM/i);
   });
 });
 

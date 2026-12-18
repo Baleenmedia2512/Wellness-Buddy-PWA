@@ -105,3 +105,13 @@ export function isEducationLogRow(row) {
 export function filterEducationLogsOnly(rows) {
   return (rows || []).filter(isEducationLogRow);
 }
+
+/** Non-HALA education sessions (Daily Education, Academy, …). */
+export function filterNonHalaEducationLogs(rows) {
+  return filterEducationLogsOnly(rows).filter((row) => !isHalaEducationTopic(row?.Topic));
+}
+
+/** HALA meeting-session rows only. */
+export function filterHalaEducationLogs(rows) {
+  return filterEducationLogsOnly(rows).filter((row) => isHalaEducationTopic(row?.Topic));
+}

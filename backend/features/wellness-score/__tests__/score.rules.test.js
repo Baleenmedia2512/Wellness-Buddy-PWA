@@ -1,11 +1,12 @@
 /**
- * Unit tests for wellness score domain rules (35 individual parameters).
+ * Unit tests for wellness score domain rules (36 individual parameters).
  * Run: node --test backend/features/wellness-score/__tests__/score.rules.test.js
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateEducationPost,
+  calculateHalaPost,
   calculateWeightPost,
   calculateBreakfastPost,
   calculateWater,
@@ -92,31 +93,39 @@ describe('logging parameters', () => {
     assert.match(r.calculationReason, /Not completed/i);
   });
 
-  it('education post — HALA uses 5:15–6:00, not the education window', () => {
+  it('HALA post scores separately from Education Post', () => {
     const EDU_WIN = { start: '07:15:00', end: '08:45:00' };
     const HALA_WIN = { start: '05:15:00', end: '06:00:00' };
+    const halaLog = {
+      CreatedAt: '2026-07-08T05:40:00',
+      Topic: 'HALA',
+      Platform: 'Zoom',
+    };
 
-    const onTimeHala = calculateEducationPost({
+    const halaOnTime = calculateHalaPost({
       maxPoints: 100,
-      educationLogs: [{
-        CreatedAt: '2026-07-08T05:30:00',
-        Topic: 'HALA',
-        Platform: 'Zoom',
-      }],
-      window: EDU_WIN,
-      halaWindow: HALA_WIN,
+      educationLogs: [halaLog],
+      window: HALA_WIN,
     });
-    assert.equal(onTimeHala.earnedPoints, 100);
+    assert.equal(halaOnTime.key, 'hala_post');
+    assert.equal(halaOnTime.earnedPoints, 100);
 
-    const halaDuringEducation = calculateEducationPost({
+    const eduIgnoresHala = calculateEducationPost({
+      maxPoints: 100,
+      educationLogs: [halaLog],
+      window: EDU_WIN,
+    });
+    assert.equal(eduIgnoresHala.earnedPoints, 0);
+    assert.match(eduIgnoresHala.calculationReason, /Not completed/i);
+
+    const halaDuringEducation = calculateHalaPost({
       maxPoints: 100,
       educationLogs: [{
         CreatedAt: '2026-07-08T07:30:00',
         Topic: 'HALA',
         Platform: 'Zoom',
       }],
-      window: EDU_WIN,
-      halaWindow: HALA_WIN,
+      window: HALA_WIN,
     });
     assert.equal(halaDuringEducation.earnedPoints, 0);
     assert.match(halaDuringEducation.calculationReason, /Late/i);
@@ -124,12 +133,11 @@ describe('logging parameters', () => {
     const dailyDuringHala = calculateEducationPost({
       maxPoints: 100,
       educationLogs: [{
-        CreatedAt: '2026-07-08T05:30:00',
+        CreatedAt: '2026-07-08T05:40:00',
         Topic: 'Daily Education',
         Platform: 'Zoom',
       }],
       window: EDU_WIN,
-      halaWindow: HALA_WIN,
     });
     assert.equal(dailyDuringHala.earnedPoints, 0);
   });
@@ -401,7 +409,7 @@ describe('aggregateDailyFoodStats', () => {
 });
 
 describe('calculateWellnessScore', () => {
-  it('returns 35 individual parameter scores', () => {
+  it('returns 36 individual parameter scores', () => {
     const nutritionTargets = computeNutritionTargets({ bmr: 1500, weightKg: 70 });
     const dailyStats = aggregateDailyFoodStats([
       {
@@ -433,6 +441,7 @@ describe('calculateWellnessScore', () => {
         lunch: { start: '12:00:00', end: '16:00:00' },
         dinner: { start: '17:30:00', end: '20:30:00' },
         education: EDU,
+        hala: { start: '05:15:00', end: '06:00:00' },
       },
       dailyStats,
       nutritionTargets,
@@ -443,7 +452,7 @@ describe('calculateWellnessScore', () => {
       bmr: 1500,
     });
 
-    assert.equal(r.parameters.length, 35);
+    assert.equal(r.parameters.length, 36);
     assert.ok(r.totalPossible > 0);
     assert.ok(r.percentage >= 0 && r.percentage <= 100);
 
@@ -452,6 +461,7 @@ describe('calculateWellnessScore', () => {
     assert.ok(keys.has('vitamin_c'));
     assert.ok(keys.has('physical_activity'));
     assert.ok(keys.has('good_habit_post'));
+    assert.ok(keys.has('hala_post'));
     assert.equal(r.parameters.find((p) => p.key === 'good_habit_post')?.earnedPoints, 100);
     assert.equal(keys.has('nutrition'), false);
     assert.equal(keys.has('foodDiary'), false);
@@ -468,7 +478,14 @@ describe('calculateWellnessScore', () => {
       foodRecords: [],
       waterConsumedMl: 0,
       waterRequiredMl: 2500,
-      timeWindows: { weight: WIN, breakfast: BF, lunch: BF, dinner: BF, education: EDU },
+      timeWindows: {
+        weight: WIN,
+        breakfast: BF,
+        lunch: BF,
+        dinner: BF,
+        education: EDU,
+        hala: { start: '05:15:00', end: '06:00:00' },
+      },
       dailyStats: aggregateDailyFoodStats([]),
       nutritionTargets: computeNutritionTargets({ bmr: 1500, weightKg: 70 }),
       currentWeight: null,
@@ -477,7 +494,7 @@ describe('calculateWellnessScore', () => {
       exerciseCalories: 0,
       bmr: 1500,
     });
-    assert.equal(r.parameters.length, 34);
+    assert.equal(r.parameters.length, 35);
     assert.ok(!r.parameters.some((p) => p.key === 'calories'));
   });
 });
