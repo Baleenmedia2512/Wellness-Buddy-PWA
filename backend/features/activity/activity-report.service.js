@@ -444,6 +444,8 @@ async function attachSponsorsToRecords(records, { viewerUserId, membersById }) {
 
   const sponsorByUser = await resolveSponsorAndIdealCoachForMembers(pageMembers, {
     viewerUserId,
+    // Invited By / Sponsor column: skip inactive CoachId parents (rollup parent).
+    preferActiveSponsor: true,
   });
 
   return list.map((row) => {
@@ -517,7 +519,7 @@ async function buildPagedActivityRecords({
   if (needsFullSponsorPass) {
     sponsorByUser = await resolveSponsorAndIdealCoachForMembers(
       members.map((m) => ({ userId: m.UserId, coachId: m.CoachId, role: m.Role })),
-      { viewerUserId },
+      { viewerUserId, preferActiveSponsor: true },
     );
   }
 
@@ -770,7 +772,10 @@ async function resolveQrSponsorMeta(sponsorIds, viewerUserId) {
     coachId: sid,
     role: 'member',
   }));
-  const resolvedMap = await resolveSponsorAndIdealCoachForMembers(synthetic, { viewerUserId });
+  // QR Invited By is the check-in sponsor themselves (not rolled-up parent).
+  const resolvedMap = await resolveSponsorAndIdealCoachForMembers(synthetic, {
+    viewerUserId,
+  });
   const bySponsorId = new Map();
   for (const sid of uniqueSponsors) {
     const resolved = resolvedMap.get(`qr:${sid}`);
@@ -1879,7 +1884,7 @@ export async function getActivityMemberSummary({
   );
   const sponsorByUser = await resolveSponsorAndIdealCoachForMembers(
     members.map((m) => ({ userId: m.UserId, coachId: m.CoachId, role: m.Role })),
-    { viewerUserId: userId },
+    { viewerUserId: userId, preferActiveSponsor: true },
   );
 
   // Build member info map (keyed by both numeric and string UserId)
