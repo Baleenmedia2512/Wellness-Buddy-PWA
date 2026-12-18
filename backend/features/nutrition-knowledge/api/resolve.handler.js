@@ -9,6 +9,7 @@ import {
 } from '../domain/seeds.js';
 import {
   profileToSearchItem,
+  hasUsableSearchNutrition,
   pickNutrition,
   shouldAutoPromote,
   AUTO_PROMOTE_SIGHTINGS,
@@ -82,7 +83,7 @@ export async function searchMaster({ searchTerm }) {
   }
 
   const items = sortByFoodNameMatch(
-    rows.map((row) => profileToSearchItem(row)),
+    rows.map((row) => profileToSearchItem(row)).filter(hasUsableSearchNutrition),
     searchTerm,
   );
   return {
