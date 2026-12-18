@@ -608,6 +608,7 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
     text = "",
     fileName = `wellness-valley-${Date.now()}.jpg`,
     phoneNumber = null,
+    primeWhatsAppChat = false,
   } = options;
 
   if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
@@ -639,6 +640,7 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
             };
             const phone = String(phoneNumber || "").trim();
             if (phone) waPayload.phoneNumber = phone;
+            if (primeWhatsAppChat) waPayload.primeWhatsAppChat = true;
             await WhatsAppShare.shareToWhatsApp(waPayload);
             debugLog("✅ [CapacitorShare] WhatsApp direct share with caption", {
               hasPhone: Boolean(phone),
@@ -653,9 +655,14 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
               "⚠️ [CapacitorShare] WhatsApp direct share failed, trying chooser:",
               waErr?.message || waErr,
             );
+            // A BCM phone share must stay on that contact. The generic chooser
+            // opens WhatsApp's "Send to" picker instead of the member chat.
+            if (String(phoneNumber || "").trim()) {
+              return { ok: false, error: waErr };
+            }
           }
         }
-        if (typeof WhatsAppShare.shareImage === "function") {
+        if (typeof WhatsAppShare.shareImage === "function" && !String(phoneNumber || "").trim()) {
           try {
             await WhatsAppShare.shareImage({
               base64Data: dataUrl,
@@ -677,6 +684,12 @@ export const shareViaCapacitorAPI = async (dataUrl, options = {}) => {
             );
           }
         }
+      }
+      if (String(phoneNumber || "").trim()) {
+        return {
+          ok: false,
+          error: new Error("WhatsApp targeted share unavailable"),
+        };
       }
     }
 

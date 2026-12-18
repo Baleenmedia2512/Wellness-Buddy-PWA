@@ -125,7 +125,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
   const visibleFiles = selectedOnlyFile ? [selectedOnlyFile] : files;
   const selectionActive = Boolean(selectedOnlyFile);
 
-  // Debounced name-only autocomplete — does not reload the document list.
+  // Debounced name/description autocomplete — does not reload the document list.
   useEffect(() => {
     const q = searchInput.trim();
     if (suppressSuggestRef.current) {
@@ -148,7 +148,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       return undefined;
     }
 
-    // Instant matches from the already-loaded page (e.g. CLEANSING for "CL").
+    // Instant matches from the already-loaded page (name or description).
     const localRows = matchRepositoryNameSuggestions(filesRef.current, q);
     setSuggestions(localRows);
     setHighlightedIndex(localRows.length > 0 ? 0 : -1);
@@ -161,7 +161,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
         const rows = await fetchRepositorySuggestions(userId, q);
         if (requestId !== suggestRequestIdRef.current) return;
         // Prefer server rows; keep local matches if the API returned nothing
-        // but we already see name hits on the current page.
+        // but we already see name/description hits on the current page.
         const next = rows.length > 0 ? rows : localRows;
         setSuggestions(next);
         setHighlightedIndex(next.length > 0 ? 0 : -1);
@@ -623,15 +623,17 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
         if (selected) void handleSelectSuggestion(selected);
         return;
       }
-      // Keyboard "search" with dropdown closed: open exact / best name match from loaded files.
+      // Keyboard "search" with dropdown closed: open exact / best name or description match from loaded files.
       const q = searchInput.trim().toLowerCase();
       if (!q) return;
       const exact = filesRef.current.find(
         (f) => String(f.originalFileName || '').trim().toLowerCase() === q,
       );
-      const partial = exact || filesRef.current.find(
-        (f) => String(f.originalFileName || '').toLowerCase().includes(q),
-      );
+      const partial = exact || filesRef.current.find((f) => {
+        const name = String(f.originalFileName || '').toLowerCase();
+        const description = String(f.description || '').toLowerCase();
+        return name.includes(q) || description.includes(q);
+      });
       if (partial) {
         setSelectedOnlyFile(partial);
         setSearchInput(partial.originalFileName || '');

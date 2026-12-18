@@ -2,8 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { Loader2, Search } from 'lucide-react';
 
 /**
- * Debounced document-name autocomplete for Library.
- * Suggestions come from the parent (backend id + name only).
+ * Debounced Library autocomplete for document name or description.
+ * Suggestions come from the parent (id + name, optional description).
  */
 export default function RepositorySearchAutocomplete({
   value,
@@ -62,10 +62,10 @@ export default function RepositorySearchAutocomplete({
         onChange={(e) => onChange?.(e.target.value)}
         onFocus={() => onOpenChange?.(true)}
         onKeyDown={onKeyDown}
-        placeholder="Search document name"
+        placeholder="Search name or description"
         autoComplete="off"
         enterKeyHint="search"
-        aria-label="Search document name"
+        aria-label="Search name or description"
         aria-autocomplete="list"
         aria-expanded={showList}
         aria-controls={showList ? listId : undefined}
@@ -109,11 +109,19 @@ export default function RepositorySearchAutocomplete({
                     event.stopPropagation();
                     selectRow(row);
                   }}
-                  className={`w-full truncate px-3 py-2.5 text-left text-sm transition-colors ${
+                  className={`w-full px-3 py-2.5 text-left text-sm transition-colors ${
                     active ? 'bg-teal-50 text-teal-900' : 'text-slate-800 hover:bg-slate-50'
                   }`}
                 >
-                  {row.originalFileName}
+                  <span className="block truncate">{row.originalFileName}</span>
+                  {row.description ? (
+                    <span className={`mt-0.5 block truncate text-xs ${
+                      active ? 'text-teal-700' : 'text-slate-500'
+                    }`}
+                    >
+                      {row.description}
+                    </span>
+                  ) : null}
                 </button>
               </li>
             );

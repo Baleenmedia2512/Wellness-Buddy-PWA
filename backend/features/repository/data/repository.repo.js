@@ -157,9 +157,10 @@ function buildListWhere({ ownerIds = null, search, extension, access, nameOnly =
   const searchText = String(search || '').trim();
   if (searchText) {
     if (nameOnly) {
-      where += ` AND f.OriginalFileName LIKE ?`;
+      // Autocomplete: name or description, no team join.
+      where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ?)`;
       const like = `%${searchText.replace(/[%_\\]/g, '')}%`;
-      params.push(like);
+      params.push(like, like);
     } else {
       where += ` AND (f.OriginalFileName LIKE ? OR f.Description LIKE ? OR t.UserName LIKE ? OR f.ExternalUrl LIKE ?)`;
       const like = `%${searchText.replace(/[%_\\]/g, '')}%`;
@@ -226,10 +227,11 @@ export async function listByOwnerIds(ownerIds, opts = {}) {
 }
 
 /**
- * Autocomplete: matching document names + ids only (no description/owner join payload).
+ * Autocomplete: matching document names + ids. Description is used for matching
+ * and may be returned for UI; owner is not joined into the payload.
  * @param {number[]|null} ownerIds null = org-wide
  * @param {{ q: string, limit?: number, access?: object }} opts
- * @returns {Promise<Array<{ id: number, originalFileName: string }>>}
+ * @returns {Promise<Array<{ id: number, originalFileName: string, description: string }>>}
  */
 export async function suggestNames(ownerIds, opts = {}) {
   await ensureSchema();
@@ -245,7 +247,7 @@ export async function suggestNames(ownerIds, opts = {}) {
 
   const limit = Math.min(Math.max(Number(opts.limit) || 10, 1), 10);
   const rows = await getPrisma().$queryRawUnsafe(
-    `SELECT f.Id AS id, f.OriginalFileName AS originalFileName, f.OwnerUserId AS ownerUserId
+    `SELECT f.Id AS id, f.OriginalFileName AS originalFileName, f.Description AS description, f.OwnerUserId AS ownerUserId
      FROM repository_files_table f
      WHERE ${built.where}
      ORDER BY f.OriginalFileName ASC, f.Id DESC
@@ -259,6 +261,7 @@ export async function suggestNames(ownerIds, opts = {}) {
     return {
       id,
       originalFileName: name || `Document ${id}`,
+      description: String(row.description ?? row.Description ?? '').trim(),
       ownerUserId: Number(row.ownerUserId ?? row.OwnerUserId) || null,
     };
   });

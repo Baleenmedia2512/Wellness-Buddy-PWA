@@ -33,6 +33,8 @@
     <!-- Contacts: save new BCM member phone to coach address book -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <!-- Bring the share bridge back after WhatsApp opens the member chat -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
 
     <!-- ── Daily Activity Reminders ─────────────────────────────────── -->
     <!-- Exact alarms: SCHEDULE_EXACT_ALARM for Android 12 (API 31-32), requires runtime check -->
@@ -67,6 +69,15 @@
         <!-- WhatsApp & WhatsApp Business -->
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
+        <!-- Click-to-chat for a BCM number that is not already a saved contact -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="whatsapp" />
+        </intent>
         <!-- Gmail -->
         <package android:name="com.google.android.gm" />
         <!-- Messages -->
@@ -221,6 +232,14 @@
                 <data android:scheme="wellnessvalley" android:host="auth" />
             </intent-filter> -->
         </activity>
+
+        <activity
+            android:name=".plugins.WhatsAppShareBridgeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:noHistory="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

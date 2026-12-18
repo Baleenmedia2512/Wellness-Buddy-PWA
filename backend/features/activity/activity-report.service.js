@@ -44,6 +44,12 @@ import {
   timeOfDayInTimezone,
 } from '../../shared/lib/datetime/index.js';
 import {
+  ACTIVITY_REPORT_DAY_COUNT_LOOKBACK_DAYS,
+  collectActivityReportPostedDatesByUser,
+  resolveActivityReportDayCount,
+  resolveActivityReportDayCountLookbackStart,
+} from './domain/activity-report.day-count.js';
+import {
   normalizeActivityCreatedAt,
   resolveFoodTimestamp,
 } from '../../shared/lib/datetime/foodTimestamp.js';
@@ -494,7 +500,13 @@ async function buildPagedActivityRecords({
   paginationOpts,
   attendanceStatus = ACTIVITY_REPORT_ATTENDANCE.POSTED,
   startDateYmd = null,
+  endDateYmd = null,
   hiddenUserIds = [],
+  teamScope = 'full',
+  scopeUserIds = [],
+  qrSharedSponsorIds = [],
+  ownedClubNames = null,
+  labelId = null,
 }) {
   const search = String(paginationOpts.search || '').trim();
   // Sponsor/coach search, export, and sponsor-column sort need names on every
@@ -545,9 +557,26 @@ async function buildPagedActivityRecords({
     ? allRecords
     : allRecords.filter((row) => row.userId == null || !hiddenSet.has(Number(row.userId)));
 
-  const paged = paginateActivityReportRecords(visibleRecords, paginationOpts);
-  const availableClubs = collectActivityReportClubNames(visibleRecords);
-  const availableFilters = collectActivityReportFilterOptions(visibleRecords);
+  const recordsWithDayCounts = await enrichActivityReportDayCounts(visibleRecords, {
+    activityType,
+    attendanceStatus,
+    startDateYmd,
+    endDateYmd,
+    timezoneIana,
+    timezoneByUserId,
+    timeWindows,
+    viewerUserId,
+    teamScope,
+    scopeUserIds,
+    hiddenUserIds,
+    qrSharedSponsorIds,
+    ownedClubNames,
+    labelId,
+  });
+
+  const paged = paginateActivityReportRecords(recordsWithDayCounts, paginationOpts);
+  const availableClubs = collectActivityReportClubNames(recordsWithDayCounts);
+  const availableFilters = collectActivityReportFilterOptions(recordsWithDayCounts);
 
   if (needsFullSponsorPass) {
     return { ...paged, availableClubs, availableFilters };
@@ -564,6 +593,149 @@ async function buildPagedActivityRecords({
     availableClubs,
     availableFilters,
   };
+}
+
+function mergeTimezoneMaps(left, right) {
+  const map = new Map();
+  const add = (src) => {
+    if (!src) return;
+    if (src instanceof Map) {
+      for (const [key, value] of src.entries()) map.set(String(key), value);
+      return;
+    }
+    for (const [key, value] of Object.entries(src)) map.set(String(key), value);
+  };
+  add(left);
+  add(right);
+  return map;
+}
+
+/**
+ * Attach consecutive posted / not-posted day counts onto detail rows.
+ * Additive field: older clients ignore `dayCount`.
+ */
+async function enrichActivityReportDayCounts(records, {
+  activityType,
+  attendanceStatus,
+  startDateYmd,
+  endDateYmd,
+  timezoneIana,
+  timezoneByUserId,
+  timeWindows,
+  viewerUserId,
+  teamScope,
+  scopeUserIds,
+  hiddenUserIds,
+  qrSharedSponsorIds,
+  ownedClubNames,
+  labelId,
+}) {
+  const list = Array.isArray(records) ? records : [];
+  if (list.length === 0) return list;
+
+  const notPosted = isNotAttendedActivityReport(attendanceStatus);
+  const userIds = [...new Set(
+    list.map((row) => Number(row?.userId)).filter((id) => Number.isFinite(id)),
+  )];
+
+  try {
+    const lookbackStart = resolveActivityReportDayCountLookbackStart({
+      records: list,
+      startDateYmd,
+      endDateYmd,
+      lookbackDays: ACTIVITY_REPORT_DAY_COUNT_LOOKBACK_DAYS,
+      timezoneIana,
+    });
+    const lookbackEnd = endDateYmd || startDateYmd;
+    const mergedTz = userIds.length > 0
+      ? mergeTimezoneMaps(timezoneByUserId, await getUserTimezonesIanaMap(userIds))
+      : mergeTimezoneMaps(timezoneByUserId, null);
+
+    let postedDatesByUser = new Map();
+    if (userIds.length > 0 && lookbackStart && lookbackEnd) {
+      const isAttendance = activityType === 'attendance';
+      const needsFood = isAttendance || ['breakfast', 'lunch', 'dinner', 'water'].includes(activityType);
+      const [
+        weightRecords,
+        educationRecords,
+        foodRecords,
+        stepRecords,
+        watchRecords,
+        qrAttendanceRecords,
+      ] = await Promise.all([
+        isAttendance || activityType === 'weight'
+          ? repo.fetchWeightRecords(userIds, lookbackStart, lookbackEnd, timezoneIana)
+          : Promise.resolve([]),
+        isAttendance || activityType === 'education'
+          ? repo.fetchEducationRecords(userIds, lookbackStart, lookbackEnd, timezoneIana)
+          : Promise.resolve([]),
+        needsFood
+          ? repo.fetchFoodRecords(userIds, lookbackStart, lookbackEnd, timezoneIana, {
+            includeAnalysisData: isAttendance || activityType === 'water',
+          })
+          : Promise.resolve([]),
+        isAttendance || activityType === 'calories'
+          ? repo.fetchStepRecords(userIds, lookbackStart, lookbackEnd, timezoneIana)
+          : Promise.resolve([]),
+        isAttendance || activityType === 'calories'
+          ? repo.fetchWatchCalorieRecords(userIds, lookbackStart, lookbackEnd, timezoneIana)
+          : Promise.resolve([]),
+        isAttendance
+          ? loadScopedQrAttendanceRecords({
+            startDate: lookbackStart,
+            endDate: lookbackEnd,
+            timezoneIana,
+            teamScope,
+            viewerUserId,
+            scopeUserIds,
+            hiddenIds: hiddenUserIds,
+            sharedSponsorIds: qrSharedSponsorIds,
+            ownedClubNames,
+            labelId,
+          })
+          : Promise.resolve([]),
+      ]);
+
+      postedDatesByUser = collectActivityReportPostedDatesByUser({
+        activityType,
+        weightRecords,
+        educationRecords,
+        foodRecords,
+        stepRecords,
+        watchRecords,
+        qrAttendanceRecords,
+        timeWindows,
+        timezoneIana,
+        timezoneByUserId: mergedTz,
+        filterFoodByMealTime: repo.filterFoodByMealTime,
+        filterWaterRecords: repo.filterWaterRecords,
+      });
+    }
+
+    return list.map((record) => {
+      const uid = Number(record?.userId);
+      if (!Number.isFinite(uid)) {
+        return { ...record, dayCount: notPosted ? null : 1 };
+      }
+      const tz = resolveTimezoneFromMap(mergedTz, uid, timezoneIana);
+      const asOfYmd = notPosted
+        ? (endDateYmd || startDateYmd || record?.date)
+        : (record?.date || endDateYmd || startDateYmd);
+      return {
+        ...record,
+        dayCount: resolveActivityReportDayCount({
+          postedDates: postedDatesByUser.get(String(uid)) || new Set(),
+          asOfYmd,
+          posted: !notPosted,
+          lookbackDays: ACTIVITY_REPORT_DAY_COUNT_LOOKBACK_DAYS,
+          timezoneIana: tz,
+        }),
+      };
+    });
+  } catch (err) {
+    console.error('Activity report day count failed:', err?.message || err);
+    return list.map((record) => ({ ...record, dayCount: record?.dayCount ?? null }));
+  }
 }
 
 function buildAttendanceFirstPosts({
@@ -1492,7 +1664,13 @@ async function getActivityReportBootstrapUncached({
         paginationOpts,
         attendanceStatus,
         startDateYmd: startStr,
+        endDateYmd: endStr,
         hiddenUserIds: resolvedHiddenIds,
+        teamScope: resolvedScope,
+        scopeUserIds: userIds,
+        qrSharedSponsorIds: scope.qrSharedSponsorIds,
+        ownedClubNames,
+        labelId,
       });
       records = paged.records;
       pagination = paged.pagination;
@@ -2023,7 +2201,13 @@ export async function getActivityDetails({
     paginationOpts,
     attendanceStatus,
     startDateYmd: startStr,
+    endDateYmd: endStr,
     hiddenUserIds: scope.hiddenIds,
+    teamScope: resolvedScope,
+    scopeUserIds: userIds,
+    qrSharedSponsorIds: scope.qrSharedSponsorIds,
+    ownedClubNames,
+    labelId,
   });
   setCachedDetailRows(rowsCacheKey, preparedRows);
   setCachedDetailClubs(clubsCacheKey, availableClubs || [], availableFilters);
