@@ -76,6 +76,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Pages served by the Node (Next.js) app on this host — never cache or answer from the
+  // SPA shell: /_next assets, /premium checkout, /coach pages, /share links, PIN reset.
+  // Cache-first here once served a cached index.html in place of _buildManifest.js,
+  // so the Premium pay page never hydrated (Pay Now stayed disabled).
+  const { pathname } = new URL(event.request.url);
+  if (/^\/(_next|premium|coach|share)(\/|$)/.test(pathname) || pathname.startsWith('/auth/verify-pin-reset')) {
+    return;
+  }
+
   // Network-first strategy for HTML/navigation (ensures immediate updates)
   if (event.request.mode === 'navigate' || event.request.destination === 'document') {
     event.respondWith(
