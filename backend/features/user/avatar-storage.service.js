@@ -20,7 +20,7 @@ import {
 } from '../../shared/lib/r2/s3.js';
 import { buildAvatarObjectKey, isKeyInFolder, orphanedAvatarKeys, R2_FOLDERS } from '../../shared/lib/r2/objectKeys.js';
 import logger from '../../shared/lib/logger.js';
-import { cache, cacheKeys } from '../../utils/cache.js';
+import { invalidateUserAvatarCache } from '../../utils/cache.js';
 import { isMileswebStorageEnabled } from '../../shared/lib/milesweb/config.js';
 import * as repo from './user.repository.js';
 
@@ -86,7 +86,7 @@ export async function persistAvatarKey(userId, profileImage, { clearProfileImage
     if (clearProfileImage) patch.ProfileImage = null;
     await repo.updateUserById(userId, patch);
     try {
-      cache.delete(cacheKeys.userAvatar(userId));
+      invalidateUserAvatarCache(userId);
     } catch { /* non-fatal */ }
 
     if (

@@ -33,9 +33,11 @@ import { wantsInlineAvatar } from '../../../features/user/domain/avatarInline.ru
 import { getAvatarSource } from '../../../features/user/user.repository.js';
 import logger from '../../../shared/lib/logger.js';
 
-const AVATAR_CACHE_TTL_MS = 5 * 60 * 1000;
+// Per-process memory only (no shared Redis). Keep short so photo updates are
+// visible on other instances within one leaderboard poll (~60s), and never
+// cache 404/"none" — that hid brand-new uploads for minutes after first photo.
+const AVATAR_CACHE_TTL_MS = 15 * 1000;
 const MAX_INLINE_AVATAR_BYTES = 5 * 1024 * 1024;
-const NONE = Object.freeze({ kind: 'none' });
 
 function sendRedirect(res, url, cacheTag) {
   // Redirect URL is stable (userId) while Location target changes on upload —
@@ -108,9 +110,6 @@ export default async function handler(req, res) {
     ? `${cacheKeys.userAvatar(userId)}:profile`
     : cacheKeys.userAvatar(userId);
   const cached = cache.get(cacheKey);
-  if (cached?.kind === 'none') {
-    return res.status(404).end();
-  }
   if (cached?.kind === 'redirect') {
     return sendAvatar(res, cached.url, 'HIT', inline);
   }
@@ -121,7 +120,7 @@ export default async function handler(req, res) {
   try {
     const data = await getAvatarSource(userId);
     if (!data) {
-      cache.set(cacheKey, NONE, AVATAR_CACHE_TTL_MS);
+      // Do not cache misses — a first-time upload must appear immediately.
       return res.status(404).end();
     }
 
@@ -174,14 +173,12 @@ export default async function handler(req, res) {
       }
       const parsed = parseDataUri(resolved.value);
       if (!parsed || !parsed.bytes.length) {
-        cache.set(cacheKey, NONE, AVATAR_CACHE_TTL_MS);
         return res.status(404).end();
       }
       cache.set(cacheKey, { kind: 'bytes', ...parsed }, AVATAR_CACHE_TTL_MS);
       return sendBytes(res, parsed, 'MISS');
     }
 
-    cache.set(cacheKey, NONE, AVATAR_CACHE_TTL_MS);
     return res.status(404).end();
   } catch (err) {
     logger.error('[avatar] Error', { message: err?.message || String(err) });

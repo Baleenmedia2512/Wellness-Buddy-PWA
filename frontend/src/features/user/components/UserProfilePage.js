@@ -453,7 +453,16 @@ const UserProfilePage = ({
               ? user.ProfileImage
               : null;
 
-      setProfileImagePreview(savedProfileImage);
+      // After upload, preview is often a data URI while GET returns HTTPS.
+      // resolveClientAvatarSrc ignores HTTPS and would hit /api/user/avatar —
+      // keep the data URI so My Profile does not snap back to a stale proxy.
+      setProfileImagePreview((prev) => {
+        const prevData = typeof prev === 'string' && prev.startsWith('data:image/');
+        const nextHttps = typeof savedProfileImage === 'string'
+          && /^https?:\/\//i.test(savedProfileImage.trim());
+        if (prevData && nextHttps) return prev;
+        return savedProfileImage;
+      });
       // Stop spinner as soon as core profile is ready — do not wait on counselling.
       setIsLoading(false);
       return profileData;
@@ -1043,14 +1052,23 @@ const UserProfilePage = ({
 
         if (data?.success && data?.data?.profileImage) {
           serverImage = data.data.profileImage;
-          setProfileImagePreview(serverImage);
+          // Only adopt a server data URI. HTTPS URLs are ignored by
+          // resolveClientAvatarSrc — keep the cropped data URI for display.
+          if (typeof serverImage === 'string' && serverImage.startsWith('data:image/')) {
+            setProfileImagePreview(serverImage);
+          }
         }
 
       } catch {
         // Non-fatal — optimistic preview already applied.
       }
+      const displayImage = (
+        typeof uploadedImage === 'string' && uploadedImage.startsWith('data:image/')
+      )
+        ? uploadedImage
+        : serverImage;
       onProfileUpdate?.({
-        profileImage: serverImage,
+        profileImage: displayImage,
         name: form.name,
         teamSearchRefresh: true,
       });

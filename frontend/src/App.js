@@ -125,6 +125,7 @@ import AppVersionHardBlock from "./shared/components/AppVersionGate";
 import { getApiBaseUrl } from "./config/api.config";
 import {
   buildUserAvatarUrl,
+  bumpAvatarDisplayVersion,
   getAvatarDisplayVersion,
 } from "./features/user/services/avatarDisplayVersion";
 import { apiFetch } from "./shared/services/apiFetch";
@@ -8812,6 +8813,9 @@ function WellnessValleyApp() {
                     ProfileImage: profileData.profileImage,
                     photoURL: profileData.profileImage,
                   }));
+                  // Bust /api/user/avatar 302 cache in Header + Top 10 leaderboards.
+                  bumpAvatarDisplayVersion();
+                  handleLeaderboardRefresh();
                 }
                 if (profileData?.bmr || profileData?.physicalActivityLevel) {
                   setBmrUpdateKey((prev) => prev + 1);

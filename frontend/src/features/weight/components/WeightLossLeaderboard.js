@@ -125,6 +125,8 @@ const WeightLossLeaderboard = forwardRef(({
   const [hasEntered, setHasEntered] = useState(() => (readWeightLBCache(userId)?.length ?? 0) > 0);
   const [expandedAvatar, setExpandedAvatar] = useState(null);
   const [profileMember, setProfileMember] = useState(null);
+  /** Bumped on each successful fetch so avatar <img> URLs refetch after others update photos. */
+  const [avatarCacheBust, setAvatarCacheBust] = useState(0);
   const isTile = variant === 'tile';
   const cardRef = useRef(null);
   const shareCardRef = useRef(null);
@@ -222,6 +224,7 @@ const WeightLossLeaderboard = forwardRef(({
         if (result.success && result.data?.length > 0) {
           setRangeData(sortLeaderboardByRankAsc(result.data));
           setRangeStatus('ready');
+          setAvatarCacheBust(Date.now());
         } else {
           debugLog('[LEADERBOARD] No filtered data:', result.message || 'Empty');
           setRangeData([]);
@@ -235,6 +238,7 @@ const WeightLossLeaderboard = forwardRef(({
         setLeaderboardData(ordered);
         setIsVisible(true);
         writeWeightLBCache(userId, ordered);
+        setAvatarCacheBust(Date.now());
       } else {
         debugLog(
           "⚠ [LEADERBOARD] No data available:",
@@ -518,8 +522,11 @@ const WeightLossLeaderboard = forwardRef(({
 
   const openExpandedAvatar = (user) => {
     const memberUserId = user?.userId ?? user?.UserId ?? user?.userID ?? user?.id;
+    const version = avatarCacheBust
+      ? `${getAvatarDisplayVersion()}-${avatarCacheBust}`
+      : getAvatarDisplayVersion();
     setExpandedAvatar({
-      src: buildUserAvatarUrl(apiBaseUrl, memberUserId, getAvatarDisplayVersion()),
+      src: buildUserAvatarUrl(apiBaseUrl, memberUserId, version),
       name: user?.userName || user?.UserName || 'User',
       email: user?.email || user?.Email,
       userId: memberUserId,
@@ -542,6 +549,7 @@ const WeightLossLeaderboard = forwardRef(({
         email={user.email || user.Email}
         userName={user.userName || user.UserName}
         profileImage={user.profileImage}
+        cacheBust={avatarCacheBust}
         interactive={false}
       />
     </button>
@@ -710,6 +718,7 @@ const WeightLossLeaderboard = forwardRef(({
             email={user.email || user.Email}
             userName={user.userName || user.UserName}
             profileImage={user.profileImage}
+            cacheBust={avatarCacheBust}
             interactive={false}
             sizeClass="w-12 h-12"
           />

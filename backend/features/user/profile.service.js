@@ -4,7 +4,7 @@
  * Owns: GET/UPDATE profile, snooze-profile-pic, delete-account.
  * Preserves response shapes byte-identical to the legacy handlers.
  */
-import { cache, cacheKeys } from '../../utils/cache.js';
+import { cache, cacheKeys, invalidateUserAvatarCache } from '../../utils/cache.js';
 import { clearUserProfileCache } from './profileCache.js';
 import logger from '../../shared/lib/logger.js';
 import { ValidationError } from '../../shared/lib/ValidationError.js';
@@ -620,7 +620,7 @@ async function persistAvatarWithFallback(
     }
   }
   try {
-    cache.delete(cacheKeys.userAvatar(userId));
+    invalidateUserAvatarCache(userId);
   } catch { /* non-fatal */ }
 }
 
@@ -1073,7 +1073,7 @@ export async function updateProfile(input) {
       );
       if (orphanRecord) {
         await repo.updateUserById(userId, { transformation_photos: orphanRecord });
-        try { cache.delete(cacheKeys.userAvatar(userId)); } catch { /* non-fatal */ }
+        try { invalidateUserAvatarCache(userId); } catch { /* non-fatal */ }
       }
     } catch (photoErr) {
       const msg = String(photoErr?.message || photoErr || '');

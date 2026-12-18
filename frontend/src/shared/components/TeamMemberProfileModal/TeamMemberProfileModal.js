@@ -22,6 +22,10 @@ import {
   transformationPhotoSrc,
   workingCentreName,
 } from './memberProfileDisplay.js';
+import {
+  buildUserAvatarUrl,
+  getAvatarDisplayVersion,
+} from '../../../features/user/services/avatarDisplayVersion.js';
 
 const DIET_LABELS = {
   veg: '🥦 Vegetarian',
@@ -104,6 +108,10 @@ const TeamMemberProfileModal = ({
   const centre = workingCentreName(profile?.workingPhysicalCentre);
   const activity = activityLevelLabel(profile?.physicalActivityLevel);
   const calories = formatCalorieTarget(profile?.calorieTarget);
+  // Prefer profile API URL; fall back to /api/user/avatar (same chain as Top 10).
+  const avatarUserId = profile?.userId ?? profile?.UserId ?? memberUserId;
+  const avatarSrc = mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl)
+    || buildUserAvatarUrl(apiBaseUrl, avatarUserId, getAvatarDisplayVersion());
 
   // Portal to body — sticky headers with backdrop-blur create a containing
   // block that traps position:fixed and clips this sheet over page content
@@ -138,7 +146,7 @@ const TeamMemberProfileModal = ({
         </div>
 
         <div className="flex justify-center -mt-12 mb-4 relative z-10">
-          {mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl) && !avatarBroken ? (
+          {avatarSrc && !avatarBroken ? (
             <button
               type="button"
               onClick={() => setShowProfilePhoto(true)}
@@ -146,7 +154,7 @@ const TeamMemberProfileModal = ({
               aria-label={`View ${profile?.userName || 'team member'}'s profile photo`}
             >
               <img
-                src={mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl)}
+                src={avatarSrc}
                 alt={profile?.userName || 'Team member'}
                 className="w-24 h-24 rounded-full object-cover border-4 border-white shadow-lg bg-white"
                 onError={() => setAvatarBroken(true)}
@@ -342,7 +350,7 @@ const TeamMemberProfileModal = ({
       />
       <FullscreenProfilePhotoViewer
         isOpen={showProfilePhoto}
-        src={mediaImageSrc(profile?.profileImage || profile?.avatarUrl, apiBaseUrl)}
+        src={avatarSrc}
         alt={profile?.userName || 'Team member'}
         title={`${profile?.userName || 'Team member'}'s profile photo`}
         onClose={() => setShowProfilePhoto(false)}

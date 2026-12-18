@@ -143,6 +143,8 @@ const WellnessScoreLeaderboard = forwardRef(({
   const [hasEntered, setHasEntered] = useState(() => (readCache(userId)?.length ?? 0) > 0);
   const [expandedAvatar, setExpandedAvatar] = useState(null);
   const [profileMember, setProfileMember] = useState(null);
+  /** Bumped on each successful fetch so avatar <img> URLs refetch after others update photos. */
+  const [avatarCacheBust, setAvatarCacheBust] = useState(0);
   const isTile = variant === 'tile';
   const cardRef = useRef(null);
   const shareCardRef = useRef(null);
@@ -233,6 +235,7 @@ const WellnessScoreLeaderboard = forwardRef(({
         if (result.success && result.data?.length > 0) {
           setRangeData(toAscendingRankOrder(result.data));
           setRangeStatus('ready');
+          setAvatarCacheBust(Date.now());
         } else {
           debugLog('[WELLNESS-LB] No filtered data:', result.message || 'Empty');
           setRangeData([]);
@@ -246,6 +249,7 @@ const WellnessScoreLeaderboard = forwardRef(({
         setLeaderboardData(ordered);
         setIsVisible(true);
         writeCache(userId, ordered);
+        setAvatarCacheBust(Date.now());
       } else {
         debugLog('[WELLNESS-LB] No data:', result.message || 'Empty');
         setLeaderboardData([]);
@@ -503,8 +507,11 @@ const WellnessScoreLeaderboard = forwardRef(({
   };
 
   const openExpandedAvatar = (user, shownName) => {
+    const version = avatarCacheBust
+      ? `${getAvatarDisplayVersion()}-${avatarCacheBust}`
+      : getAvatarDisplayVersion();
     setExpandedAvatar({
-      src: buildUserAvatarUrl(apiBaseUrl, user.userId, getAvatarDisplayVersion()),
+      src: buildUserAvatarUrl(apiBaseUrl, user.userId, version),
       name: shownName,
       email: user.email,
       userId: user.userId,
@@ -535,6 +542,7 @@ const WellnessScoreLeaderboard = forwardRef(({
         email={user.email}
         userName={shownName}
         profileImage={user.profileImage}
+        cacheBust={avatarCacheBust}
         interactive={false}
       />
     </button>
@@ -695,6 +703,7 @@ const WellnessScoreLeaderboard = forwardRef(({
             email={user.email || user.Email}
             userName={shownName}
             profileImage={user.profileImage}
+            cacheBust={avatarCacheBust}
             interactive={false}
             sizeClass="w-12 h-12"
           />
