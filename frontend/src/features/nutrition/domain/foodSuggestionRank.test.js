@@ -4,6 +4,7 @@
 import {
   filterSuggestionsAgainstSelected,
   filterRegularFoodSearchItems,
+  hasUsableSearchNutrition,
   isHerbalifeProductSuggestionName,
   suggestionSectionTitle,
   drySaladUsualComboTitle,
@@ -42,20 +43,37 @@ describe('foodSuggestionRank', () => {
 
   test('filterRegularFoodSearchItems removes water and supplements from Latest list', () => {
     const filtered = filterRegularFoodSearchItems([
-      { name: '*Herbalifeline (Cardiovascular Health)' },
-      { name: 'Herbal Multivitamin Tablet' },
-      { name: 'Plain Water' },
-      { name: 'Vritilife Triphala (Digestive Health)' },
-      { name: 'HN - Skin Booster' },
-      { name: 'Joint Support (Bone & Joint Health)' },
-      { name: 'Dinoshake - Chocolicious' },
-      { name: 'Mutton Biryani (Hyderabadi)' },
-      { name: 'Dosa' },
+      { name: '*Herbalifeline (Cardiovascular Health)', calories: 10 },
+      { name: 'Herbal Multivitamin Tablet', calories: 5 },
+      { name: 'Plain Water', calories: 0 },
+      { name: 'Vritilife Triphala (Digestive Health)', calories: 5 },
+      { name: 'HN - Skin Booster', calories: 5 },
+      { name: 'Joint Support (Bone & Joint Health)', calories: 5 },
+      { name: 'Dinoshake - Chocolicious', calories: 120 },
+      { name: 'Mutton Biryani (Hyderabadi)', calories: 450 },
+      { name: 'Dosa', calories: 133 },
     ]);
     expect(filtered.map((x) => x.name)).toEqual([
       'Mutton Biryani (Hyderabadi)',
       'Dosa',
     ]);
+  });
+
+  test('hasUsableSearchNutrition requires positive calories', () => {
+    expect(hasUsableSearchNutrition({ calories: 100 })).toBe(true);
+    expect(hasUsableSearchNutrition({ nutrition: { calories: 50 } })).toBe(true);
+    expect(hasUsableSearchNutrition({ calories: 0 })).toBe(false);
+    expect(hasUsableSearchNutrition({ name: 'Egg boil' })).toBe(false);
+  });
+
+  test('filterRegularFoodSearchItems hides zero or missing calories', () => {
+    const filtered = filterRegularFoodSearchItems([
+      { name: 'Egg boil' },
+      { name: 'Boiled egg', calories: 0 },
+      { name: 'Omelette', calories: 154 },
+      { name: 'Idli', nutrition: { calories: 58 } },
+    ]);
+    expect(filtered.map((x) => x.name)).toEqual(['Omelette', 'Idli']);
   });
 
   test('section titles', () => {
