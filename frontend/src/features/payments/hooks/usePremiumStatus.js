@@ -25,15 +25,18 @@ export default function usePremiumStatus(userId) {
     };
   }, [key]);
 
+  // Premium look (blue theme, crown, avatar ring): paid Premium or an active free trial.
+  const premiumLook = status.premium === true || status.access === 'trial';
+
   useLayoutEffect(() => {
     if (typeof document === 'undefined') return undefined;
     if (!key) {
       clearPremiumThemeClass();
       return undefined;
     }
-    document.documentElement.classList.toggle('premium-theme', status.premium === true);
+    document.documentElement.classList.toggle('premium-theme', premiumLook);
     return undefined;
-  }, [key, status.premium]);
+  }, [key, premiumLook]);
 
   const refresh = useCallback(
     () => (key ? premiumStatusStore.load(key, { force: true }) : Promise.resolve(false)),
@@ -42,6 +45,7 @@ export default function usePremiumStatus(userId) {
 
   return {
     premium: status.premium === true,
+    premiumLook,
     daysLeft: status.daysLeft ?? null,
     expiresAt: status.expiresAt ?? null,
     expiresAtDisplay: status.expiresAtDisplay ?? null,

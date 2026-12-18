@@ -101,6 +101,7 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
       data: {
         canUpload: uploadAccess.canUpload,
         uploadEligible: uploadAccess.uploadEligible,
+        orgUploader: uploadAccess.orgUploader,
         quotaBytes: REPOSITORY_QUOTA_BYTES,
         usedBytes,
         remainingBytes: Math.max(0, REPOSITORY_QUOTA_BYTES - usedBytes),

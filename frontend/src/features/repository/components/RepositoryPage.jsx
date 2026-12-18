@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Crown,
   Plus,
   RefreshCw,
   Trash2,
@@ -116,11 +117,26 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
 
   const canUpload = Boolean(meta?.canUpload);
   const uploadEligible = Boolean(meta?.uploadEligible ?? meta?.canUpload);
+  const orgUploader = meta?.orgUploader === true;
   const trialEnabled = isFlagEnabled('ff.report-trial');
   const needsUploadEntitlement = trialEnabled && uploadEligible && !canUpload;
   const reportAccess = useReportAccess(
-    needsUploadEntitlement || uploadGateOpen ? userId : null,
+    needsUploadEntitlement || uploadGateOpen || (canUpload && !orgUploader) ? userId : null,
   );
+  // + only for coach/upline with Premium or an active free trial. Hidden for admin/developer.
+  const showAddButton = canUpload && !orgUploader && (
+    reportAccess.access === 'premium'
+    || reportAccess.access === 'trial'
+  );
+  // Coach/upline without Premium or trial: offer the 14-day free trial (opens the trial sheet).
+  const showTryPremium = trialEnabled
+    && uploadEligible
+    && !canUpload
+    && !orgUploader
+    && reportAccess.loaded
+    && reportAccess.access !== 'premium'
+    && reportAccess.access !== 'trial';
+  const tryPremiumLabel = reportAccess.access === 'ended' ? 'Go Premium' : 'Try Premium free · 14 days';
 
   const visibleFiles = selectedOnlyFile ? [selectedOnlyFile] : files;
   const selectionActive = Boolean(selectedOnlyFile);
@@ -224,6 +240,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
           || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
           || nextMeta?.canUpload !== metaRef.current?.canUpload
           || nextMeta?.uploadEligible !== metaRef.current?.uploadEligible
+          || nextMeta?.orgUploader !== metaRef.current?.orgUploader
         ) {
           setMeta(nextMeta);
         }
@@ -697,7 +714,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </TouchFeedbackButton>
-          {uploadEligible ? (
+          {showAddButton ? (
             <button
               type="button"
               onClick={handleAddPress}
@@ -705,6 +722,17 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
               aria-label="Add file or link"
             >
               <Plus className="h-6 w-6" />
+            </button>
+          ) : null}
+          {showTryPremium ? (
+            <button
+              type="button"
+              onClick={handleAddPress}
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-teal-700 px-4 text-xs font-bold text-white shadow-md"
+              aria-label={tryPremiumLabel}
+            >
+              <Crown className="h-4 w-4" aria-hidden />
+              {tryPremiumLabel}
             </button>
           ) : null}
         </div>

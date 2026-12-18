@@ -156,6 +156,8 @@ const UserProfilePage = ({
   } = usePremiumStatus(premiumUserId);
   const trialAccess = useReportAccess(isPremiumMember ? null : premiumUserId);
   const onTrial = !isPremiumMember && trialAccess.access === 'trial';
+  // Paid Premium and the active free trial share the Premium look (blue header, crown, ring).
+  const premiumLook = isPremiumMember || onTrial;
   const planStatus = buildHomePlanStatus({
     premium: isPremiumMember,
     trial: onTrial,
@@ -1109,7 +1111,7 @@ const UserProfilePage = ({
     <div className="min-h-full bg-gray-50 pb-8">
       {/* Page Header */}
       <div className={`px-4 pt-4 pb-6 ${
-        isPremiumMember
+        premiumLook
           ? 'bg-[#E3F2FD]'
           : 'bg-gradient-to-r from-green-600 to-green-700'
       }`}>
@@ -1117,13 +1119,13 @@ const UserProfilePage = ({
           <TouchFeedbackButton
             onClick={onBack}
             className={`p-2 rounded-full transition-colors ${
-              isPremiumMember ? 'text-sky-950 hover:bg-sky-200/80' : 'text-white hover:bg-green-700'
+              premiumLook ? 'text-sky-950 hover:bg-sky-200/80' : 'text-white hover:bg-green-700'
             }`}
             ariaLabel="Back"
           >
             <ArrowLeft className="w-5 h-5" />
           </TouchFeedbackButton>
-          <h1 className={`min-w-0 flex-1 truncate text-lg font-bold ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>My Profile</h1>
+          <h1 className={`min-w-0 flex-1 truncate text-lg font-bold ${premiumLook ? 'text-sky-950' : 'text-white'}`}>My Profile</h1>
           <GoPremiumButton
             userId={premiumUserId}
             isPremium={isPremiumMember}
@@ -1135,8 +1137,8 @@ const UserProfilePage = ({
         {/* Avatar — tap photo to view; Edit badge to change */}
         <div className="flex items-center gap-4">
           <span className="relative inline-flex shrink-0">
-            <PremiumAvatarRing enabled={isPremiumMember}>
-            <div className={`relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg ${isPremiumMember ? '' : 'border-[3px] border-white'}`}>
+            <PremiumAvatarRing enabled={premiumLook}>
+            <div className={`relative aspect-square h-20 w-20 flex-shrink-0 overflow-hidden rounded-full shadow-lg ${premiumLook ? '' : 'border-[3px] border-white'}`}>
               <TouchFeedbackButton
                 type="button"
                 onClick={() => {
@@ -1181,17 +1183,17 @@ const UserProfilePage = ({
               </TouchFeedbackButton>
             </div>
             </PremiumAvatarRing>
-            {isPremiumMember ? <PremiumCrownMark size="lg" /> : null}
+            {premiumLook ? <PremiumCrownMark size="lg" /> : null}
           </span>
           <div className="flex-1 min-w-0">
-            <p className={`text-xl font-bold truncate ${isPremiumMember ? 'text-sky-950' : 'text-white'}`}>{displayName}</p>
-            <p className={`text-sm truncate ${isPremiumMember ? 'text-sky-700' : 'text-green-100'}`}>{accountEmail || user?.email}</p>
+            <p className={`text-xl font-bold truncate ${premiumLook ? 'text-sky-950' : 'text-white'}`}>{displayName}</p>
+            <p className={`text-sm truncate ${premiumLook ? 'text-sky-700' : 'text-green-100'}`}>{accountEmail || user?.email}</p>
             <div className="flex items-center gap-2 mt-1 flex-wrap">
               {planStatus?.daysLabel ? (
                 <span
                   className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${planStatus.urgent
                       ? 'bg-red-50 border-red-300 text-red-700'
-                      : isPremiumMember
+                      : premiumLook
                         ? 'bg-amber-50 border-amber-300 text-amber-900'
                         : 'bg-emerald-50 border-emerald-300 text-emerald-800'
                   }`}
@@ -1223,7 +1225,7 @@ const UserProfilePage = ({
               )}
               {coachName && (
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
-                  isPremiumMember
+                  premiumLook
                     ? 'bg-white text-sky-950 border-sky-300'
                     : 'bg-white/20 text-white border-white/40'
                 }`}>
@@ -1232,7 +1234,7 @@ const UserProfilePage = ({
               )}
               {idealCoachName && (
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold border ${
-                  isPremiumMember
+                  premiumLook
                     ? 'bg-white text-sky-950 border-sky-300'
                     : 'bg-white/20 text-white border-white/40'
                 }`}>

@@ -7,9 +7,18 @@ function unavailable() {
 }
 
 const CashfreeCheckout = registerPlugin('CashfreeCheckout', {
-  web: () => ({ startUpiIntent: unavailable }),
-  ios: () => ({ startUpiIntent: unavailable }),
+  web: () => ({ startUpiIntent: unavailable, openExternalUrl: unavailable }),
+  ios: () => ({ startUpiIntent: unavailable, openExternalUrl: unavailable }),
 });
+
+/**
+ * Android only: open an https wellnessvalley.in URL in the default browser (Chrome).
+ * Web/iOS reject UNAVAILABLE so callers fall back to window.open (iOS opens Safari).
+ * @param {string} url
+ */
+export function openExternalUrl(url) {
+  return CashfreeCheckout.openExternalUrl({ url: String(url || '') });
+}
 
 export function getCheckoutPlatform() {
   return {

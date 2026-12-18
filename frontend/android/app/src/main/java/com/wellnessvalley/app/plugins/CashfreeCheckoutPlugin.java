@@ -1,7 +1,9 @@
 package com.wellnessvalley.app.plugins;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.util.Log;
 
@@ -54,6 +56,45 @@ public class CashfreeCheckoutPlugin extends Plugin implements CFCheckoutResponse
         call.setKeepAlive(true);
         pendingCall = call;
         activity.runOnUiThread(() -> openWebCheckout(activity, call, sessionId, orderId, mode));
+    }
+
+    /**
+     * Opens an https URL in the phone's default browser (Chrome), outside the app WebView.
+     * window.open cannot do this on Android: wellnessvalley.in is in allowNavigation, so
+     * Capacitor keeps the page inside the WebView.
+     */
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String url = call.getString("url");
+        Activity activity = getActivity();
+        if (activity == null || !isAllowedExternalUrl(url)) {
+            call.unavailable("Payment page could not open");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+            call.resolve();
+        } catch (Exception exception) {
+            Log.e(TAG, "External browser could not open", exception);
+            call.reject("Payment page could not open");
+        }
+    }
+
+    private static boolean isAllowedExternalUrl(String url) {
+        if (url == null || url.trim().isEmpty()) return false;
+        try {
+            Uri uri = Uri.parse(url.trim());
+            String host = uri.getHost();
+            return "https".equalsIgnoreCase(uri.getScheme())
+                && host != null
+                && ("wellnessvalley.in".equalsIgnoreCase(host)
+                    || host.toLowerCase().endsWith(".wellnessvalley.in"));
+        } catch (Exception exception) {
+            return false;
+        }
     }
 
     private void openWebCheckout(
