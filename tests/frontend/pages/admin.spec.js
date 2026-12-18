@@ -21,6 +21,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
   const ALL_WELLNESS_PARAMETERS = [
     { key: 'weight_post', label: 'Weight Post', section: 'logging', scoringMode: 'binary', maxPoints: 100, enabled: true },
     { key: 'edu_post', label: 'Education Post', section: 'logging', scoringMode: 'binary', maxPoints: 100, enabled: true },
+    { key: 'hala_post', label: 'HALA Post', section: 'logging', scoringMode: 'binary', maxPoints: 100, enabled: true },
     { key: 'breakfast_post', label: 'Breakfast Post', section: 'logging', scoringMode: 'binary', maxPoints: 100, enabled: true },
     { key: 'lunch_post', label: 'Lunch Post', section: 'logging', scoringMode: 'binary', maxPoints: 100, enabled: true },
     { key: 'dinner_post', label: 'Dinner Post', section: 'logging', scoringMode: 'binary', maxPoints: 100, enabled: true },
@@ -273,7 +274,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
           success: true,
           score: {
             earnedPoints: 2000,
-            possiblePoints: 3500,
+            possiblePoints: 3600,
             percentage: 57.14,
           },
         }),
@@ -426,7 +427,7 @@ test.describe('Admin Page - Wellness Score & Activity Time Settings (ADMIN_001)'
     const totalPointsDisplay = page.locator('p.text-3xl.font-bold');
     await expect(totalPointsDisplay).toContainText('3,500');
 
-    let currentTotalPoints = 3500;
+    let currentTotalPoints = 3600;
 
     // 5. Iterate through EACH wellness score parameter option
     for (const param of ALL_WELLNESS_PARAMETERS) {

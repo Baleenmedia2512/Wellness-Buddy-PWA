@@ -1,5 +1,5 @@
 /**
- * 35 wellness score parameters — mirrors backend parameter-registry.js.
+ * 36 wellness score parameters — mirrors backend parameter-registry.js.
  */
 
 export const PARAMETER_SECTIONS = Object.freeze([
@@ -11,6 +11,7 @@ export const PARAMETER_SECTIONS = Object.freeze([
 export const WELLNESS_PARAMETERS = Object.freeze([
   { key: 'weight_post', label: 'Weight Post', section: 'logging', scoringMode: 'binary' },
   { key: 'edu_post', label: 'Education Post', section: 'logging', scoringMode: 'binary' },
+  { key: 'hala_post', label: 'HALA Post', section: 'logging', scoringMode: 'binary' },
   { key: 'breakfast_post', label: 'Breakfast Post', section: 'logging', scoringMode: 'binary' },
   { key: 'lunch_post', label: 'Lunch Post', section: 'logging', scoringMode: 'binary' },
   { key: 'dinner_post', label: 'Dinner Post', section: 'logging', scoringMode: 'binary' },
