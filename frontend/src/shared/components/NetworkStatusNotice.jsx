@@ -18,6 +18,9 @@ import {
 function isApiRequest(url) {
   const value = String(url || '');
   if (!/^https?:/i.test(value)) return false;
+  // Perf telemetry must never drive the blocking network overlay — a 5xx
+  // while opening the camera was showing “Something went wrong on our side”.
+  if (value.includes('/api/module-performance/')) return false;
   try {
     const base = getApiBaseUrl();
     if (base && value.startsWith(base)) return true;

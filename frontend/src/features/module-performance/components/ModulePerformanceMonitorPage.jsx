@@ -3,6 +3,7 @@ import { Gauge, RefreshCw } from 'lucide-react';
 import ReportsMemberSearch from '../../reports/components/ReportsMemberSearch';
 import ReportDateRangeFilter from '../../../shared/components/common/ReportDateRangeFilter';
 import { isFlagEnabled } from '../../../config/featureFlags';
+import { readNumericDbUserId } from '../../../shared/services/numericDbUserId';
 import { fetchModulePerformanceEvents } from '../services/modulePerformanceApi';
 import {
   ACTION_LABELS,
@@ -15,8 +16,7 @@ import {
 } from '../domain/modulePerformance.rules';
 
 function resolveUserId(user) {
-  const id = Number(user?.id ?? user?.UserId ?? user?.userId);
-  return Number.isFinite(id) && id > 0 ? id : null;
+  return readNumericDbUserId(user);
 }
 
 export default function ModulePerformanceMonitorPage({

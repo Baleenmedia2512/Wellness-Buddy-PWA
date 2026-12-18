@@ -37,10 +37,13 @@ async function ensureSchema() {
 export async function insertEvent(event) {
   await ensureSchema();
   const prisma = getPrisma();
+  // MetaJson: pass null or a JSON string. Avoid CAST(? AS JSON) — with null
+  // that can 500 on some MySQL builds and surface as a global app error banner.
+  const metaValue = event.metaJson == null ? null : String(event.metaJson);
   await prisma.$executeRawUnsafe(
     `INSERT INTO module_performance_events_table
       (UserId, ModuleKey, ActionKey, DurationMs, Status, TriggerSource, Platform, AppVersion, MetaJson, CreatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), UTC_TIMESTAMP())`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
     event.userId,
     event.moduleKey,
     event.actionKey,
@@ -49,7 +52,7 @@ export async function insertEvent(event) {
     event.triggerSource,
     event.platform,
     event.appVersion,
-    event.metaJson,
+    metaValue,
   );
   const rows = await prisma.$queryRawUnsafe(
     `SELECT LAST_INSERT_ID() AS id`,

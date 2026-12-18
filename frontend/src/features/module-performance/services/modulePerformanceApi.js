@@ -2,6 +2,11 @@ import { apiFetch } from '../../../shared/services/apiFetch';
 import { getAppVersionForPlatform } from '../../../config/version';
 import { getClientPlatform } from '../../../shared/services/appVersionPolicy.api';
 import {
+  parseNumericDbUserId,
+  readNumericDbUserId,
+} from '../../../shared/services/numericDbUserId';
+import * as Session from '../../../shared/services/sessionStorage';
+import {
   HOME_MODULE_KEY,
   HOME_TAKE_PHOTO_OPEN_CAMERA,
   MODULE_PERFORMANCE_FLAG,
@@ -27,8 +32,22 @@ async function readJson(response) {
 }
 
 /**
+ * Resolve team_table UserId only (never Firebase uid).
+ * @param {unknown} rawUserId
+ * @returns {number|null}
+ */
+function resolveRecorderUserId(rawUserId) {
+  return (
+    parseNumericDbUserId(rawUserId)
+    || readNumericDbUserId(null, Session.getDbUserId())
+  );
+}
+
+/**
  * Fire-and-forget record of Home Take Photo → camera handoff latency.
  * Never throws to callers (camera path must stay snappy).
+ * Uses a URL marker so NetworkStatusNotice does not treat telemetry 5xx
+ * as a blocking “Something went wrong” overlay.
  */
 export function recordHomeTakePhotoOpenCamera({
   userId,
@@ -38,15 +57,15 @@ export function recordHomeTakePhotoOpenCamera({
   meta = null,
 } = {}) {
   if (!isFlagEnabled(MODULE_PERFORMANCE_FLAG)) return;
-  const id = Number(userId);
-  if (!Number.isFinite(id) || id <= 0) return;
+  const id = resolveRecorderUserId(userId);
+  if (!id) return;
   const ms = Number(durationMs);
   if (!Number.isFinite(ms) || ms < 0) return;
 
   const platform = getClientPlatform();
   const { version } = getAppVersionForPlatform(platform);
 
-  void apiFetch('/api/module-performance/events', {
+  void apiFetch('/api/module-performance/events?telemetry=1', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

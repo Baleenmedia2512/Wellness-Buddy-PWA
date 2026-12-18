@@ -212,7 +212,7 @@ import UnknownCaptureUndoBanner, {
 import { tabForImageType } from "./shared/lib/tab-by-image-type";
 import { isLowConfidenceFood } from "./shared/lib/is-low-confidence-food";
 import { isFlagEnabled } from "./config/featureFlags";
-import { recordHomeTakePhotoOpenCamera } from "./features/module-performance";
+import { recordHomeTakePhotoOpenCamera } from "./features/module-performance/services/modulePerformanceApi";
 import { fetchCityVillage } from "./shared/lib/reverseGeocode";
 import { ManualWatchEntryModal } from "./features/activity";
 import { DuplicateFoodModal } from "./features/nutrition";
@@ -2015,8 +2015,9 @@ function WellnessValleyApp() {
   const _cameraOpenPerfRef = useRef(null);
   const _perfUserIdRef = useRef(null);
   useEffect(() => {
+    // Must be team_table UserId — Firebase uid is alphanumeric and must not be sent.
     _perfUserIdRef.current =
-      user?.id || user?.UserId || user?.userId || null;
+      readNumericDbUserId(user) || Session.getDbUserId() || null;
   }, [user]);
 
   const finishCameraOpenPerf = useCallback((status, extraMeta = null) => {
@@ -7742,6 +7743,7 @@ function WellnessValleyApp() {
     setShowPaidFeatures(false);
     setShowMapBusiness(false);
     setShowRepository(false);
+    setShowPerformanceMonitor(false);
     setShowReports(false);
     setShowProfilePage(false);
     setShowManualEntry(false);
