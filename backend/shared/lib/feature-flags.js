@@ -517,3 +517,12 @@ registerFlag({
   description: 'Repository nav: shared materials list/download; admin upload free; coach/upline upload with Premium or shared free trial. Kill switch.',
   defaultEnabled: true,
 });
+
+registerFlag({
+  name: 'ff.gauges',
+  owner: '@principal-eng',
+  createdAt: '2026-12-19',
+  removeBy: '2027-06-19',
+  description: 'Gauges nav: weekly Mon–Sun table of Invites / Day 1–3 / Registered per user. Only today is editable. Kill switch.',
+  defaultEnabled: true,
+});

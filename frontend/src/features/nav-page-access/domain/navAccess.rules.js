@@ -19,6 +19,7 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'map-business',
   'repository',
   'go-premium',
+  'gauges',
 ]);
 
 export const MATRIX_ROLES = Object.freeze(['user', 'coach', 'system_admin', 'admin', 'developer']);
@@ -39,6 +40,7 @@ export const NAV_PAGE_LABELS = Object.freeze({
   'map-business': 'Google Map Business',
   repository: 'Library',
   'go-premium': 'Go Premium',
+  gauges: 'Gauges',
 });
 
 export const MATRIX_ROLE_LABELS = Object.freeze({
@@ -92,14 +94,14 @@ export function resolveNavTargetOrFallback(targetPage, pages) {
 
 /**
  * Role defaults for new page keys missing from a saved matrix.
- * Keep aligned with backend DEFAULT_NAV_ACCESS_MATRIX for `repository`.
+ * Keep aligned with backend DEFAULT_NAV_ACCESS_MATRIX for `repository` and `gauges`.
  */
 const ROLE_PAGE_DEFAULTS = Object.freeze({
-  user: Object.freeze({ repository: false }),
-  coach: Object.freeze({ repository: false }),
-  system_admin: Object.freeze({ repository: false }),
-  admin: Object.freeze({ repository: true }),
-  developer: Object.freeze({ repository: true }),
+  user: Object.freeze({ repository: false, gauges: true }),
+  coach: Object.freeze({ repository: false, gauges: true }),
+  system_admin: Object.freeze({ repository: false, gauges: true }),
+  admin: Object.freeze({ repository: true, gauges: true }),
+  developer: Object.freeze({ repository: true, gauges: true }),
 });
 
 /**

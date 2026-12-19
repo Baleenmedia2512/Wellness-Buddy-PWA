@@ -17,13 +17,16 @@ import { RefreshCw } from 'lucide-react';
 import { isFlagEnabled } from '../../../config/featureFlags';
 import TouchFeedbackButton from '../../../shared/components/TouchFeedbackButton';
 import useReportAccess from '../hooks/useReportAccess';
+import { isReportTrialExemptRole } from '../domain/reportsAccess.rules.js';
 import ReportAccessBanner from './ReportAccessBanner';
 import DownlineWeightReport from './DownlineWeightReport';
 import WellnessScoreReport from './WellnessScoreReport';
 import ReportsMemberSearch from './ReportsMemberSearch';
 import ReportsTrendTab from './ReportsTrendTab';
+import GaugesTeamReport from './GaugesTeamReport';
 import {
   REPORT_DASHBOARD_TABS,
+  canSeeGaugesReportTab,
   getReportsDashboardTitle,
   resolveReportsDashboardTab,
 } from '../utils/reportsDashboardTabs.js';
@@ -56,21 +59,26 @@ export default function ReportsDashboard({
   onLeave,
 }) {
   const wellnessScoreEnabled = isFlagEnabled('ff.wellness-score-sheet');
-  const trialEnabled = isFlagEnabled('ff.report-trial');
+  const gaugesEnabled = canSeeGaugesReportTab(userRole, isFlagEnabled('ff.gauges'));
+  const trialEnabled = isFlagEnabled('ff.report-trial') && !isReportTrialExemptRole(userRole);
   const reportUserId = user?.id || user?.UserId || user?.userId || null;
   const reportAccess = useReportAccess(trialEnabled ? reportUserId : null);
   const detailsLocked = trialEnabled && !reportAccess.canSeeDetails;
   const couldSeeDetailsRef = useRef(false);
   const [activeTab, setActiveTab] = useState(() =>
-    resolveReportsDashboardTab(initialTab, wellnessScoreEnabled),
+    resolveReportsDashboardTab(initialTab, wellnessScoreEnabled, gaugesEnabled),
   );
   const [wellnessScoreMounted, setWellnessScoreMounted] = useState(
-    () => resolveReportsDashboardTab(initialTab, wellnessScoreEnabled)
+    () => resolveReportsDashboardTab(initialTab, wellnessScoreEnabled, gaugesEnabled)
       === REPORT_DASHBOARD_TABS.WELLNESS_SCORE,
   );
   const [trendMounted, setTrendMounted] = useState(
-    () => resolveReportsDashboardTab(initialTab, wellnessScoreEnabled)
+    () => resolveReportsDashboardTab(initialTab, wellnessScoreEnabled, gaugesEnabled)
       === REPORT_DASHBOARD_TABS.TREND,
+  );
+  const [gaugesMounted, setGaugesMounted] = useState(
+    () => resolveReportsDashboardTab(initialTab, wellnessScoreEnabled, gaugesEnabled)
+      === REPORT_DASHBOARD_TABS.GAUGES,
   );
   const [trendMember, setTrendMember] = useState(null);
   const [trendDisplayTitle, setTrendDisplayTitle] = useState(null);
@@ -97,6 +105,10 @@ export default function ReportsDashboard({
     (api) => bindTabRefresh(REPORT_DASHBOARD_TABS.TREND, api),
     [bindTabRefresh],
   );
+  const bindGaugesRefresh = useCallback(
+    (api) => bindTabRefresh(REPORT_DASHBOARD_TABS.GAUGES, api),
+    [bindTabRefresh],
+  );
 
   useEffect(() => {
     const canSee = reportAccess.canSeeDetails;
@@ -107,21 +119,24 @@ export default function ReportsDashboard({
   }, [reportAccess.canSeeDetails, trialEnabled]);
 
   useEffect(() => {
-    const next = resolveReportsDashboardTab(initialTab, wellnessScoreEnabled);
+    const next = resolveReportsDashboardTab(initialTab, wellnessScoreEnabled, gaugesEnabled);
     setActiveTab(next);
     if (next === REPORT_DASHBOARD_TABS.WELLNESS_SCORE) setWellnessScoreMounted(true);
     if (next === REPORT_DASHBOARD_TABS.TREND) setTrendMounted(true);
-  }, [initialTab, wellnessScoreEnabled]);
+    if (next === REPORT_DASHBOARD_TABS.GAUGES) setGaugesMounted(true);
+  }, [initialTab, wellnessScoreEnabled, gaugesEnabled]);
 
   const selectTab = (tab) => {
     if (tab === activeTab) return;
     if (tab === REPORT_DASHBOARD_TABS.WELLNESS_SCORE && !wellnessScoreEnabled) {
       return;
     }
+    if (tab === REPORT_DASHBOARD_TABS.GAUGES && !gaugesEnabled) return;
     startTransition(() => {
       setActiveTab(tab);
       if (tab === REPORT_DASHBOARD_TABS.WELLNESS_SCORE) setWellnessScoreMounted(true);
       if (tab === REPORT_DASHBOARD_TABS.TREND) setTrendMounted(true);
+      if (tab === REPORT_DASHBOARD_TABS.GAUGES) setGaugesMounted(true);
       scrollReportsViewportToTop();
     });
   };
@@ -129,6 +144,7 @@ export default function ReportsDashboard({
   const idealActive = activeTab === REPORT_DASHBOARD_TABS.IDEAL_WEIGHT;
   const wellnessActive = activeTab === REPORT_DASHBOARD_TABS.WELLNESS_SCORE;
   const trendActive = activeTab === REPORT_DASHBOARD_TABS.TREND;
+  const gaugesActive = activeTab === REPORT_DASHBOARD_TABS.GAUGES;
   const memberSearchVisible = trendActive;
   const embeddedStickyClass = memberSearchVisible
     ? 'sticky top-[9.75rem] z-20'
@@ -209,6 +225,20 @@ export default function ReportsDashboard({
             >
               <span className="truncate">Trend</span>
             </button>
+            {gaugesEnabled && (
+              <button
+                type="button"
+                role="tab"
+                id="reports-tab-gauges"
+                aria-controls="reports-panel-gauges"
+                aria-selected={gaugesActive}
+                tabIndex={gaugesActive ? 0 : -1}
+                onClick={() => selectTab(REPORT_DASHBOARD_TABS.GAUGES)}
+                className={TAB_BTN(gaugesActive)}
+              >
+                <span className="truncate">Gauges</span>
+              </button>
+            )}
           </div>
           )}
 
@@ -317,6 +347,24 @@ export default function ReportsDashboard({
               onDisplayTitleChange={setTrendDisplayTitle}
             />
           )}
+        </div>
+      )}
+
+      {!detailsLocked && gaugesEnabled && gaugesMounted && (
+        <div
+          id="reports-panel-gauges"
+          role="tabpanel"
+          aria-labelledby="reports-tab-gauges"
+          hidden={!gaugesActive}
+          className={gaugesActive ? undefined : 'hidden'}
+        >
+          <GaugesTeamReport
+            user={user}
+            tabVisitKey={tabVisitKey}
+            isActive={gaugesActive}
+            embeddedStickyClass={embeddedStickyClass}
+            onRefreshRegister={bindGaugesRefresh}
+          />
         </div>
       )}
     </div>

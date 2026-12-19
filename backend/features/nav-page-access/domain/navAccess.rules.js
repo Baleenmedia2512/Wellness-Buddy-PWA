@@ -19,6 +19,7 @@ export const NAV_PAGE_KEYS = Object.freeze([
   'map-business',
   'repository',
   'go-premium',
+  'gauges',
 ]);
 
 /**
@@ -52,6 +53,7 @@ const CUSTOMER_DEFAULT = Object.freeze({
   // Repository starts admin/developer-only; turn on for Customer/Sponsor when ready.
   repository: false,
   'go-premium': false,
+  gauges: true,
 });
 
 /** Sponsor keeps every existing page. Check-in stays off until an admin turns it on. */
@@ -269,6 +271,13 @@ export function mergeOmittedEventsPage(incoming, validatedMatrix, storedMatrix) 
  */
 export function mergeOmittedRepositoryPage(incoming, validatedMatrix, storedMatrix) {
   return mergeOmittedPageKey(incoming, validatedMatrix, storedMatrix, 'repository');
+}
+
+/**
+ * Admin Config builds without Gauges omit `gauges`. Keep stored / role default.
+ */
+export function mergeOmittedGaugesPage(incoming, validatedMatrix, storedMatrix) {
+  return mergeOmittedPageKey(incoming, validatedMatrix, storedMatrix, 'gauges');
 }
 
 /**

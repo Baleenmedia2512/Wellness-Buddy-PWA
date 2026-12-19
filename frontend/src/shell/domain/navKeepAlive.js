@@ -25,6 +25,7 @@ export const NAV_KEEP_ALIVE_PAGES = Object.freeze([
   'map-business',
   'repository',
   'reports',
+  'gauges',
 ]);
 
 const KEEP_ALIVE_SET = new Set(NAV_KEEP_ALIVE_PAGES);

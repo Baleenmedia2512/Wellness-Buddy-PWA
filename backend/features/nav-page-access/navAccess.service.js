@@ -14,6 +14,7 @@ import {
   resolveMatrixRole,
   mergeOmittedCheckInPage,
   mergeOmittedEventsPage,
+  mergeOmittedGaugesPage,
   mergeOmittedRepositoryPage,
   mergeOmittedSystemAdmin,
   validateMatrixInput,
@@ -111,13 +112,17 @@ export async function putAdminConfig({ requesterUserId, requesterEmail, matrix }
 
   const current = await loadMatrix();
   const row = await repo.insertConfig({
-    matrix: mergeOmittedRepositoryPage(
+    matrix: mergeOmittedGaugesPage(
       matrix,
-      mergeOmittedEventsPage(
+      mergeOmittedRepositoryPage(
         matrix,
-        mergeOmittedCheckInPage(
+        mergeOmittedEventsPage(
           matrix,
-          mergeOmittedSystemAdmin(matrix, validated.matrix, current.matrix),
+          mergeOmittedCheckInPage(
+            matrix,
+            mergeOmittedSystemAdmin(matrix, validated.matrix, current.matrix),
+            current.matrix,
+          ),
           current.matrix,
         ),
         current.matrix,

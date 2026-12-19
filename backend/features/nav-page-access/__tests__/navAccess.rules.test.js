@@ -12,6 +12,7 @@ import {
   mergeOmittedSystemAdmin,
   mergeOmittedCheckInPage,
   mergeOmittedEventsPage,
+  mergeOmittedGaugesPage,
   normalizeMatrix,
   matrixWithDefaultsForNewPages,
   DEFAULT_NAV_ACCESS_MATRIX,
@@ -282,6 +283,33 @@ describe('validateMatrixInput', () => {
     );
     assert.equal(turnedOff.admin.events, false);
     assert.equal(turnedOff.developer.events, true);
+  });
+
+  it('keeps Gauges on (role default) when an older save omits the page', () => {
+    const older = {
+      user: { home: true },
+      coach: { home: true },
+      admin: { home: true },
+      developer: { home: true },
+    };
+    const validated = validateMatrixInput(older);
+    assert.equal(validated.matrix.user.gauges, false);
+    const merged = mergeOmittedGaugesPage(older, validated.matrix, {});
+    for (const role of ['user', 'coach', 'system_admin', 'admin', 'developer']) {
+      assert.equal(merged[role].gauges, true, role);
+    }
+    const turnedOff = mergeOmittedGaugesPage(
+      { ...older, user: { home: true, gauges: false } },
+      validateMatrixInput({ ...older, user: { home: true, gauges: false } }).matrix,
+      {},
+    );
+    assert.equal(turnedOff.user.gauges, false);
+  });
+
+  it('fills Gauges on for every role when a stored matrix predates it', () => {
+    const filled = matrixWithDefaultsForNewPages({ user: { home: true }, coach: { home: true } });
+    assert.equal(filled.user.gauges, true);
+    assert.equal(filled.coach.gauges, true);
   });
 
   it('accepts full matrix and normalizes', () => {

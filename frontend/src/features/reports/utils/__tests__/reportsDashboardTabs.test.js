@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   REPORT_DASHBOARD_TABS,
+  canSeeGaugesReportTab,
   getReportsDashboardTitle,
   resolveReportsDashboardTab,
 } from '../reportsDashboardTabs.js';
@@ -61,5 +62,26 @@ describe('resolveReportsDashboardTab', () => {
       resolveReportsDashboardTab('nutrition', true),
       REPORT_DASHBOARD_TABS.IDEAL_WEIGHT,
     );
+  });
+
+  it('shows the Gauges report tab to developers only', () => {
+    assert.equal(canSeeGaugesReportTab('developer', true), true);
+    assert.equal(canSeeGaugesReportTab(' Developer ', true), true);
+    assert.equal(canSeeGaugesReportTab('developer', false), false);
+    for (const role of ['user', 'coach', 'upline', 'admin', '', null, undefined]) {
+      assert.equal(canSeeGaugesReportTab(role, true), false);
+    }
+  });
+
+  it('opens Gauges only when ff.gauges is on', () => {
+    assert.equal(
+      resolveReportsDashboardTab(REPORT_DASHBOARD_TABS.GAUGES, true, true),
+      REPORT_DASHBOARD_TABS.GAUGES,
+    );
+    assert.equal(
+      resolveReportsDashboardTab(REPORT_DASHBOARD_TABS.GAUGES, true, false),
+      REPORT_DASHBOARD_TABS.IDEAL_WEIGHT,
+    );
+    assert.equal(getReportsDashboardTitle(REPORT_DASHBOARD_TABS.GAUGES), 'Gauges');
   });
 });

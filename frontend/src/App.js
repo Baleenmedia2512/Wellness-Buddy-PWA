@@ -360,6 +360,11 @@ const RepositoryNavPage = lazy(() =>
     default: m.RepositoryNavPage,
   })),
 );
+const GaugesNavPage = lazy(() =>
+  import("./features/gauges").then((m) => ({
+    default: m.GaugesNavPage,
+  })),
+);
 const CreateEventPage = lazy(() =>
   import("./features/events").then((m) => ({ default: m.CreateEventPage })),
 );
@@ -400,6 +405,7 @@ const NAV_PREFETCHERS = {
   "paid-features": () => import("./features/coach-portfolio"),
   "map-business": () => import("./features/gbp-listing"),
   repository: () => import("./features/repository"),
+  gauges: () => import("./features/gauges"),
   events: () => import("./features/events"),
   "event-check-in": () => import("./features/events"),
 };
@@ -432,6 +438,7 @@ const prefetchPrimaryNavPages = () => {
     prefetchNavPage("physical-club");
     prefetchNavPage("map-business");
     prefetchNavPage("event-check-in");
+    prefetchNavPage("gauges");
   }, 400);
 };
 function createCaptureShareToken() {
@@ -1293,6 +1300,7 @@ function WellnessValleyApp() {
   const [showPaidFeatures, setShowPaidFeatures] = useState(false);
   const [showMapBusiness, setShowMapBusiness] = useState(false);
   const [showRepository, setShowRepository] = useState(false);
+  const [showGauges, setShowGauges] = useState(false);
   const [createEventTab, setCreateEventTab] = useState("manage");
   const [eventsInitialTab, setEventsInitialTab] = useState("events");
   const [showEvents, setShowEvents] = useState(false);
@@ -1589,6 +1597,14 @@ function WellnessValleyApp() {
         setShowAdminConfigSetup(false);
         setShowWellnessScore(false);
         startTransition(() => setShowRepository(true));
+        Session.setCurrentPage("main");
+      } else if (page === "gauges") {
+        if (!isFlagEnabled("ff.gauges")) return;
+        setActiveOverlayPage("gauges");
+        setShowProfilePage(false);
+        setShowAdminConfigSetup(false);
+        setShowWellnessScore(false);
+        startTransition(() => setShowGauges(true));
         Session.setCurrentPage("main");
       } else if (page === "reports" || page === "wellness-score-report") {
         if (
@@ -3301,6 +3317,12 @@ function WellnessValleyApp() {
             startTransition(() => setShowRepository(true));
           }
           break;
+        case "gauges":
+          if (isFlagEnabled("ff.gauges")) {
+            setActiveOverlayPage("gauges");
+            startTransition(() => setShowGauges(true));
+          }
+          break;
         case "reports":
           if (
             isFlagEnabled("ff.reports-module") &&
@@ -3384,6 +3406,7 @@ function WellnessValleyApp() {
     onShowPaidFeatures: () => navigateTo("paid-features"),
     onShowMapBusiness: () => navigateTo("map-business"),
     onShowRepository: () => navigateTo("repository"),
+    onShowGauges: () => navigateTo("gauges"),
     onShowEventCheckIn: () => navigateTo("event-check-in"),
     onShowReports: () => navigateTo("reports"),
     onOpenProfile: () => navigateTo("profile"),
@@ -7667,6 +7690,7 @@ function WellnessValleyApp() {
     setShowPaidFeatures(false);
     setShowMapBusiness(false);
     setShowRepository(false);
+    setShowGauges(false);
     setShowReports(false);
     setShowProfilePage(false);
     setShowManualEntry(false);
@@ -9187,6 +9211,27 @@ function WellnessValleyApp() {
             <RepositoryNavPage
               userId={user?.id || user?.UserId || user?.userId || null}
               allowedPages={navAccessPages}
+            />
+          </Suspense>
+        </div>
+      </KeepAlivePanel>,
+    );
+  }
+
+  if (showGauges && isFlagEnabled("ff.gauges")) {
+    keepAlivePanels.push(
+      <KeepAlivePanel
+        key="ka-gauges"
+        pageId="gauges"
+        activeOverlayPage={activeOverlayPage}
+        className="ios-full-page bg-gray-50"
+      >
+        <Header {...sharedHeaderNavProps} activePage="gauges" />
+        <div className="ios-scroll-body">
+          <Suspense fallback={<LoadingSpinner message="Loading Gauges..." />}>
+            <GaugesNavPage
+              userId={user?.id || user?.UserId || user?.userId || null}
+              isActive={activeOverlayPage === "gauges"}
             />
           </Suspense>
         </div>

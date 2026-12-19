@@ -321,6 +321,14 @@ const REGISTRY = Object.freeze({
     defaultEnabled: true,
     description: 'Library nav: list/download; admin upload free; coach upload with Premium or free trial.',
   },
+
+  // Gauges — weekly Mon–Sun Invites / Day 1–3 / Registered table. Only today is editable.
+  'ff.gauges': {
+    envKey: 'REACT_APP_FF_GAUGES',
+    storageKey: 'ff.gauges',
+    defaultEnabled: true,
+    description: 'Gauges nav: weekly Invites / Day 1–3 / Registered counts; today editable only.',
+  },
 });
 
 function readStorage(key) {

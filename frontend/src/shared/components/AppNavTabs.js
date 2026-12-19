@@ -17,6 +17,7 @@ import {
   CalendarDays,
   ScanLine,
   FolderOpen,
+  Gauge,
 } from 'lucide-react';
 import NavTabButton from './NavTabButton';
 import { isFlagEnabled } from '../../config/featureFlags';
@@ -39,6 +40,7 @@ const AppNavTabs = React.memo(function AppNavTabs({
   onShowPaidFeatures,
   onShowMapBusiness,
   onShowRepository,
+  onShowGauges,
   onShowEventCheckIn,
   onShowReports,
   reportsEnabled = false,
@@ -51,6 +53,7 @@ const AppNavTabs = React.memo(function AppNavTabs({
   const mapBusinessEnabled = isFlagEnabled('ff.gbp-listing');
   const repositoryEnabled = isFlagEnabled('ff.repository');
   const upcomingEventsEnabled = isFlagEnabled('ff.events');
+  const gaugesEnabled = isFlagEnabled('ff.gauges');
   const scrollerRef = useRef(null);
   /** True while the user is dragging the strip — do not fight them with scrollIntoView. */
   const userScrollingRef = useRef(false);
@@ -135,6 +138,14 @@ const AppNavTabs = React.memo(function AppNavTabs({
           active={activePage === 'dashboard'}
           icon={LayoutDashboard}
           label="Diary"
+        />
+      )}
+      {gaugesEnabled && allow('gauges') && (
+        <NavTabButton
+          onClick={onShowGauges ?? (() => { })}
+          active={activePage === 'gauges'}
+          icon={Gauge}
+          label="Gauges"
         />
       )}
       {allow('activity-report') && (
