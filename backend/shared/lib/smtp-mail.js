@@ -123,6 +123,8 @@ export async function sendTransactionalMail({ to, subject, text, html, attachmen
       lastError = err;
       logger.warn('[smtp-mail] transport failed', {
         transport: attempt.name,
+        to,
+        subject,
         message: err?.message,
       });
     }

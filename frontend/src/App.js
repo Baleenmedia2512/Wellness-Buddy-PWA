@@ -670,6 +670,7 @@ function WellnessValleyApp() {
   const [imageTimestamp, setImageTimestamp] = useState(null); // EXIF timestamp from image
   // Education time window fetched from DB (e.g. 07:15 - 08:45) ? no hardcoding
   const [educationWindow, setEducationWindow] = useState(null);
+  const [halaWindow, setHalaWindow] = useState(null);
 
   // Weight Goal Mode setup prompt (forced for new/existing users who never set it)
 
@@ -3437,10 +3438,9 @@ function WellnessValleyApp() {
   // -- Permission flow ------------------------------------------------------
   //
   // App Store 5.1.1(iv): Camera, Photos, and Location never gate the whole app
-  // with "Allow Again" / Exit after Deny. Location + Notifications are
+  // with "Allow Again" / Exit after Deny. Location, Notifications, and Contacts are
   // requested once at startup (system dialog only). Denial → continue to Home.
   // Settings notices appear only when the user uses a feature that needs them.
-  // Contacts is NOT requested here — only at Body Parameters save (5.1.2).
   //
   // States
   //   activePermission = null  → no gate (legacy UI kept but unused for soft perms)
@@ -3452,10 +3452,11 @@ function WellnessValleyApp() {
   const _permissionFlowRunningRef = useRef(false);
 
   /**
-   * Walk [location → notifications] once (soft). Denial never blocks Home.
+   * Walk [location → notifications → contacts] once (soft). Denial never blocks Home.
    *
    * Camera/Photos omitted here (requested at Take Photo / Gallery).
-   * Contacts omitted: Body Parameters save only (App Store 5.1.2).
+   * Contacts is asked when the logged-in user enters the app, so BCM save
+   * can write a new member number without waiting on a later permission prompt.
    *
    * For every non-granted permission, requestPermission() is called
    * IMMEDIATELY — no pre-dialog, no canRequest gate on the first check.
@@ -3482,7 +3483,7 @@ function WellnessValleyApp() {
     try {
       // Soft ask only — never set activePermission / GpsRequired / Exit gates
       // after Deny (App Store 5.1.1(iv)).
-      const PERMISSIONS = ["location", "notifications"];
+      const PERMISSIONS = ["location", "notifications", "contacts"];
 
       for (const type of PERMISSIONS) {
         const config = PermissionManager.PERMISSION_CONFIG[type];
@@ -3491,6 +3492,13 @@ function WellnessValleyApp() {
         const { granted: alreadyGranted, canRequest } =
           await PermissionManager.checkPermission(type);
         if (alreadyGranted) continue;
+
+        // Contacts: always try the OS prompt on app entry. Android first-install
+        // often reports canRequest=false before the first ask.
+        if (type === "contacts") {
+          await PermissionManager.requestPermission("contacts");
+          continue;
+        }
 
         // Already declined (iOS permanent / Android don't-ask-again) — respect it.
         if (!canRequest) continue;
@@ -4454,6 +4462,9 @@ function WellnessValleyApp() {
           setEducationWindow(eduWindow);
         } else {
           console.warn("?? Education window not found in response:", data);
+        }
+        if (data.success && data.windows?.hala) {
+          setHalaWindow(data.windows.hala);
         }
         if (data.success && data.windows?.weight) {
           setWeightWindow(data.windows.weight);
@@ -5534,7 +5545,7 @@ function WellnessValleyApp() {
       fetchLastWeight();
       setCurrentWeightImage(null);
       setShowManualWeightModal(true);
-    } else if (inWindow(educationWindow)) {
+    } else if (inWindow(educationWindow) || inWindow(halaWindow)) {
       setShowManualEducationModal(true);
     } else {
       // Default ? food
@@ -10019,6 +10030,7 @@ function WellnessValleyApp() {
                   ref={fileInputRef}
                   onHelpClick={() => setShowHowToUse(!showHowToUse)}
                   educationWindow={educationWindow}
+                  halaWindow={halaWindow}
                   onCameraStateChange={handleCameraStateChange}
                   onCameraPermissionNeeded={(kind = "camera") => {
                     if (kind === "photos") setMediaPermissionNeeded("photos");

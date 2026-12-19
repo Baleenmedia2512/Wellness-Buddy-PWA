@@ -25,6 +25,7 @@ export {
   pickNutrition,
   scaleNutrition,
   profileToSearchItem,
+  hasUsableSearchNutrition,
   mergeSearchResults,
   shouldAutoPromote,
   buildCustomFoodPortionLabel,

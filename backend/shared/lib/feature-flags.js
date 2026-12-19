@@ -416,8 +416,8 @@ registerFlag({
   owner: '@principal-eng',
   createdAt: '2026-10-28',
   removeBy: '2027-04-28',
-  description: 'Profile Go Premium opens Cashfree checkout. Kill switch hides the row and the create-order API. Default OFF while Cashfree is under review.',
-  defaultEnabled: false,
+  description: 'Profile Go Premium opens Cashfree checkout. Kill switch hides the row and the create-order API.',
+  defaultEnabled: true,
 });
 registerFlag({
   name: 'ff.create-event',

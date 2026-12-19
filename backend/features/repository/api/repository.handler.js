@@ -101,6 +101,7 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
       data: {
         canUpload: uploadAccess.canUpload,
         uploadEligible: uploadAccess.uploadEligible,
+        orgUploader: uploadAccess.orgUploader,
         quotaBytes: REPOSITORY_QUOTA_BYTES,
         usedBytes,
         remainingBytes: Math.max(0, REPOSITORY_QUOTA_BYTES - usedBytes),
@@ -114,7 +115,8 @@ export async function getRepositoryMeta({ userId: rawUserId }) {
 }
 
 /**
- * Autocomplete document names (id + name only). Does not return full list rows.
+ * Autocomplete Library documents by name or description (id + name; optional description).
+ * Does not return full list rows.
  */
 export async function suggestRepositoryFiles({
   userId: rawUserId,
@@ -159,6 +161,7 @@ export async function suggestRepositoryFiles({
   const suggestions = rawSuggestions.map((row) => ({
     id: row.id,
     originalFileName: row.originalFileName,
+    description: row.description || '',
   }));
 
   return {

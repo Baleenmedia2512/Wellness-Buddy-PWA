@@ -82,7 +82,7 @@ const PROGRAMS = [
     id: "weight-loss",
     name: "Weight Loss",
     description:
-      "(30-Days Weight Loss Challenge / Weight Loss Marathon / Fitness Camp / Personal Coaching / Diet Chart)",
+      "(30-Days Weight Loss Challenge / Marathon / Fitness Camp / Personal Coaching / Diet Chart)",
     icon: "📉",
   },
   {
@@ -108,7 +108,7 @@ const PROGRAMS = [
     id: "targeted-nutrition",
     name: "Targeted Nutrition",
     description:
-      "(Heart Health / Digestive Health / Joint Health / Skin Health)",
+      "(Heart / Digestive / Joint / Skin Health)",
     icon: "🎯",
   },
   {
@@ -439,7 +439,7 @@ const WellnessUniversityEnrollment = ({
           <div className="space-y-2 sm:space-y-3">
             <div className="flex items-center justify-between mb-2 sm:mb-3">
               <h3 className="text-base sm:text-lg font-semibold text-gray-800">
-                I would like more information about:
+                I would like to have more information about:
               </h3>
 
             </div>

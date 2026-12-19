@@ -49,9 +49,9 @@ export async function fetchRepositoryList(
 }
 
 /**
- * Autocomplete document names (id + name only). Limit 10 on the server.
+ * Autocomplete documents by name or description. Limit 10 on the server.
  * Falls back to list?search when /suggest is not deployed yet (404).
- * @returns {Promise<Array<{ id: number, originalFileName: string }>>}
+ * @returns {Promise<Array<{ id: number, originalFileName: string, description?: string }>>}
  */
 export async function fetchRepositorySuggestions(userId, q) {
   const query = String(q || '').trim();
@@ -85,13 +85,13 @@ export async function fetchRepositorySuggestions(userId, q) {
     .map((file) => ({
       id: Number(file.id),
       originalFileName: String(file.originalFileName || '').trim(),
+      description: String(file.description || '').trim(),
     }))
-    .filter((row) => (
-      Number.isFinite(row.id)
-      && row.id > 0
-      && row.originalFileName
-      && row.originalFileName.toLowerCase().includes(needle)
-    ))
+    .filter((row) => {
+      if (!Number.isFinite(row.id) || row.id <= 0 || !row.originalFileName) return false;
+      const haystack = `${row.originalFileName} ${row.description}`.toLowerCase();
+      return haystack.includes(needle);
+    })
     .slice(0, 10);
 }
 

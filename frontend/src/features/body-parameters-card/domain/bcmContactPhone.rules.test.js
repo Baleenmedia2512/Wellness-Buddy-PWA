@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePhoneDigits, phonesMatch } from './bcmContactPhone.rules.js';
+import { normalizePhoneDigits, phoneForDeviceContact, phonesMatch } from './bcmContactPhone.rules.js';
 
 describe('phonesMatch', () => {
   it('matches same national number with/without country code', () => {
@@ -18,5 +18,11 @@ describe('phonesMatch', () => {
 
   it('normalizePhoneDigits strips non-digits', () => {
     assert.equal(normalizePhoneDigits('+91 9360-515518'), '919360515518');
+  });
+
+  it('phoneForDeviceContact stores Indian numbers as +91', () => {
+    assert.equal(phoneForDeviceContact('9360515518'), '+919360515518');
+    assert.equal(phoneForDeviceContact('+91 9360-515518'), '+919360515518');
+    assert.equal(phoneForDeviceContact('09360515518'), '+919360515518');
   });
 });

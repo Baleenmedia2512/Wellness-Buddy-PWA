@@ -40,6 +40,23 @@ function normalizeTopic(topic) {
   return String(topic || '').trim().toLowerCase();
 }
 
+/** Meeting session stored as Topic when the user picks HALA on an education upload. */
+export function isHalaEducationTopic(topic) {
+  return normalizeTopic(topic) === 'hala';
+}
+
+/**
+ * HALA uses its own wellness-score window; every other education session uses education.
+ * @param {{ Topic?: string|null }|null|undefined} row
+ * @param {{ education?: { start?: string, end?: string }, hala?: { start?: string, end?: string } }|null|undefined} windows
+ */
+export function resolveEducationSessionWindow(row, windows) {
+  if (isHalaEducationTopic(row?.Topic)) {
+    return windows?.hala || null;
+  }
+  return windows?.education || null;
+}
+
 /**
  * @param {{ Topic?: string|null, Platform?: string|null }} row
  * @returns {boolean}
@@ -87,4 +104,14 @@ export function isEducationLogRow(row) {
  */
 export function filterEducationLogsOnly(rows) {
   return (rows || []).filter(isEducationLogRow);
+}
+
+/** Non-HALA education sessions (Daily Education, Academy, …). */
+export function filterNonHalaEducationLogs(rows) {
+  return filterEducationLogsOnly(rows).filter((row) => !isHalaEducationTopic(row?.Topic));
+}
+
+/** HALA meeting-session rows only. */
+export function filterHalaEducationLogs(rows) {
+  return filterEducationLogsOnly(rows).filter((row) => isHalaEducationTopic(row?.Topic));
 }

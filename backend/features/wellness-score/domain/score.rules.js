@@ -1,7 +1,11 @@
 import { countsAsMealNutrition, isNonMealNutritionOnly } from '../../../utils/foodTypeDetection.js';
 import { IANA_IST } from '../../../shared/lib/datetime/index.js';
 import { isOnTime, isLate, filterFoodByMealWindow } from './window.helpers.js';
-import { filterEducationLogsOnly } from './education-log.helpers.js';
+import {
+  filterHalaEducationLogs,
+  filterNonHalaEducationLogs,
+} from './education-log.helpers.js';
+import { DEFAULT_ACTIVITY_TIME_WINDOWS } from '../../../shared/lib/activity-time-windows.js';
 import { WELLNESS_PARAMETERS } from './parameter-registry.js';
 import { GI_HIGH_MIN } from './nutrition-targets.js';
 
@@ -315,10 +319,17 @@ export function calculateWeightPost({
   return { ...base, key: 'weight_post', label: 'Weight Post' };
 }
 
+function resolveHalaWindow(halaWindow) {
+  return halaWindow?.start && halaWindow?.end
+    ? halaWindow
+    : DEFAULT_ACTIVITY_TIME_WINDOWS.hala;
+}
+
 export function calculateEducationPost({
   maxPoints, educationLogs, window, timezoneIana = IANA_IST,
 }) {
-  const logs = filterEducationLogsOnly(educationLogs);
+  // HALA earns hala_post — exclude those sessions from Education Post.
+  const logs = filterNonHalaEducationLogs(educationLogs);
   const base = calculateBinaryLogScore({
     maxPoints,
     records: logs,
@@ -328,6 +339,21 @@ export function calculateEducationPost({
     timestampKind: 'activity',
   });
   return { ...base, key: 'edu_post', label: 'Education Post' };
+}
+
+export function calculateHalaPost({
+  maxPoints, educationLogs, window, timezoneIana = IANA_IST,
+}) {
+  const logs = filterHalaEducationLogs(educationLogs);
+  const base = calculateBinaryLogScore({
+    maxPoints,
+    records: logs,
+    window: resolveHalaWindow(window),
+    activityLabel: 'HALA Post',
+    timezoneIana,
+    timestampKind: 'activity',
+  });
+  return { ...base, key: 'hala_post', label: 'HALA Post' };
 }
 
 /** Any non-deleted habit on the score date earns full points — no time window. */
@@ -826,6 +852,13 @@ const CALCULATOR_BY_KEY = {
       maxPoints: cfg.maxPoints,
       educationLogs: ctx.educationLogs,
       window: ctx.timeWindows.education,
+      timezoneIana: ctx.timezoneIana,
+    }),
+  hala_post: (cfg, ctx) =>
+    calculateHalaPost({
+      maxPoints: cfg.maxPoints,
+      educationLogs: ctx.educationLogs,
+      window: ctx.timeWindows.hala,
       timezoneIana: ctx.timezoneIana,
     }),
   good_habit_post: (cfg, ctx) =>

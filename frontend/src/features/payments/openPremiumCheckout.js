@@ -4,6 +4,7 @@ import { getApiBaseUrl } from '../../config/api.config.js';
 import { savePendingPremiumOrder } from './services/premiumApi.js';
 import {
   getCheckoutPlatform,
+  openExternalUrl,
   startNativeUpiIntent,
 } from '../../shared/plugins/cashfreeCheckoutPlugin.js';
 import {
@@ -81,14 +82,29 @@ async function openSystemBrowser(url, openUrl) {
     return;
   }
   try {
+    // Android: hand the page to Chrome. window.open stays inside the WebView because
+    // wellnessvalley.in is in Capacitor allowNavigation. iOS/web reject UNAVAILABLE.
+    await openExternalUrl(target);
+    return;
+  } catch {
+    // Not Android (or older APK without the method) — fall through.
+  }
+  try {
     await App.openUrl({ url: target });
     return;
   } catch {
-    // Capacitor openUrl missing or blocked — fall through.
+    // @capacitor/app v8 removed openUrl — fall through to window.open.
   }
-  if (typeof window !== 'undefined') {
-    const opened = window.open(target, '_blank', 'noopener,noreferrer');
-    if (opened) return;
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    // Capacitor iOS/Android hand a target=_blank open to the system browser and
+    // return null for the window handle — null is NOT a failure here (and with
+    // `noopener` it is always null), so only a thrown error means it failed.
+    try {
+      window.open(target, '_blank');
+      return;
+    } catch {
+      // fall through to the error below
+    }
   }
   throw new Error('Payment page could not open');
 }

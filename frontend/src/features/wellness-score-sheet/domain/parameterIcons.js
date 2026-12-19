@@ -35,6 +35,7 @@ import {
 export const PARAMETER_ICONS = {
   // weight_post → BathroomScaleIcon in ScoreCategoryRow / WellnessScoreSetupRow
   edu_post: GraduationCap,
+  hala_post: GraduationCap,
   breakfast_post: Coffee,
   lunch_post: Utensils,
   dinner_post: Moon,
@@ -106,6 +107,7 @@ export const SCORING_MODE_HINTS = {
 export const PARAMETER_TIME_WINDOW_KEYS = {
   weight_post: 'weight',
   edu_post: 'education',
+  hala_post: 'hala',
   breakfast_post: 'breakfast',
   lunch_post: 'lunch',
   dinner_post: 'dinner',

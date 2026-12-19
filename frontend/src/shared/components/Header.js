@@ -168,9 +168,12 @@ const Header = ({
   useEffect(() => {
     setAvatarFailed(false);
   }, [avatarVersion, premiumUserId, savedProfileImage, user?.profileImage, user?.ProfileImage, user?.photoURL]);
+  // Paid Premium and the active free trial share the Premium look (theme, crown, ring).
   const {
-    premium: isPremiumMember,
+    premium: isPaidPremium,
+    premiumLook,
   } = usePremiumStatus(premiumUserId);
+  const isPremiumMember = premiumLook ?? isPaidPremium;
 
   // Reports: common module for every signed-in user when the flag is on.
   const reportsEnabled = isFlagEnabled('ff.reports-module')

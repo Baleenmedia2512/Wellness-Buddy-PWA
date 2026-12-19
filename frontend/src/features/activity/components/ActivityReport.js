@@ -11,11 +11,14 @@ import { ACTIVITY_REPORT_DATE_RANGES, formatCustomRangeLabel } from '../../../sh
 import { fetchHasTeamMembers, invalidateHasTeamMembersCache } from '../../team/services/teamSearchService';
 import { TEAM_SCOPES, TEAM_SCOPE_OPTIONS } from '../../reports/utils/reportFilters';
 import {
-  buildActivityReportShareText,
   formatActivityReportLevel,
   formatActivityReportMemberType,
   formatActivityReportTime,
 } from '../utils/activityReportShareText';
+import {
+  buildActivityReportShareImageModel,
+  buildActivityReportShareTableText,
+} from '../utils/activityReportShareImage';
 import { enrichActivityReportWeightDeltas } from '../utils/activityReportWeightDelta';
 import {
   ACTIVITY_REPORT_ATTENDANCE,
@@ -169,7 +172,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   const fetchDetailsRef = useRef(null);
   const selectedActivityRef = useRef(selectedActivity);
   const inFlightKeyRef = useRef('');
-  const skipSearchSortFetchRef = useRef(true);
   /** @type {React.MutableRefObject<Map<string, { records: Array, pagination: object }>>} */
   const detailCacheRef = useRef(new Map());
   selectedActivityRef.current = selectedActivity;
@@ -503,7 +505,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setError('');
     detailCacheRef.current.clear();
     inFlightKeyRef.current = '';
-    skipSearchSortFetchRef.current = true;
 
     const activity = detailActivity || 'education';
     const pageParams = paginationQuery(1);
@@ -619,14 +620,20 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
   ]);
 
   // Refetch current tab when debounced search / sort changes (not on every keystroke).
-  // Skip the first run after bootstrap/filter reload — those already return page 1.
+  // Bootstrap / tab switch may already be loading this exact page — do not abort it.
   useEffect(() => {
     if (!roleReady || !user?.id || !apiBaseUrl || !summary) return undefined;
     if (dateRange === 'custom' && (!customStartDate || !customEndDate)) return undefined;
-    if (skipSearchSortFetchRef.current) {
-      skipSearchSortFetchRef.current = false;
-      return undefined;
-    }
+    const pendingKey = detailCacheKey(
+      selectedActivityRef.current || 'education',
+      1,
+      debouncedSearch,
+      sortColumn,
+      sortDirection,
+      tableFilters,
+      attendanceStatus,
+    );
+    if (inFlightKeyRef.current === pendingKey) return undefined;
 
     const controller = new AbortController();
     fetchAbortRef.current?.abort();
@@ -673,7 +680,6 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
     setTableFilters(clearedFilters);
     setAvailableFilters(emptyActivityReportFilterOptions());
     setCurrentPage(1);
-    skipSearchSortFetchRef.current = true;
     fetchAbortRef.current?.abort();
     const controller = new AbortController();
     fetchAbortRef.current = controller;
@@ -1098,20 +1104,28 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
       }
 
       const activityMeta = ACTIVITY_TYPES.find((a) => a.id === selectedActivity);
-      const text = buildActivityReportShareText({
-        activityLabel: activityMeta?.label || 'Activity',
+      const activityLabel = activityMeta?.label || 'Activity';
+      const fallbackDate = (() => {
+        if (dateRange === 'custom' && customStartDate) return formatDateForApi(customStartDate);
+        if (dateRange === 'yesterday') {
+          const yesterday = new Date();
+          yesterday.setDate(yesterday.getDate() - 1);
+          return formatDateForApi(yesterday);
+        }
+        return formatDateForApi(new Date());
+      })();
+      const model = buildActivityReportShareImageModel({
+        activityId: selectedActivity,
+        activityLabel,
         dateLabel: activeDateLabel,
         scopeLabel: activeScopeLabel,
-        clubFilter: (tableFilters.clubName || []).join(', '),
-        columnFilter: activeActivityReportTableFilters(tableFilters)
-          .map((chip) => `${chip.label}: ${chip.displayValue}`)
-          .join(' · '),
-        searchQuery,
         attendanceLabel: formatActivityReportAttendance(attendanceStatus),
+        fallbackDate,
         totalRecords: data.pagination?.totalRecords ?? exportRecords.length,
         records: exportRecords,
-        activityId: selectedActivity,
+        maxRows: 0,
       });
+      const text = buildActivityReportShareTableText(model);
 
       const isNative = Capacitor.isNativePlatform();
       if (isNative) {
@@ -1143,8 +1157,12 @@ const ActivityReport = ({ user, userRole, apiBaseUrl, onBack, tabVisitKey = 0, t
         alert('Sharing is not supported in this browser');
       }
     } catch (err) {
-      console.error('Share failed:', err);
-      alert('Failed to share report. Please try again.');
+      const cancelled = (err?.name === 'AbortError')
+        || (err?.message || '').toLowerCase().includes('cancel');
+      if (!cancelled) {
+        console.error('Share failed:', err);
+        alert('Failed to share report. Please try again.');
+      }
     } finally {
       setShareLoading(false);
     }

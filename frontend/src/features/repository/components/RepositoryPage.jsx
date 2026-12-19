@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Crown,
   Plus,
   RefreshCw,
   Trash2,
@@ -116,16 +117,31 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
 
   const canUpload = Boolean(meta?.canUpload);
   const uploadEligible = Boolean(meta?.uploadEligible ?? meta?.canUpload);
+  const orgUploader = meta?.orgUploader === true;
   const trialEnabled = isFlagEnabled('ff.report-trial');
   const needsUploadEntitlement = trialEnabled && uploadEligible && !canUpload;
   const reportAccess = useReportAccess(
-    needsUploadEntitlement || uploadGateOpen ? userId : null,
+    needsUploadEntitlement || uploadGateOpen || (canUpload && !orgUploader) ? userId : null,
   );
+  // + only for coach/upline with Premium or an active free trial. Hidden for admin/developer.
+  const showAddButton = canUpload && !orgUploader && (
+    reportAccess.access === 'premium'
+    || reportAccess.access === 'trial'
+  );
+  // Coach/upline without Premium or trial: offer the 14-day free trial (opens the trial sheet).
+  const showTryPremium = trialEnabled
+    && uploadEligible
+    && !canUpload
+    && !orgUploader
+    && reportAccess.loaded
+    && reportAccess.access !== 'premium'
+    && reportAccess.access !== 'trial';
+  const tryPremiumLabel = reportAccess.access === 'ended' ? 'Go Premium' : 'Try Premium free · 14 days';
 
   const visibleFiles = selectedOnlyFile ? [selectedOnlyFile] : files;
   const selectionActive = Boolean(selectedOnlyFile);
 
-  // Debounced name-only autocomplete — does not reload the document list.
+  // Debounced name/description autocomplete — does not reload the document list.
   useEffect(() => {
     const q = searchInput.trim();
     if (suppressSuggestRef.current) {
@@ -148,7 +164,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
       return undefined;
     }
 
-    // Instant matches from the already-loaded page (e.g. CLEANSING for "CL").
+    // Instant matches from the already-loaded page (name or description).
     const localRows = matchRepositoryNameSuggestions(filesRef.current, q);
     setSuggestions(localRows);
     setHighlightedIndex(localRows.length > 0 ? 0 : -1);
@@ -161,7 +177,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
         const rows = await fetchRepositorySuggestions(userId, q);
         if (requestId !== suggestRequestIdRef.current) return;
         // Prefer server rows; keep local matches if the API returned nothing
-        // but we already see name hits on the current page.
+        // but we already see name/description hits on the current page.
         const next = rows.length > 0 ? rows : localRows;
         setSuggestions(next);
         setHighlightedIndex(next.length > 0 ? 0 : -1);
@@ -224,6 +240,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
           || nextMeta?.quotaBytes !== metaRef.current?.quotaBytes
           || nextMeta?.canUpload !== metaRef.current?.canUpload
           || nextMeta?.uploadEligible !== metaRef.current?.uploadEligible
+          || nextMeta?.orgUploader !== metaRef.current?.orgUploader
         ) {
           setMeta(nextMeta);
         }
@@ -623,15 +640,17 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
         if (selected) void handleSelectSuggestion(selected);
         return;
       }
-      // Keyboard "search" with dropdown closed: open exact / best name match from loaded files.
+      // Keyboard "search" with dropdown closed: open exact / best name or description match from loaded files.
       const q = searchInput.trim().toLowerCase();
       if (!q) return;
       const exact = filesRef.current.find(
         (f) => String(f.originalFileName || '').trim().toLowerCase() === q,
       );
-      const partial = exact || filesRef.current.find(
-        (f) => String(f.originalFileName || '').toLowerCase().includes(q),
-      );
+      const partial = exact || filesRef.current.find((f) => {
+        const name = String(f.originalFileName || '').toLowerCase();
+        const description = String(f.description || '').toLowerCase();
+        return name.includes(q) || description.includes(q);
+      });
       if (partial) {
         setSelectedOnlyFile(partial);
         setSearchInput(partial.originalFileName || '');
@@ -695,7 +714,7 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
           >
             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </TouchFeedbackButton>
-          {uploadEligible ? (
+          {showAddButton ? (
             <button
               type="button"
               onClick={handleAddPress}
@@ -703,6 +722,17 @@ export default function RepositoryPage({ userId, allowedPages = null }) {
               aria-label="Add file or link"
             >
               <Plus className="h-6 w-6" />
+            </button>
+          ) : null}
+          {showTryPremium ? (
+            <button
+              type="button"
+              onClick={handleAddPress}
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-teal-700 px-4 text-xs font-bold text-white shadow-md"
+              aria-label={tryPremiumLabel}
+            >
+              <Crown className="h-4 w-4" aria-hidden />
+              {tryPremiumLabel}
             </button>
           ) : null}
         </div>

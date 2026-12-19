@@ -1,5 +1,5 @@
 /**
- * Wellness Score — 35 individual parameters (admin-configurable max points each).
+ * Wellness Score — 36 individual parameters (admin-configurable max points each).
  *
  * scoringMode:
  *   binary       — logged as required → full; missed → 0
@@ -28,6 +28,7 @@ export const PARAMETER_SECTIONS = Object.freeze([
 export const WELLNESS_PARAMETERS = Object.freeze([
   { key: 'weight_post', label: 'Weight Post', section: 'logging', scoringMode: 'binary', defaultMaxPoints: 100 },
   { key: 'edu_post', label: 'Education Post', section: 'logging', scoringMode: 'binary', defaultMaxPoints: 100 },
+  { key: 'hala_post', label: 'HALA Post', section: 'logging', scoringMode: 'binary', defaultMaxPoints: 100 },
   { key: 'breakfast_post', label: 'Breakfast Post', section: 'logging', scoringMode: 'binary', defaultMaxPoints: 100 },
   { key: 'lunch_post', label: 'Lunch Post', section: 'logging', scoringMode: 'binary', defaultMaxPoints: 100 },
   { key: 'dinner_post', label: 'Dinner Post', section: 'logging', scoringMode: 'binary', defaultMaxPoints: 100 },

@@ -12,6 +12,7 @@ import {
   pickNutrition,
   scaleNutrition,
   profileToSearchItem,
+  hasUsableSearchNutrition,
   mergeSearchResults,
   shouldAutoPromote,
   AUTO_PROMOTE_SIGHTINGS,
@@ -119,6 +120,22 @@ describe('profileToSearchItem', () => {
     assert.equal(item.volume_ml, 100);
     assert.equal(item.calories, undefined);
     assert.equal(item.portion, '100 ml');
+  });
+});
+
+describe('hasUsableSearchNutrition', () => {
+  it('accepts positive calories on the item or nested nutrition', () => {
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg', calories: 155 }), true);
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg', nutrition: { calories: 155 } }), true);
+  });
+
+  it('rejects missing, empty, zero, and non-numeric calories', () => {
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg boil' }), false);
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg boil', calories: 0 }), false);
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg boil', calories: null }), false);
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg boil', nutrition: { calories: '' } }), false);
+    assert.equal(hasUsableSearchNutrition({ name: 'Egg boil', calories: 'n/a' }), false);
+    assert.equal(hasUsableSearchNutrition(null), false);
   });
 });
 

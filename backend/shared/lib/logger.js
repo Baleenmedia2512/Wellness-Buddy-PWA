@@ -16,8 +16,21 @@
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+/** ISO-8601 UTC + India wall-clock for ops (stderr / cPanel logs). */
+function logTimestamps() {
+  const now = new Date();
+  return {
+    at: now.toISOString(),
+    atIst: now.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour12: false,
+    }),
+  };
+}
+
 function formatMsg(level, msg, meta) {
-  const base = `[${level.toUpperCase()}] ${msg}`;
+  const { at, atIst } = logTimestamps();
+  const base = `${at} (IST ${atIst}) [${level.toUpperCase()}] ${msg}`;
   return meta ? `${base} ${JSON.stringify(meta)}` : base;
 }
 

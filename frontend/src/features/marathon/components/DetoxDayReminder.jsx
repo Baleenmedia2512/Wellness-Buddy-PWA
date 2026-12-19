@@ -1,6 +1,6 @@
 /**
  * Home-hero banner for marathon reminders near Take Photo / Gallery:
- * eve of Day 0, and Days 3 / 8 (eve of Detox Days).
+ * eve of Day 0, Days 3 / 8 (eve of Detox Days), and Days 4 / 9 (Detox Days).
  * Calendar rules live in domain/marathonCalendar.js.
  * Detox copy is a link that opens the Turbo Shake recipe.
  */

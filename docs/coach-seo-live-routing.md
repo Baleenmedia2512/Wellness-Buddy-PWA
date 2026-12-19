@@ -42,6 +42,7 @@ If live returns LiteSpeed “Proudly powered…” 404 while test returns `X-Pow
 |---|---|
 | `wellnessvalley/coach/.htaccess` | [`frontend/public/coach/.htaccess`](../frontend/public/coach/.htaccess) |
 | `wellnessvalley/_next/.htaccess` | [`frontend/public/_next/.htaccess`](../frontend/public/_next/.htaccess) |
+| `wellnessvalley/premium/.htaccess` | [`frontend/public/premium/.htaccess`](../frontend/public/premium/.htaccess) — Premium checkout pages (`/premium/pay`, `/premium/paid`); same block with `PassengerBaseURI "/premium"` |
 
 Use the **CloudLinux** block (same shape as test’s `…/_next/.htaccess`), with live paths:
 

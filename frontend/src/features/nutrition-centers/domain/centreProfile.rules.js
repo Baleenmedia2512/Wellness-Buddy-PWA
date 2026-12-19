@@ -9,7 +9,7 @@ export const CENTRE_PHOTOS_MAX_PER_SLOT = 4;
 
 export const CENTRE_PHOTO_SLOTS = Object.freeze([
   { key: 'entrance', label: 'Centre entrance photos' },
-  { key: 'interior', label: 'Shake counter Image' },
+  { key: 'interior', label: 'Fat Monitor Image' },
   { key: 'wellness_activity', label: 'Education hall image' },
 ]);
 

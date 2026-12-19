@@ -17,9 +17,10 @@ test.describe('Wellness Score - Time-Based Parameters (SCORE_01)', () => {
   const TEST_USER_ID = 1004;
 
   const ALL_WELLNESS_PARAMETERS = [
-    // Activity / Logging Section (6)
+    // Activity / Logging Section (7)
     { key: 'weight_post', label: 'Weight Post', section: 'logging', scoringMode: 'binary', maxPoints: 100 },
     { key: 'edu_post', label: 'Education Post', section: 'logging', scoringMode: 'binary', maxPoints: 100 },
+    { key: 'hala_post', label: 'HALA Post', section: 'logging', scoringMode: 'binary', maxPoints: 100 },
     { key: 'breakfast_post', label: 'Breakfast Post', section: 'logging', scoringMode: 'binary', maxPoints: 100 },
     { key: 'lunch_post', label: 'Lunch Post', section: 'logging', scoringMode: 'binary', maxPoints: 100 },
     { key: 'dinner_post', label: 'Dinner Post', section: 'logging', scoringMode: 'binary', maxPoints: 100 },
@@ -172,6 +173,7 @@ test.describe('Wellness Score - Time-Based Parameters (SCORE_01)', () => {
           windows: timeWindows || {
             weight: { start: '05:00:00', end: '09:00:00' },
             education: { start: '05:00:00', end: '23:59:00' },
+            hala: { start: '05:15:00', end: '06:00:00' },
             breakfast: { start: '05:30:00', end: '08:30:00' },
             lunch: { start: '12:00:00', end: '16:00:00' },
             dinner: { start: '17:30:00', end: '20:30:00' },
@@ -313,7 +315,7 @@ test.describe('Wellness Score - Time-Based Parameters (SCORE_01)', () => {
   });
 
   test('SCORE_02: All wellness score parameter components across Activity, Nutrition, and Progress can be selected to view contribution details modal', async ({ page }) => {
-    // 1. Setup route mocks for user across all 35 parameter components
+    // 1. Setup route mocks for user across all 36 parameter components
     await setupMocks(page, {
       timeWindows: {
         weight: { start: '03:00:00', end: '06:30:00' },
@@ -343,7 +345,7 @@ test.describe('Wellness Score - Time-Based Parameters (SCORE_01)', () => {
     await expect(wellnessScoreTile).toBeVisible({ timeout: 15000 });
     await wellnessScoreTile.click();
 
-    // 4. Select each of all 35 parameter components across Activity/Logging, Nutrition, and Progress
+    // 4. Select each of all 36 parameter components across Activity/Logging, Nutrition, and Progress
     for (const param of ALL_WELLNESS_PARAMETERS) {
       const paramCard = page.locator(`[data-testid="score-category-${param.key}"]`).first();
       await expect(paramCard).toBeVisible({ timeout: 10000 });
