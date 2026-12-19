@@ -620,7 +620,7 @@ export default function CoachPortfolioPage({
   const [faqOpen, setFaqOpen] = useState(0);
   const [bookOpen, setBookOpen] = useState(false);
   const [lbDataByDays, setLbDataByDays] = useState({});
-  const [lbDays, setLbDays] = useState(1);
+  const [lbDays, setLbDays] = useState(10);
 
   const wellnessTop10 = lbDataByDays[lbDays]?.wellness || [];
   const weightLossTop10 = lbDataByDays[lbDays]?.weightLoss || [];
@@ -669,10 +669,10 @@ export default function CoachPortfolioPage({
       });
     };
 
-    fetchOne(1, 1).finally(() => {
+    fetchOne(10, 1).finally(() => {
       if (cancelled) return;
-      // Prefetch Last 10 Days in the background so switching tabs is instant.
-      void fetchOne(10, 1);
+      // Prefetch Today in the background so switching tabs is instant.
+      void fetchOne(1, 1);
     });
     return () => { cancelled = true; };
   }, [coachUserId]);

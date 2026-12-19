@@ -149,3 +149,38 @@ export function resolveSearchClubName(userId, clubByOwner, coachByUser) {
   }
   return null;
 }
+
+/**
+ * Clubs whose location may go on the BCM WhatsApp share, in try order:
+ * the saved Profile Working Club, then this person's own latest club.
+ * Never an upline's club.
+ * @param {number|string} userId
+ * @param {number|string|null|undefined} preferredCentreId
+ * @param {Array<{ id?: number, center_name?: string, owner_user_id?: number, registered_at?: string }>} ownCenters
+ * @returns {number[]}
+ */
+export function bcmShareClubCandidateIds(userId, preferredCentreId, ownCenters) {
+  const ids = [];
+  const preferred = Number(preferredCentreId);
+  if (Number.isFinite(preferred) && preferred > 0) ids.push(preferred);
+  const owner = ownerKey(userId);
+  const own = owner == null ? null : clubsOwnedBy(ownCenters, owner)[0];
+  if (own && !ids.includes(own.id)) ids.push(own.id);
+  return ids;
+}
+
+/**
+ * Google Maps link for a club pin; null when GPS is missing or out of range.
+ * @param {number|string|null|undefined} lat
+ * @param {number|string|null|undefined} lng
+ * @returns {string|null}
+ */
+export function clubMapsLink(lat, lng) {
+  if (lat == null || lng == null || lat === '' || lng === '') return null;
+  const latitude = Number(lat);
+  const longitude = Number(lng);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  if (latitude === 0 && longitude === 0) return null;
+  return `https://maps.google.com/?q=${latitude},${longitude}`;
+}

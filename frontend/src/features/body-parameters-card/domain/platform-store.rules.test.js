@@ -57,6 +57,27 @@ describe('platform-store.rules', () => {
       const text = buildShareCaptionForImage('', 'Chromepet', '');
       assert.ok(text.startsWith('Hi there, This is your coach.'));
     });
+
+    it('ends with the club location link when the coach has a club', () => {
+      const text = buildShareCaptionForImage(
+        'ALI', 'Chromepet', 'YASHEER', 'https://maps.google.com/?q=12.97,77.59',
+      );
+      assert.ok(text.endsWith(
+        [
+          "It was good to meet you at the fat camp in Chromepet. I'm enclosing your body composition metrics herewith.",
+          '',
+          '📍 Click here for exact location:',
+          'https://maps.google.com/?q=12.97,77.59',
+        ].join('\n'),
+      ));
+    });
+
+    it('omits the location line without a valid https link', () => {
+      for (const link of [null, '', '   ', 'javascript:alert(1)', 'http://maps.google.com/?q=1,1']) {
+        const text = buildShareCaptionForImage('ALI', 'Chromepet', 'YASHEER', link);
+        assert.equal(text.includes('exact location'), false);
+      }
+    });
   });
 
   describe('getStoreLink', () => {

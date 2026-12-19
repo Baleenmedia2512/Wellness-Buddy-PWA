@@ -141,6 +141,15 @@ export function canSeeReportDetails(access) {
 }
 
 /**
+ * Roles that always see full Reports, with no trial or Premium.
+ * @param {unknown} role
+ * @returns {boolean}
+ */
+export function isReportTrialExemptRole(role) {
+  return String(role ?? '').trim().toLowerCase() === 'developer';
+}
+
+/**
  * Gate only the new app. Missing and older versions stay on the full report.
  * The flag is a kill switch: off means nobody is gated.
  * @param {{ flagEnabled?: boolean, appVersion?: string|null }} input

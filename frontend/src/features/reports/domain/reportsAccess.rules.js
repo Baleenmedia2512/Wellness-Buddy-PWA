@@ -9,3 +9,13 @@
 export function canAccessReportsModule(_role) {
   return true;
 }
+
+/**
+ * Developers always see full Reports, with no trial or Premium lock.
+ * Mirrors backend `isReportTrialExemptRole`.
+ * @param {string|null|undefined} role
+ * @returns {boolean}
+ */
+export function isReportTrialExemptRole(role) {
+  return String(role ?? '').trim().toLowerCase() === 'developer';
+}

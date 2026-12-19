@@ -70,7 +70,10 @@ import {
   HEIGHT_CHANGE_OTP_FLAG,
   shouldDeferHeightChangeToOtp,
 } from './domain/heightChange.rules.js';
-import { getWorkingPhysicalCentre } from '../nutrition-centers/workingPhysicalCentre.service.js';
+import {
+  getBcmShareClubMapsLink,
+  getWorkingPhysicalCentre,
+} from '../nutrition-centers/workingPhysicalCentre.service.js';
 import { normalizeEventProfilePrefs } from './domain/eventProfilePrefs.rules.js';
 import {
   herbalifeDateToSql,
@@ -339,11 +342,22 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
   });
 
   let workingPhysicalCentre = { id: null, name: null, options: [] };
+  let preferredCentreId = null;
   try {
-    const preferredCentreId = await repo.getWorkingPhysicalCentrePreference(user.UserId);
+    preferredCentreId = await repo.getWorkingPhysicalCentrePreference(user.UserId);
     workingPhysicalCentre = await getWorkingPhysicalCentre(user.UserId, preferredCentreId);
   } catch (err) {
     logger.warn('[profile] working physical centre lookup failed', {
+      userId: user.UserId,
+      message: err?.message,
+    });
+  }
+
+  let bcmClubMapsLink = null;
+  try {
+    bcmClubMapsLink = await getBcmShareClubMapsLink(user.UserId, preferredCentreId);
+  } catch (err) {
+    logger.warn('[profile] BCM club maps link lookup failed', {
       userId: user.UserId,
       message: err?.message,
     });
@@ -478,6 +492,7 @@ export async function getProfile({ email, userId = null, appVersion = null, bypa
         physicalActivityLevel,
         communityId: user.CommunityId ?? null,
         workingPhysicalCentre,
+        bcmClubMapsLink,
         eventTranslation: eventProfilePrefs.eventTranslation,
         eventYourCity: eventProfilePrefs.eventYourCity,
         eventLevel: (eventProfilePrefs.eventLevel && String(eventProfilePrefs.eventLevel).trim()) || 'GUEST',

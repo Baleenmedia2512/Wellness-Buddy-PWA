@@ -15,10 +15,11 @@ import {
   findReportTrialStart,
   insertReportTrialStart,
 } from '../data/report-trial.repository.js';
-import { getEventProfilePreferences } from '../../user/user.repository.js';
+import { findByUserId, getEventProfilePreferences } from '../../user/user.repository.js';
 import { cashfreeCheckoutMode } from '../domain/premium.rules.js';
 import {
   canSeeReportDetails,
+  isReportTrialExemptRole,
   resolveReportAccess,
   shouldGateReportDetails,
   trialExpiresAtDisplay,
@@ -201,6 +202,14 @@ export async function shouldHideReportDetails(req, userId) {
     appVersion: getClientAppVersion(req),
   })) {
     return false;
+  }
+  try {
+    const member = await findByUserId(userId, '"UserId", "Role"');
+    if (isReportTrialExemptRole(member?.Role)) return false;
+  } catch (error) {
+    logger.warn('Report detail gate role lookup failed', {
+      message: error?.message || String(error),
+    });
   }
   try {
     const result = await getReportAccess({ userId });

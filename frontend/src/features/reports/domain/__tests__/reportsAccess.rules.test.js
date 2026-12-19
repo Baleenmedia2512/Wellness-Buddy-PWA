@@ -3,7 +3,17 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { canAccessReportsModule } from '../reportsAccess.rules.js';
+import { canAccessReportsModule, isReportTrialExemptRole } from '../reportsAccess.rules.js';
+
+describe('isReportTrialExemptRole', () => {
+  it('exempts developers only', () => {
+    assert.equal(isReportTrialExemptRole('developer'), true);
+    assert.equal(isReportTrialExemptRole(' Developer '), true);
+    for (const role of ['user', 'coach', 'upline', 'admin', '', null, undefined]) {
+      assert.equal(isReportTrialExemptRole(role), false);
+    }
+  });
+});
 
 describe('canAccessReportsModule', () => {
   it('allows every signed-in role, including leaf members', () => {

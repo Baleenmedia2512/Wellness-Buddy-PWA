@@ -9,6 +9,7 @@ import {
   resolveReportAccess,
   canSeeReportDetails,
   shouldGateReportDetails,
+  isReportTrialExemptRole,
   trialStartIstYmd,
   trialExpiresAtDisplay,
   REPORT_TRIAL_LENGTH_DAYS,
@@ -112,5 +113,15 @@ describe('trial start instant', () => {
     assert.equal(trialStartIstYmd('2026-11-05T18:29:00.000Z'), '2026-11-05');
     assert.equal(trialStartIstYmd('2026-11-05T18:30:00.000Z'), '2026-11-06');
     assert.equal(trialStartIstYmd(new Date('2026-11-05T18:30:00.000Z')), '2026-11-06');
+  });
+});
+
+describe('isReportTrialExemptRole', () => {
+  it('exempts developers only', () => {
+    assert.equal(isReportTrialExemptRole('developer'), true);
+    assert.equal(isReportTrialExemptRole(' Developer '), true);
+    for (const role of ['user', 'coach', 'upline', 'admin', '', null, undefined]) {
+      assert.equal(isReportTrialExemptRole(role), false);
+    }
   });
 });

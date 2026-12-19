@@ -39,13 +39,15 @@ export function buildOnboardingShareUrl(apiBaseUrl) {
  * Caption for WhatsApp when the body-parameters card IMAGE is the attachment.
  * Greets the member, names the creating coach, and mentions the card Venue.
  * No app/share URL — the metrics card image is the message payload.
+ * Ends with the coach's club pin when they have one (WhatsApp shows the raw URL).
  *
  * @param {string} userName - member name recorded on the card
  * @param {string} [venue] - venue / location entered on the card
  * @param {string} [coachName] - coach who created the card
+ * @param {string|null} [clubMapsLink] - coach's Working Club Google Maps link
  * @returns {string}
  */
-export function buildShareCaptionForImage(userName, venue, coachName) {
+export function buildShareCaptionForImage(userName, venue, coachName, clubMapsLink = null) {
   const member = String(userName || '').trim() || 'there';
   // Use the full profile name (e.g. "BALAJI SEKAR"), not first token only.
   const coach = String(coachName || '').trim();
@@ -54,11 +56,16 @@ export function buildShareCaptionForImage(userName, venue, coachName) {
   const meetLine = place
     ? `It was good to meet you at the fat camp in ${place}. I'm enclosing your body composition metrics herewith.`
     : `It was good to meet you at the fat camp. I'm enclosing your body composition metrics herewith.`;
-  return [
+  const lines = [
     `Hi ${member}, This is ${coachLabel}.`,
     '',
     meetLine,
-  ].join('\n');
+  ];
+  const mapsLink = String(clubMapsLink || '').trim();
+  if (/^https:\/\//i.test(mapsLink)) {
+    lines.push('', '📍 Click here for exact location:', mapsLink);
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -67,8 +74,9 @@ export function buildShareCaptionForImage(userName, venue, coachName) {
  * @param {string} userName
  * @param {string} [venue]
  * @param {string} [coachName]
+ * @param {string|null} [clubMapsLink]
  * @returns {string}
  */
-export function buildShareText(userName, venue, coachName) {
-  return buildShareCaptionForImage(userName, venue, coachName);
+export function buildShareText(userName, venue, coachName, clubMapsLink = null) {
+  return buildShareCaptionForImage(userName, venue, coachName, clubMapsLink);
 }

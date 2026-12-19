@@ -21,6 +21,7 @@ import {
   getShareCaptureForKey,
   clearShareCaptureCache,
 } from '../utils/bcmShareCaptureCache.js';
+import { loadBcmClubMapsLink, waitForBcmClubMapsLink } from '../utils/bcmClubMapsLink.js';
 import { debugLog } from '../../../shared/utils/logger.js';
 
 const CAPTURE_OPTS = { scale: 1.25, quality: 0.8, immediate: true };
@@ -36,6 +37,7 @@ const BodyParamsShareSheet = ({
   const cardRef = useRef(null);
   const firedRef = useRef(false);
   const captureGenRef = useRef(0);
+  const clubLinkRef = useRef(null);
 
   const displayTimezone = timezoneIana || resolveBcmDisplayTimezone(user);
   const displayCard = mergeDisplayCard(card, preCapCard);
@@ -57,7 +59,10 @@ const BodyParamsShareSheet = ({
       || '',
     ).trim();
     const venue = String(card?.locationName || preCapCard?.locationName || '').trim();
-    const caption = buildShareCaptionForImage(userName, venue, coachName);
+    const clubMapsLink = await waitForBcmClubMapsLink(
+      clubLinkRef.current || loadBcmClubMapsLink(user),
+    );
+    const caption = buildShareCaptionForImage(userName, venue, coachName, clubMapsLink);
     // Open that member's WhatsApp chat (number entered on the BCM form).
     const memberPhone = String(
       card?.phoneNumber || preCapCard?.phoneNumber || '',
@@ -86,6 +91,12 @@ const BodyParamsShareSheet = ({
       onClose();
     }
   }, [card, preCapCard, user, onClose]);
+
+  // Load the coach's club link while the card saves, so share does not wait on it.
+  useEffect(() => {
+    if ((!preCapCard && !isOpen) || clubLinkRef.current) return;
+    clubLinkRef.current = loadBcmClubMapsLink(user);
+  }, [preCapCard, isOpen, user]);
 
   // Pre-capture while API runs (preCapCard only — no previousCard yet).
   useEffect(() => {
@@ -140,6 +151,7 @@ const BodyParamsShareSheet = ({
 
   useEffect(() => {
     if (!isOpen && !preCapCard) {
+      clubLinkRef.current = null;
       captureGenRef.current += 1;
       clearShareCaptureCache();
       firedRef.current = false;

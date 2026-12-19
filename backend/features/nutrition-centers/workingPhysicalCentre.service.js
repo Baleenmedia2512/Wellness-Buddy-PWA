@@ -6,6 +6,8 @@
 import * as repo from './centers.repository.js';
 import {
   applyPreferredWorkingPhysicalCentre,
+  bcmShareClubCandidateIds,
+  clubMapsLink,
   coachIdByUser,
   resolveWorkingPhysicalCentre,
 } from './domain/searchClub.rules.js';
@@ -62,4 +64,22 @@ export async function getWorkingPhysicalCentre(userId, preferredCentreId = null)
   const { data: preferredCentre, error } = await repo.findCenterById(preferredId);
   if (error || !preferredCentre) return resolved;
   return applyPreferredWorkingPhysicalCentre(resolved, preferredId, preferredCentre);
+}
+
+/**
+ * Maps link for the BCM WhatsApp "exact location" line.
+ * Saved Working Club, else own latest club with GPS. No upline fallback.
+ * @returns {Promise<string|null>}
+ */
+export async function getBcmShareClubMapsLink(userId, preferredCentreId = null) {
+  const id = Number(userId);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  const ownCenters = await repo.findActiveCentersByOwnerIds([id]);
+  for (const centreId of bcmShareClubCandidateIds(id, preferredCentreId, ownCenters)) {
+    const { data, error } = await repo.findCenterById(centreId);
+    if (error || !data) continue;
+    const link = clubMapsLink(data.latitude, data.longitude);
+    if (link) return link;
+  }
+  return null;
 }

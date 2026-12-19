@@ -31,7 +31,9 @@ export function setBcmContactsNeverAsk(value) {
 }
 
 /**
- * Wait until Contacts is granted after returning from Settings, or timeout.
+ * Wait for the user to return from Settings (or timeout), then report whether
+ * Contacts is granted. Returning without granting counts as Deny — BCM share
+ * waits on this, so it must not hang until the timeout.
  * @param {number} timeoutMs
  * @returns {Promise<boolean>}
  */
@@ -65,10 +67,8 @@ async function waitUntilContactsGranted(timeoutMs = 180000) {
 
     CapacitorApp.addListener('appStateChange', async ({ isActive }) => {
       if (!isActive) return;
-      if (await check()) {
-        clearTimeout(timer);
-        await finish(true);
-      }
+      clearTimeout(timer);
+      await finish(await check());
     }).then((handle) => {
       listener = handle;
     }).catch(() => {

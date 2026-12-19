@@ -141,6 +141,23 @@ async function resolveContactsPermissionWithPrompt() {
 }
 
 /**
+ * Ask Contacts (OS prompt, then Enable / Don't need) before share opens, so no
+ * permission prompt competes with WhatsApp or the iOS share sheet.
+ * @returns {Promise<boolean>} true when Contacts is granted
+ */
+export async function requestBcmContactsConsent() {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    const nativeOk = await PermissionManager.isContactsNativeAvailable();
+    if (!nativeOk && Capacitor.getPlatform() !== 'android') return false;
+    return await resolveContactsPermissionWithPrompt();
+  } catch (err) {
+    console.warn('[BCM contact] consent check failed', err?.message || err);
+    return false;
+  }
+}
+
+/**
  * Find existing BCM-managed contact ids for this phone.
  * Fast path: use the id we stored on last save (no full address-book scan).
  * Full scan only when we have no stored id — that scan is slow on large books.
@@ -185,7 +202,8 @@ async function createBcmDeviceContact({ displayName, phone }) {
  *   venue?: string|null,
  *   recordedDate?: string|null,
  *   phoneNumber?: string|null,
- * }} opts
+ *   permissionGranted?: boolean,
+ * }} opts  permissionGranted: consent already asked — do not prompt again.
  * @returns {Promise<{ ok: boolean, skipped?: boolean, reason?: string, updated?: boolean }>}
  */
 export async function upsertBcmMemberToDeviceContacts(opts = {}) {
@@ -217,7 +235,9 @@ export async function upsertBcmMemberToDeviceContacts(opts = {}) {
       return { ok: false, skipped: true, reason: 'plugin-missing' };
     }
 
-    const allowed = await resolveContactsPermissionWithPrompt();
+    const allowed = typeof opts.permissionGranted === 'boolean'
+      ? opts.permissionGranted
+      : await resolveContactsPermissionWithPrompt();
     if (!allowed) {
       console.warn(
         '[BCM contact] Contacts not granted — skipped save (user declined or never-ask)',

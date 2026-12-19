@@ -9,6 +9,8 @@ import {
   applyPreferredWorkingPhysicalCentre,
   resolveWorkingPhysicalCentre,
   coachIdByUser,
+  bcmShareClubCandidateIds,
+  clubMapsLink,
 } from '../searchClub.rules.js';
 
 describe('primaryClubNameByOwner', () => {
@@ -156,5 +158,44 @@ describe('coachIdByUser', () => {
     ]);
     assert.equal(map.get(40), 41);
     assert.equal(map.get(41), 30);
+  });
+});
+
+describe('bcmShareClubCandidateIds', () => {
+  const own = [
+    { id: 5, owner_user_id: 10, center_name: 'Old Club', registered_at: '2024-01-01T00:00:00Z' },
+    { id: 6, owner_user_id: 10, center_name: 'New Club', registered_at: '2025-06-01T00:00:00Z' },
+  ];
+
+  it('tries the saved Working Club first, then own latest club', () => {
+    assert.deepEqual(bcmShareClubCandidateIds(10, 99, own), [99, 6]);
+  });
+
+  it('uses own latest club when nothing is saved', () => {
+    assert.deepEqual(bcmShareClubCandidateIds(10, null, own), [6]);
+  });
+
+  it('does not repeat the saved club when it is also own latest', () => {
+    assert.deepEqual(bcmShareClubCandidateIds(10, '6', own), [6]);
+  });
+
+  it('returns nothing without a saved or own club (no upline fallback)', () => {
+    const uplineOnly = [{ id: 7, owner_user_id: 30, center_name: 'Upline Club' }];
+    assert.deepEqual(bcmShareClubCandidateIds(10, null, uplineOnly), []);
+    assert.deepEqual(bcmShareClubCandidateIds(10, 0, []), []);
+  });
+});
+
+describe('clubMapsLink', () => {
+  it('builds a Google Maps pin link', () => {
+    assert.equal(clubMapsLink(12.9716, '77.5946'), 'https://maps.google.com/?q=12.9716,77.5946');
+  });
+
+  it('returns null for missing, zero, or out-of-range GPS', () => {
+    assert.equal(clubMapsLink(null, 77), null);
+    assert.equal(clubMapsLink('', ''), null);
+    assert.equal(clubMapsLink(0, 0), null);
+    assert.equal(clubMapsLink(91, 10), null);
+    assert.equal(clubMapsLink('abc', 10), null);
   });
 });

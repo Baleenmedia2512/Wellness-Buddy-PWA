@@ -12,7 +12,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computeKatchMcArdleBmr } from '../../../shared/utils/bmrCalculations.js';
 import { createBodyParamsCard, updateBodyParamsCard, fetchMemberPrefill, fetchPhoneBcmStatus } from '../services/bodyParamsCardApi.js';
-import { upsertBcmMemberToDeviceContacts } from '../utils/bcmDeviceContact.js';
+import {
+  requestBcmContactsConsent,
+  upsertBcmMemberToDeviceContacts,
+} from '../utils/bcmDeviceContact.js';
 import { teamHierarchyService } from '../../../shared/services/teamHierarchyService.js';
 import { getApiBaseUrl } from '../../../config/api.config.js';
 import { buildOnboardingShareUrl } from '../domain/platform-store.rules.js';
@@ -1249,22 +1252,28 @@ export function useBodyParamsCard({
         ms: Math.round(performance.now() - saveStartedAt),
       });
 
-      // Open share immediately — Contacts must NOT block the share critical path.
+      // Contacts consent (Allow / Deny) first; share opens only after the user
+      // answers, so the prompt never overlaps WhatsApp or the iOS share sheet.
+      const contactsGranted = fullCard.phoneNumber
+        ? await requestBcmContactsConsent()
+        : false;
+
       // Mark contact-save in progress first so the list tile can show a loader
       // beside Share as soon as the saved card appears.
-      if (fullCard.phoneNumber && fullCard.id) {
+      if (fullCard.phoneNumber && fullCard.id && contactsGranted) {
         onContactSaveState?.({ cardId: fullCard.id, state: 'saving' });
       }
       if (onSaveSuccess) onSaveSuccess(fullCard, url, prevCard);
 
-      // Background: permission + upsert after share sheet starts presenting.
+      // Background upsert after share sheet starts presenting (no prompt here).
       // Short delay only — avoid competing with native share (esp. OPPO / Android).
-      if (fullCard.phoneNumber) {
+      if (fullCard.phoneNumber && contactsGranted) {
         const contactPayload = {
           name: fullCard.name,
           venue: fullCard.locationName,
           recordedDate: fullCard.recordedDate,
           phoneNumber: fullCard.phoneNumber,
+          permissionGranted: true,
         };
         const finishContactSave = (state) => {
           if (fullCard.id) onContactSaveState?.({ cardId: fullCard.id, state });
@@ -1294,6 +1303,8 @@ export function useBodyParamsCard({
             console.warn('[BodyParamsCard] Contact save unexpected error', err?.message || err);
           });
         }, 500);
+      } else if (fullCard.phoneNumber) {
+        console.warn('[BodyParamsCard] Contact skipped — Contacts not granted');
       } else {
         console.warn('[BodyParamsCard] Contact skipped — card has no phoneNumber');
       }
